@@ -385,6 +385,7 @@ public class NvHTTP {
 
         // The MJOLNIR codename was used by GFE but never by any third-party server
         details.nvidiaServer = getXmlString(serverInfo, "state", true).contains("MJOLNIR");
+        details.supportsSuperScreen = SuperScreenResponse.isSupported(serverInfo);
 
         // We could reach it so it's online
         details.state = ComputerDetails.State.ONLINE;
@@ -789,7 +790,7 @@ public class NvHTTP {
             "&remoteControllersBitmap=" + context.streamConfig.getAttachedGamepadMask() +
             "&gcmap=" + context.streamConfig.getAttachedGamepadMask() +
             "&gcpersist="+(context.streamConfig.getPersistGamepadsAfterDisconnect() ? 1 : 0) +
-            MoonBridge.getLaunchUrlQueryParameters());
+            context.superScreenLaunchQuery + MoonBridge.getLaunchUrlQueryParameters());
         if ((verb.equals("launch") && !getXmlString(xmlStr, "gamesession", true).equals("0") ||
                 (verb.equals("resume") && !getXmlString(xmlStr, "resume", true).equals("0")))) {
             // sessionUrl0 will be missing for older GFE versions
@@ -801,6 +802,11 @@ public class NvHTTP {
         }
     }
     
+    public void setSuperScreen(String query) throws IOException, XmlPullParserException {
+        String xml = openHttpConnectionToString(httpClientLongConnectTimeout, getHttpsUrl(true), "superscreen", query);
+        SuperScreenResponse.checkStatus(xml);
+    }
+
     public boolean quitApp() throws IOException, XmlPullParserException {
         String xmlStr = openHttpConnectionToString(httpClientLongConnectNoReadTimeout, getHttpsUrl(true), "cancel");
         if (getXmlString(xmlStr, "cancel", true).equals("0")) {

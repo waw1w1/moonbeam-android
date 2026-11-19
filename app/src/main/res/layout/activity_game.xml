@@ -50,4 +50,13 @@
         android:preferKeepClear="true"
         android:visibility="gone" />
 
+    <Button
+        android:id="@+id/superScreenControl"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        style="?android:attr/buttonStyleSmall"
+        android:text="@string/super_screen"
+        android:visibility="gone" />
+
 </merge>

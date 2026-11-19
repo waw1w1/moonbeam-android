@@ -1,0 +1,17 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="20dp" android:focusableInTouchMode="true">
+        <CheckBox android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@+id/superEnabled" android:text="@string/super_screen_enable" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@+id/superOptions" android:orientation="vertical">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/super_screen_mode" android:labelFor="@+id/superMode" />
+            <Spinner android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@id/superMode" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@+id/superDimensions" android:orientation="vertical">
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/super_screen_width" android:labelFor="@+id/superWidth" />
+            <EditText android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@id/superWidth" android:inputType="number" android:singleLine="true" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/super_screen_height" android:labelFor="@+id/superHeight" />
+            <EditText android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@id/superHeight" android:inputType="number" android:singleLine="true" />
+            </LinearLayout>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/super_screen_hz" android:labelFor="@+id/superHz" />
+            <EditText android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@id/superHz" android:inputType="number" android:singleLine="true" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

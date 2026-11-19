@@ -12,6 +12,7 @@ public class ConnectionContext {
     public boolean isNvidiaServerSoftware;
     public X509Certificate serverCert;
     public StreamConfiguration streamConfig;
+    public String superScreenLaunchQuery = "";
     public NvConnectionListener connListener;
     public SecretKey riKey;
     public int riKeyId;

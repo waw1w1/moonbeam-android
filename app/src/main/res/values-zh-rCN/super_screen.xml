@@ -1,0 +1,18 @@
+<resources>
+    <string name="super_screen">超级屏</string>
+    <string name="super_screen_enable">启用超级屏</string>
+    <string name="super_screen_mode">桌面尺寸</string>
+    <string name="super_screen_width">宽度（像素）</string>
+    <string name="super_screen_height">高度（像素）</string>
+    <string name="super_screen_hz">刷新率（Hz）</string>
+    <string name="super_screen_invalid">请输入 1 到 %1$d 之间的整数</string>
+    <string name="super_screen_unsupported">串流已中止。主机未报告超级屏支持，请检查主机显示驱动，或在主机菜单中关闭超级屏。</string>
+    <string name="super_screen_failure">超级屏请求失败：%1$s</string>
+    <string name="super_screen_applied">超级屏设置已应用</string>
+    <string name="super_screen_reconnect_fps">桌面设置已应用。重新连接串流后，视频目标帧率将调整为 %1$d FPS。</string>
+    <string-array name="super_screen_modes">
+        <item>跟随主机屏幕</item>
+        <item>跟随客户端屏幕</item>
+        <item>自定义</item>
+    </string-array>
+</resources>

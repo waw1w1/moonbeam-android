@@ -59,7 +59,7 @@ public class SeekBarPreference extends DialogPreference
         }
 
         // Get default, min, and max seekbar values
-        defaultValue = attrs.getAttributeIntValue(ANDROID_SCHEMA_URL, "defaultValue", PreferenceConfiguration.getDefaultBitrate(context));
+        defaultValue = attrs.getAttributeIntValue(ANDROID_SCHEMA_URL, "defaultValue", 0);
         maxValue = attrs.getAttributeIntValue(ANDROID_SCHEMA_URL, "max", 100);
         minValue = attrs.getAttributeIntValue(SEEKBAR_SCHEMA_URL, "min", 1);
         stepSize = attrs.getAttributeIntValue(SEEKBAR_SCHEMA_URL, "step", 1);
@@ -128,7 +128,9 @@ public class SeekBarPreference extends DialogPreference
         layout.addView(seekBar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         if (shouldPersist()) {
-            currentValue = getPersistedInt(defaultValue);
+            currentValue = PreferenceConfiguration.BITRATE_PREF_STRING.equals(getKey())
+                    ? PreferenceConfiguration.getConfiguredBitrate(getSharedPreferences())
+                    : getPersistedInt(defaultValue);
         }
 
         seekBar.setMax(maxValue);

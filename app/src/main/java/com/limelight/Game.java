@@ -27,6 +27,8 @@ import com.limelight.nvstream.input.ControllerPacket;
 import com.limelight.nvstream.input.KeyboardPacket;
 import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
+import com.limelight.preferences.SuperScreenSettings;
+import com.limelight.nvstream.SuperScreenConfig;
 import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.GameGestures;
@@ -121,6 +123,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean displayedFailureDialog = false;
     private boolean connecting = false;
     private boolean connected = false;
+    private String superScreenUuid;
+    private SuperScreenConfig launchSuperScreen;
+    private int globalStreamFps;
     private boolean autoEnterPip = false;
     private boolean surfaceCreated = false;
     private boolean attemptedConnection = false;
@@ -217,6 +222,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // Read the stream preferences
         prefConfig = PreferenceConfiguration.readPreferences(this);
+        superScreenUuid = getIntent().getStringExtra(EXTRA_PC_UUID);
+        launchSuperScreen = SuperScreenSettings.load(this, superScreenUuid);
+        globalStreamFps = prefConfig.fps;
+        prefConfig.fps = launchSuperScreen.streamFps(globalStreamFps);
         tombstonePrefs = Game.this.getSharedPreferences("DecoderTombstone", 0);
 
         // Enter landscape unless we're on a square screen
@@ -486,6 +495,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 new ComputerDetails.AddressTuple(host, port),
                 httpsPort, uniqueId, config,
                 PlatformBinding.getCryptoProvider(this), serverCert);
+        findViewById(R.id.superScreenControl).setOnClickListener(v ->
+                SuperScreenSettings.show(this, superScreenUuid, this::applySuperScreen));
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
         keyboardTranslator = new KeyboardTranslator();
 
@@ -595,6 +606,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     virtualController.hide();
                 }
 
+                findViewById(R.id.superScreenControl).setVisibility(View.GONE);
                 performanceOverlayView.setVisibility(View.GONE);
                 notificationOverlayView.setVisibility(View.GONE);
 
@@ -607,6 +619,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             else {
                 isHidingOverlays = false;
 
+                updateSuperScreenControl();
                 // Restore overlays to previous state when leaving PiP
 
                 if (virtualController != null) {
@@ -2401,6 +2414,42 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         });
     }
 
+    private Point getClientDesktopSize() {
+        Point size = new Point();
+        getWindowManager().getDefaultDisplay().getRealSize(size);
+        return size;
+    }
+
+    private void updateSuperScreenControl() {
+        boolean visible = connected && !isHidingOverlays && conn != null && conn.supportsSuperScreen();
+        findViewById(R.id.superScreenControl).setVisibility(visible ? View.VISIBLE : View.GONE);
+    }
+
+    private void applySuperScreen(SuperScreenConfig config) {
+        View control = findViewById(R.id.superScreenControl);
+        if (!connected || !control.isEnabled()) return;
+        control.setEnabled(false);
+        Point size = getClientDesktopSize();
+        new Thread(() -> {
+            String result;
+            try {
+                conn.updateSuperScreen(config, size.x, size.y);
+                SuperScreenSettings.save(this, superScreenUuid, config);
+                int nextFps = config.streamFps(globalStreamFps);
+                result = nextFps == prefConfig.fps ? getString(R.string.super_screen_applied) :
+                        getString(R.string.super_screen_reconnect_fps, nextFps);
+            } catch (java.io.IOException | org.xmlpull.v1.XmlPullParserException | IllegalArgumentException e) {
+                result = getString(R.string.super_screen_failure, e.getLocalizedMessage());
+            }
+            final String message = result;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || !connected) return;
+                control.setEnabled(true);
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            });
+        }, "Super Screen").start();
+    }
+
     @Override
     public void connectionStarted() {
         runOnUiThread(new Runnable() {
@@ -2412,6 +2461,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 }
 
                 connected = true;
+                updateSuperScreenControl();
                 connecting = false;
                 updatePipAutoEnter();
 
@@ -2515,6 +2565,18 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             UiHelper.notifyStreamConnecting(Game.this);
 
             decoderRenderer.setRenderTarget(holder);
+            Point desktopSize = getClientDesktopSize();
+            try {
+                conn.setSuperScreenLaunchConfig(launchSuperScreen, desktopSize.x, desktopSize.y);
+            } catch (IllegalArgumentException e) {
+                if (spinner != null) {
+                    spinner.dismiss();
+                    spinner = null;
+                }
+                Dialog.displayDialog(this, getString(R.string.conn_error_title),
+                        getString(R.string.super_screen_failure, e.getMessage()), true);
+                return;
+            }
             conn.start(new AndroidAudioRenderer(Game.this, prefConfig.enableAudioFx),
                     decoderRenderer, Game.this);
         }

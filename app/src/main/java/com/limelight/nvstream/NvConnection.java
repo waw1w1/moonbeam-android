@@ -48,6 +48,24 @@ public class NvConnection {
     private static Semaphore connectionAllowed = new Semaphore(1);
     private final boolean isMonkey;
     private final Context appContext;
+    private volatile NvHTTP superScreenHost;
+    private String requestedSuperScreen;
+
+    public void setSuperScreenLaunchConfig(SuperScreenConfig config, int width, int height) {
+        requestedSuperScreen = config.enabled ? config.query(width, height) : null;
+    }
+
+    public boolean supportsSuperScreen() {
+        return superScreenHost != null;
+    }
+
+    public void updateSuperScreen(SuperScreenConfig config, int width, int height) throws IOException, XmlPullParserException {
+        NvHTTP host = superScreenHost;
+        if (host == null) {
+            throw new IOException("Super Screen unavailable");
+        }
+        host.setSuperScreen(config.query(width, height));
+    }
 
     public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert)
     {
@@ -233,6 +251,15 @@ public class NvConnection {
 
         ComputerDetails details = h.getComputerDetails(serverInfo);
         context.isNvidiaServerSoftware = details.nvidiaServer;
+        if (details.supportsSuperScreen) {
+            superScreenHost = h;
+            if (requestedSuperScreen != null) {
+                context.superScreenLaunchQuery = "&" + requestedSuperScreen;
+            }
+        } else if (requestedSuperScreen != null) {
+            context.connListener.displayMessage(appContext.getString(com.limelight.R.string.super_screen_unsupported));
+            return false;
+        }
 
         // May be missing for older servers
         context.serverGfeVersion = h.getGfeVersion(serverInfo);

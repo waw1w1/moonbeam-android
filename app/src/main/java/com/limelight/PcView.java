@@ -1,5 +1,7 @@
 package com.limelight;
 
+import com.limelight.preferences.SuperScreenSettings;
+
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.net.UnknownHostException;
@@ -119,6 +121,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     private final static int FULL_APP_LIST_ID = 9;
     private final static int TEST_NETWORK_ID = 10;
     private final static int GAMESTREAM_EOL_ID = 11;
+    private static final int SUPER_SCREEN_ID = 12;
 
     private void initializeViews() {
         setContentView(R.layout.activity_pc_view);
@@ -377,6 +380,9 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
             }
 
             menu.add(Menu.NONE, FULL_APP_LIST_ID, 4, getResources().getString(R.string.pcview_menu_app_list));
+            if (computer.details.supportsSuperScreen || SuperScreenSettings.load(this, computer.details.uuid).enabled) {
+                menu.add(Menu.NONE, SUPER_SCREEN_ID, 5, R.string.super_screen);
+            }
         }
 
         menu.add(Menu.NONE, TEST_NETWORK_ID, 5, getResources().getString(R.string.pcview_menu_test_network));
@@ -661,6 +667,11 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                                 new NvApp("app", 0, false), managerBinder, null);
                     }
                 }, null);
+                return true;
+
+            case SUPER_SCREEN_ID:
+                String uuid = computer.details.uuid;
+                SuperScreenSettings.show(this, uuid, config -> SuperScreenSettings.save(this, uuid, config));
                 return true;
 
             case VIEW_DETAILS_ID:
