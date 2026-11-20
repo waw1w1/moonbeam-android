@@ -7,6 +7,7 @@ import com.limelight.Game;
 import com.limelight.StreamStartRequest;
 import com.limelight.binding.PlatformBinding;
 import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.http.HostHttpResponseException;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.NvHTTP.QuitResult;
@@ -46,6 +47,7 @@ public final class StreamStartPolicyTest {
                 true, OTHER_APP, false, "serverinfo");
         verifyStart(context, "Host went idle before reconnect with a stale currentgame tag",
                 StreamStartPolicy.RESUME_ONLY, false, REQUESTED_APP, false, "serverinfo");
+        verifyStoppingStreamRetry(context);
 
         verifyQuit(context, "Direct quit matches", true, CONFIRMED_APP, QuitResult.QUIT,
                 "serverinfo", "cancel");
@@ -62,6 +64,61 @@ public final class StreamStartPolicyTest {
         verifyCommands("Failed quit must block launch", failedQuit, "serverinfo", "cancel");
 
         verifyActivityRestoration(context);
+    }
+
+    private static void verifyStoppingStreamRetry(Context context) throws Exception {
+        String stopping = "The previous stream is still stopping";
+        FakeHost host = new FakeHost(context, true, REQUESTED_APP);
+        host.serverInfo = host.serverInfo.replace("MJOLNIR_", "SUNSHINE_");
+        String originalServerInfo = host.serverInfo;
+        host.resumeError = new HostHttpResponseException(409, stopping);
+        if (!connect(context, StreamStartPolicy.RECONNECT, host)) throw new AssertionError("Transient reconnect did not recover");
+        verifyCommands("Retry validates serverinfo before resume", host, "serverinfo", "resume:100", "serverinfo", "resume:100");
+        if (host.retryDeadline == 0) throw new AssertionError("Retry must bound HTTP requests");
+
+        for (StreamStartPolicy policy : new StreamStartPolicy[]{StreamStartPolicy.START_OR_RESUME, StreamStartPolicy.RESUME_ONLY}) {
+            host.commands.clear();
+            host.resumeError = new HostHttpResponseException(409, stopping);
+            verifyResumeError(context, policy, host, stopping);
+            verifyCommands("Only in-page reconnect retries", host, "serverinfo", "resume:100");
+        }
+
+        host.commands.clear();
+        host.resumeError = new HostHttpResponseException(409, "An RTSP launch is already pending");
+        verifyResumeError(context, StreamStartPolicy.RECONNECT, host, "An RTSP launch is already pending");
+        verifyCommands("Other 409 is reported directly", host, "serverinfo", "resume:100");
+
+        for (String changedInfo : new String[]{originalServerInfo.replace("fake-host", "other-host"),
+                originalServerInfo.replace(">100<", ">300<"), originalServerInfo.replace("_BUSY", "_FREE")}) {
+            host.commands.clear();
+            host.serverInfo = originalServerInfo;
+            host.serverInfoAfterResumeError = changedInfo;
+            host.resumeError = new HostHttpResponseException(409, stopping);
+            if (connect(context, StreamStartPolicy.RECONNECT, host)) throw new AssertionError("Retry accepted changed host or app");
+            verifyCommands("Never resume a changed host or app", host, "serverinfo", "resume:100", "serverinfo");
+        }
+
+        host.commands.clear();
+        host.serverInfo = originalServerInfo;
+        host.serverInfoAfterResumeError = null;
+        host.resumeError = new HostHttpResponseException(409, stopping);
+        host.interruptOnResumeError = true;
+        try {
+            if (connect(context, StreamStartPolicy.RECONNECT, host)) throw new AssertionError("Cancelled retry resumed");
+        } finally {
+            Thread.interrupted();
+        }
+        verifyCommands("Cancellation interrupts retry", host, "serverinfo", "resume:100");
+    }
+
+    private static void verifyResumeError(Context context, StreamStartPolicy policy, FakeHost host, String message)
+            throws Exception {
+        try {
+            connect(context, policy, host);
+            throw new AssertionError("Resume should report " + message);
+        } catch (HostHttpResponseException e) {
+            if (e.getErrorCode() != 409 || !message.equals(e.getErrorMessage())) throw e;
+        }
     }
 
     private static void verifyActivityRestoration(Context context) throws Exception {
@@ -140,8 +197,12 @@ public final class StreamStartPolicyTest {
 
     private static final class FakeHost extends NvHTTP {
         final List<String> commands = new ArrayList<>();
-        final String serverInfo;
+        String serverInfo;
         boolean quitSucceeds = true;
+        HostHttpResponseException resumeError;
+        String serverInfoAfterResumeError;
+        boolean interruptOnResumeError;
+        long retryDeadline;
 
         FakeHost(Context context, boolean busy, int currentGame) throws IOException {
             super(ADDRESS, 47984, "0123456789ABCDEF", null, PlatformBinding.getCryptoProvider(context));
@@ -155,9 +216,28 @@ public final class StreamStartPolicyTest {
             return serverInfo;
         }
 
-        @Override public boolean launchApp(ConnectionContext context, String verb, int appId, boolean enableHdr) {
+        @Override public String getServerInfo(boolean likelyOnline, long deadlineNanos) {
+            if (deadlineNanos == 0) throw new AssertionError("Missing serverinfo retry deadline");
+            retryDeadline = deadlineNanos;
+            return getServerInfo(likelyOnline);
+        }
+
+        @Override public boolean launchApp(ConnectionContext context, String verb, int appId, boolean enableHdr) throws IOException {
             commands.add(verb + ":" + appId);
+            if ("resume".equals(verb) && resumeError != null) {
+                HostHttpResponseException error = resumeError;
+                resumeError = null;
+                if (serverInfoAfterResumeError != null) serverInfo = serverInfoAfterResumeError;
+                if (interruptOnResumeError) Thread.currentThread().interrupt();
+                throw error;
+            }
             return true;
+        }
+
+        @Override public boolean launchApp(ConnectionContext context, String verb, int appId, boolean enableHdr,
+                                           long deadlineNanos) throws IOException {
+            if (retryDeadline == 0 || retryDeadline != deadlineNanos) throw new AssertionError("Missing shared resume deadline");
+            return launchApp(context, verb, appId, enableHdr);
         }
 
         @Override public boolean quitApp() {

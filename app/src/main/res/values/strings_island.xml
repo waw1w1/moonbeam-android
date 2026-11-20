@@ -40,6 +40,7 @@
     <string name="island_apply_super_screen">Apply desktop settings</string>
     <string name="island_super_screen_fps">Super Screen sets the next stream target to %1$d FPS.</string>
     <string name="island_touch">Touchscreen</string>
+    <string name="island_phone_keyboard">Phone keyboard</string>
     <string name="island_touch_mode">Touch mode</string>
     <string name="island_direct_touch">Direct touch</string>
     <string name="island_trackpad">Trackpad</string>

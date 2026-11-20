@@ -22,6 +22,7 @@ import java.security.cert.X509Certificate;
 import java.util.Timer;
 import java.util.TimerTask;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -42,6 +43,9 @@ import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
 
 public class NvConnection {
+    private static final String PREVIOUS_STREAM_STOPPING = "The previous stream is still stopping";
+    private static final int RECONNECT_RETRY_DELAY_MS = 250;
+    private static final long RECONNECT_RETRY_WINDOW_NANOS = TimeUnit.SECONDS.toNanos(4);
     // Context parameters
     private LimelightCryptoProvider cryptoProvider;
     private String uniqueId;
@@ -49,6 +53,7 @@ public class NvConnection {
     private static Semaphore connectionAllowed = new Semaphore(1);
     private final boolean isMonkey;
     private final Context appContext;
+    private volatile NvHTTP startingHost;
     private volatile NvHTTP superScreenHost;
     private String requestedSuperScreen;
     private final StreamStartPolicy startPolicy;
@@ -257,7 +262,12 @@ public class NvConnection {
 
         if (isStartCancelled()) return false;
         NvHTTP h = new NvHTTP(context.serverAddress, context.httpsPort, uniqueId, context.serverCert, cryptoProvider);
-        return startApp(h, listener);
+        startingHost = h;
+        try {
+            return !isStartCancelled() && startApp(h, listener);
+        } finally {
+            startingHost = null;
+        }
     }
 
     boolean startApp(NvHTTP h, NvConnectionListener listener) throws XmlPullParserException, IOException {
@@ -361,35 +371,80 @@ public class NvConnection {
             return false;
         }
 
-        // Video stream format will be decided during the RTSP handshake.
-        try {
-            if (!h.launchApp(context, "resume", app.getAppId(), context.negotiatedHdr)) {
-                context.connListener.displayMessage("Failed to resume existing session");
+        return resumeRunningApp(h, app.getAppId(), details.uuid);
+    }
+
+    private boolean resumeRunningApp(NvHTTP h, int appId, String hostUuid)
+            throws IOException, XmlPullParserException {
+        long deadlineNanos = 0;
+        while (!isStartCancelled()) {
+            try {
+                // Video stream format will be decided during the RTSP handshake.
+                boolean resumed = deadlineNanos == 0
+                        ? h.launchApp(context, "resume", appId, context.negotiatedHdr)
+                        : h.launchApp(context, "resume", appId, context.negotiatedHdr, deadlineNanos);
+                if (resumed) {
+                    LimeLog.info("Resumed existing game session");
+                } else {
+                    context.connListener.displayMessage("Failed to resume existing session");
+                }
+                return resumed;
+            } catch (HostHttpResponseException e) {
+                if (e.getErrorCode() == 470) {
+                    context.connListener.displayMessage("This session wasn't started by this device," +
+                            " so it cannot be resumed. End streaming on the original " +
+                            "device or the PC itself and try again. (Error code: " + e.getErrorCode() + ")");
+                    return false;
+                }
+                if (e.getErrorCode() == 525) {
+                    context.connListener.displayMessage("The application is minimized. Resume it on the PC manually or " +
+                            "quit the session and start streaming again.");
+                    return false;
+                }
+                if (!startPolicy.canRetryStoppingStream() || context.isNvidiaServerSoftware ||
+                        e.getErrorCode() != 409 || !PREVIOUS_STREAM_STOPPING.equals(e.getErrorMessage())) {
+                    throw e;
+                }
+                if (deadlineNanos == 0) {
+                    deadlineNanos = System.nanoTime() + RECONNECT_RETRY_WINDOW_NANOS;
+                    LimeLog.info("Waiting for the previous Sunshine stream to stop before resuming");
+                }
+                if (deadlineNanos - System.nanoTime() <= TimeUnit.MILLISECONDS.toNanos(RECONNECT_RETRY_DELAY_MS)) {
+                    throw e;
+                }
+            }
+
+            try {
+                Thread.sleep(RECONNECT_RETRY_DELAY_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 return false;
             }
-        } catch (HostHttpResponseException e) {
-            if (e.getErrorCode() == 470) {
-                // This is the error you get when you try to resume a session that's not yours.
-                // Because this is fairly common, we'll display a more detailed message.
-                context.connListener.displayMessage("This session wasn't started by this device," +
-                        " so it cannot be resumed. End streaming on the original " +
-                        "device or the PC itself and try again. (Error code: "+e.getErrorCode()+")");
+            if (isStartCancelled()) return false;
+
+            // Never send another /resume if the expected host or running app changed while we waited.
+            ComputerDetails now = h.getComputerDetails(h.getServerInfo(true, deadlineNanos));
+            if (!hostUuid.equals(now.uuid) || now.pairState != PairingManager.PairState.PAIRED ||
+                    !StreamStartPolicy.matchesRunningApp(appId, now.runningGameId)) {
+                context.connListener.displayMessage(appContext.getString(R.string.ui_resume_unavailable));
                 return false;
             }
-            if (e.getErrorCode() == 525) {
-                context.connListener.displayMessage("The application is minimized. Resume it on the PC manually or " +
-                        "quit the session and start streaming again.");
+            if (requestedSuperScreen != null && !now.supportsSuperScreen) {
+                context.connListener.displayMessage(appContext.getString(R.string.super_screen_unsupported));
                 return false;
             }
-            throw e;
         }
 
-        LimeLog.info("Resumed existing game session");
-        return true;
+        return false;
     }
 
     protected boolean isStartCancelled() {
         return Thread.currentThread().isInterrupted();
+    }
+
+    protected final void cancelStartupRequests() {
+        NvHTTP h = startingHost;
+        if (h != null) h.cancelTextRequests();
     }
 
     protected boolean quitAndLaunch(NvHTTP h, ConnectionContext context) throws IOException,
@@ -472,6 +527,11 @@ public class NvConnection {
                 // Moonlight-core is not thread-safe with respect to connection start and stop, so
                 // we must not invoke that functionality in parallel.
                 synchronized (MoonBridge.class) {
+                    if (isStartCancelled()) {
+                        connectionAllowed.release();
+                        connectionListener.stageFailed(appName, 0, 0);
+                        return;
+                    }
                     MoonBridge.setupBridge(videoDecoderRenderer, audioRenderer, connectionListener);
                     int ret = MoonBridge.startConnection(context.serverAddress.address,
                             context.serverAppVersion, context.serverGfeVersion, context.rtspSessionUrl,

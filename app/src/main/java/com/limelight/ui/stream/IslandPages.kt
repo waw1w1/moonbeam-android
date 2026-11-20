@@ -100,7 +100,9 @@ internal fun IslandPages(host: StreamOverlayHost, modifier: Modifier = Modifier)
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val editEndTick = host.editEndTick
-    LaunchedEffect(host.tab, host.panel, editEndTick) {
+    LaunchedEffect(host.tab, host.panel, editEndTick, host.handingOffKeyboard) {
+        // The incoming stream editor owns the IME during this panel close.
+        if (host.handingOffKeyboard) return@LaunchedEffect
         if (editEndTick != 0 || host.tab != 1 || !host.panel) {
             host.textEditing = false
             focusManager.clearFocus(force = true)
@@ -462,6 +464,10 @@ private fun SuperScreenNumber(host: StreamOverlayHost, key: String, labelRes: In
 @Composable
 private fun InputPage(host: StreamOverlayHost) {
     val entries = remember(host.catalog, host.revision) { host.catalog.entries.associateBy(SettingEntry::key) }
+    if (host.phoneKeyboardAvailable) {
+        IslandRow(host, "island:phoneKeyboard", stringResource(R.string.island_phone_keyboard),
+            trailing = { LineIcon(Icon.ChevronRight) }, onClick = host::openPhoneKeyboard)
+    }
     val hasTouchscreen = remember(host.activity) {
         host.activity.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
     }

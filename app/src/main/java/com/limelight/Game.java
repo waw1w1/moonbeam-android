@@ -90,6 +90,9 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.Toast;
 
 import androidx.activity.ComponentActivity;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import java.io.ByteArrayInputStream;
 import java.lang.reflect.InvocationTargetException;
@@ -111,7 +114,9 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
 
     // Only 2 touches are supported
     private final TouchContext[] touchContextMap = new TouchContext[2];
-    private long threeFingerDownTime = 0;
+    private boolean keyboardGestureActive;
+    private long threeFingerDownTime = -1;
+    private int touchPointerPeak;
 
     private static final int REFERENCE_HORIZ_RES = 1280;
     private static final int REFERENCE_VERT_RES = 720;
@@ -138,7 +143,6 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     private StreamStartRequest streamStartRequest;
     private boolean everConnected;
     private boolean leaving;
-    private boolean quitting;
     private boolean applyingSuperScreen;
     private boolean reconnectAfterSuperScreen;
     private volatile boolean showingStreamError;
@@ -154,6 +158,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     private String appName;
     private NvApp app;
     private float desiredRefreshRate;
+    private int windowModeBeforeHighRefresh = -1;
 
     private InputCaptureProvider inputCaptureProvider;
     private int modifierFlags = 0;
@@ -345,7 +350,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
             @Override public void applyLiveSetting(String key) { Game.this.applyLiveSetting(key); }
             @Override public void applySuperScreen(SuperScreenConfig config) { Game.this.applySuperScreen(config); }
             @Override public void openVirtualControllerEditor() { Game.this.openVirtualControllerEditor(); }
-        });
+        }, this::showStreamKeyboard);
 
         inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this);
         keyboardTranslator = new KeyboardTranslator();
@@ -598,7 +603,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         next.connection = conn = new StreamConnection(getApplicationContext(),
                 new ComputerDetails.AddressTuple(host, port),
                 httpsPort, uniqueId, config,
-                serverCert, streamStartRequest.nextAttempt());
+                serverCert, reconnect ? StreamStartPolicy.RECONNECT : streamStartRequest.nextAttempt());
         next.controllers = controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
         if (usbBinder != null) usbBinder.setListener(usbListener);
         rebuildTouchContexts();
@@ -831,6 +836,8 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     private float prepareDisplayForRendering() {
         Display display = getWindowManager().getDefaultDisplay();
         WindowManager.LayoutParams windowLayoutParams = getWindow().getAttributes();
+        boolean television = getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEVISION) ||
+                getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
         float displayRefreshRate;
 
         // On M, we can explicitly set the optimal display mode
@@ -923,25 +930,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
             LimeLog.info("Best display mode: "+bestMode.getPhysicalWidth()+"x"+
                     bestMode.getPhysicalHeight()+"x"+bestMode.getRefreshRate());
 
-            // Only apply new window layout parameters if we've actually changed the display mode
-            if (display.getMode().getModeId() != bestMode.getModeId()) {
-                // If we only changed refresh rate and we're on an OS that supports Surface.setFrameRate()
-                // use that instead of using preferredDisplayModeId to avoid the possibility of triggering
-                // bugs that can cause the system to switch from 4K60 to 4K24 on Chromecast 4K.
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-                        display.getMode().getPhysicalWidth() != bestMode.getPhysicalWidth() ||
-                        display.getMode().getPhysicalHeight() != bestMode.getPhysicalHeight()) {
-                    // Apply the display mode change
-                    windowLayoutParams.preferredDisplayModeId = bestMode.getModeId();
-                    getWindow().setAttributes(windowLayoutParams);
-                }
-                else {
-                    LimeLog.info("Using setFrameRate() instead of preferredDisplayModeId due to matching resolution");
-                }
-            }
-            else {
-                LimeLog.info("Current display mode is already the best display mode");
-            }
+            applyWindowDisplayMode(windowLayoutParams, display.getMode(), bestMode, television);
 
             displayRefreshRate = bestMode.getRefreshRate();
         }
@@ -1006,8 +995,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         // Set the desired refresh rate that will get passed into setFrameRate() later
         desiredRefreshRate = displayRefreshRate;
 
-        if (getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEVISION) ||
-                getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
+        if (television) {
             // TVs may take a few moments to switch refresh rates, and we can probably assume
             // it will be eventually activated.
             // TODO: Improve this
@@ -1017,6 +1005,39 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
             // Use the lower of the current refresh rate and the selected refresh rate.
             // The preferred refresh rate may not actually be applied (ex: Battery Saver mode).
             return Math.min(getWindowManager().getDefaultDisplay().getRefreshRate(), displayRefreshRate);
+        }
+    }
+
+    private void applyWindowDisplayMode(WindowManager.LayoutParams params, Display.Mode current, Display.Mode selected,
+                                        boolean television) {
+        int preferredMode = params.preferredDisplayModeId;
+        // A video Surface vote alone may not keep the window in the selected high-refresh mode.
+        float refreshRate = selected.getRefreshRate();
+        boolean preferHighRefresh = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !television &&
+                !mayReduceRefreshRate() && prefConfig.fps > 60 && Math.round(refreshRate) >= prefConfig.fps;
+        if (preferHighRefresh) {
+            if (windowModeBeforeHighRefresh == -1) windowModeBeforeHighRefresh = preferredMode;
+            preferredMode = selected.getModeId();
+            LimeLog.info("Preferred high-refresh window mode: " + preferredMode + " at " + refreshRate + " Hz");
+        } else {
+            if (windowModeBeforeHighRefresh != -1) {
+                preferredMode = windowModeBeforeHighRefresh;
+                windowModeBeforeHighRefresh = -1;
+            }
+            if (current.getModeId() == selected.getModeId()) {
+                LimeLog.info("Current display mode is already the best display mode");
+            } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                    current.getPhysicalWidth() != selected.getPhysicalWidth() ||
+                    current.getPhysicalHeight() != selected.getPhysicalHeight()) {
+                preferredMode = selected.getModeId();
+            } else {
+                // Preserve the Surface-only request for TV and other refresh-only mode changes.
+                LimeLog.info("Using setFrameRate() instead of preferredDisplayModeId due to matching resolution");
+            }
+        }
+        if (params.preferredDisplayModeId != preferredMode) {
+            params.preferredDisplayModeId = preferredMode;
+            getWindow().setAttributes(params);
         }
     }
 
@@ -1323,7 +1344,8 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                 touchContext.setPointerCount(0);
             }
         }
-        threeFingerDownTime = 0;
+        keyboardGestureActive = false;
+        threeFingerDownTime = -1;
     }
 
     private void setPanelOpen(boolean open) {
@@ -1352,6 +1374,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     }
 
     private void releaseRemoteInput() {
+        hideStreamKeyboard();
         if (conn == null || controllerHandler == null) return;
         for (KeyEvent key : heldKeyboardKeys.values()) {
             short translated = keyboardTranslator.translate(key.getKeyCode(), key.getDeviceId());
@@ -1746,6 +1769,24 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     }
 
     @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (BuildConfig.DEBUG && connected && !streamControlsOwnInput() &&
+                event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) touchPointerPeak = 0;
+            touchPointerPeak = Math.max(touchPointerPeak, event.getPointerCount());
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (touchPointerPeak > 1 || action == MotionEvent.ACTION_CANCEL) {
+                    LimeLog.info("Stream touch delivery: maxPointers=" + touchPointerPeak +
+                            " end=" + MotionEvent.actionToString(action));
+                }
+                touchPointerPeak = 0;
+            }
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
     public void onBackPressed() {
         if (controllerEditorOpen) {
             closeVirtualControllerEditor();
@@ -1954,9 +1995,78 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
 
     @Override
     public void toggleKeyboard() {
-        LimeLog.info("Toggling keyboard overlay");
+        if (!canSendImeInput()) return;
+        WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(streamView);
+        if (insets != null && insets.isVisible(WindowInsetsCompat.Type.ime())) {
+            hideStreamKeyboard();
+            return;
+        }
+        showStreamKeyboard();
+    }
+
+    private void showStreamKeyboard() {
+        if (!canSendImeInput() || !streamView.requestFocus()) return;
+        streamView.setImeEnabled(true);
         InputMethodManager inputManager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        inputManager.toggleSoftInput(0, 0);
+        inputManager.restartInput(streamView);
+        new WindowInsetsControllerCompat(getWindow(), streamView).show(WindowInsetsCompat.Type.ime());
+        LimeLog.info("Requested stream keyboard");
+    }
+
+    private void hideStreamKeyboard() {
+        if (streamView == null || !streamView.onCheckIsTextEditor()) return;
+        streamView.setImeEnabled(false);
+        new WindowInsetsControllerCompat(getWindow(), streamView).hide(WindowInsetsCompat.Type.ime());
+    }
+
+    private boolean canSendImeInput() {
+        return connected && conn != null && grabbedInput && !streamControlsOwnInput() &&
+                !isHidingOverlays && !leaving && !isFinishing() && streamView.hasWindowFocus();
+    }
+
+    @Override
+    public boolean commitImeText(String text) {
+        if (!canSendImeInput()) return false;
+        conn.sendUtf8Text(text);
+        return true;
+    }
+
+    @Override
+    public boolean sendImeBackspace() {
+        if (!canSendImeInput()) return false;
+        boolean handled = handleKeyDown(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL));
+        handleKeyUp(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL));
+        return handled;
+    }
+
+    private boolean handleKeyboardGesture(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            keyboardGestureActive = false;
+            threeFingerDownTime = -1;
+        }
+        if (!keyboardGestureActive) {
+            if (action != MotionEvent.ACTION_POINTER_DOWN || event.getPointerCount() != 3) return false;
+            cancelTouchContexts();
+            keyboardGestureActive = true;
+            threeFingerDownTime = event.getEventTime();
+        }
+
+        // Once a third finger arrives, consume the whole gesture, including every pointer-up.
+        if (event.getPointerCount() > 3 || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0)) {
+            threeFingerDownTime = -1;
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            boolean tap = action == MotionEvent.ACTION_UP && threeFingerDownTime >= 0 &&
+                    event.getEventTime() - threeFingerDownTime < THREE_FINGER_TAP_THRESHOLD;
+            cancelTouchContexts();
+            if (tap) {
+                LimeLog.info("Recognized three-finger keyboard tap");
+                toggleKeyboard();
+            }
+        }
+        return true;
     }
 
     private byte getLiTouchTypeFromEvent(MotionEvent event) {
@@ -2499,6 +2609,8 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                     return true;
                 }
 
+                if (handleKeyboardGesture(event)) return true;
+
                 // If this is the parent view, we'll offset our coordinates to appear as if they
                 // are relative to the StreamView like our StreamView touch events are.
                 float xOffset, yOffset;
@@ -2515,21 +2627,6 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
 
                 int eventX = (int)(event.getX(actionIndex) + xOffset);
                 int eventY = (int)(event.getY(actionIndex) + yOffset);
-
-                // Special handling for 3 finger gesture
-                if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN &&
-                        event.getPointerCount() == 3) {
-                    // Three fingers down
-                    threeFingerDownTime = event.getEventTime();
-
-                    // Cancel the first and second touches to avoid
-                    // erroneous events
-                    for (TouchContext aTouchContext : touchContextMap) {
-                        aTouchContext.cancelTouch();
-                    }
-
-                    return true;
-                }
 
                 // TODO: Re-enable native touch when have a better solution for handling
                 // cancelled touches from Android gestures and 3 finger taps to activate
@@ -2556,16 +2653,6 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                     break;
                 case MotionEvent.ACTION_POINTER_UP:
                 case MotionEvent.ACTION_UP:
-                    if (event.getPointerCount() == 1 &&
-                            (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || (event.getFlags() & MotionEvent.FLAG_CANCELED) == 0)) {
-                        // All fingers up
-                        if (event.getEventTime() - threeFingerDownTime < THREE_FINGER_TAP_THRESHOLD) {
-                            // This is a 3 finger tap to bring up the keyboard
-                            toggleKeyboard();
-                            return true;
-                        }
-                    }
-
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0) {
                         context.cancelTouch();
                     }
@@ -2710,7 +2797,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     private Runnable afterStop;
 
     private void requestReconnect() {
-        if (reconnectPending || leaving || quitting || isFinishing()) return;
+        if (reconnectPending || leaving || isFinishing() || (attempt != null && attempt.quitPending)) return;
         if (applyingSuperScreen) {
             reconnectAfterSuperScreen = true;
             return;
@@ -2808,14 +2895,14 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
 
     private void quitRemoteApp() {
         StreamAttempt current = attempt;
-        if (!connected || current == null || quitting || leaving) return;
-        quitting = true;
+        if (!connected || current == null || current.quitPending || leaving) return;
+        current.quitPending = true;
         StreamConnection connection = (StreamConnection) current.connection;
         int appId = app.getAppId();
         new Thread(() -> {
             String error = null;
             try {
-                switch (connection.host().quitAppIfRunning(appId)) {
+                switch (connection.host().quitAppIfRunning(appId, 30_000)) {
                     case APP_CHANGED: error = getString(R.string.ui_running_app_changed); break;
                     case FAILED: error = getString(R.string.applist_quit_fail); break;
                     case QUIT: break;
@@ -2825,13 +2912,21 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                 if (error == null) error = getString(R.string.applist_quit_fail);
             }
             String result = error;
-            runOnUiThread(() -> {
-                quitting = false;
-                if (isFinishing() || leaving || current != attempt) return;
-                if (result == null) leaveStream();
-                else overlay.showMessage(result);
-            });
+            current.dispatch(() -> finishRemoteQuit(current, result));
         }, "Quit host game").start();
+    }
+
+    private void finishRemoteQuit(StreamAttempt session, String error) {
+        session.quitPending = false;
+        Integer termination = session.terminationDuringQuit;
+        session.terminationDuringQuit = null;
+        if (error == null) {
+            leaveStream();
+        } else if (termination != null) {
+            showConnectionTermination(session, termination, error);
+        } else {
+            overlay.showMessage(error);
+        }
     }
 
     private void onStageFailed(StreamAttempt session, String stage, int portFlags, int errorCode) {
@@ -2848,8 +2943,18 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
 
     private void onConnectionTerminated(StreamAttempt session, int errorCode) {
         LimeLog.severe("Connection terminated: " + errorCode);
+        // The host can stop the native stream before it answers the explicit quit request.
+        if (session.quitPending) {
+            if (session.terminationDuringQuit == null) session.terminationDuringQuit = errorCode;
+            return;
+        }
+        showConnectionTermination(session, errorCode, null);
+    }
+
+    private void showConnectionTermination(StreamAttempt session, int errorCode, String quitError) {
         if (errorCode == MoonBridge.ML_ERROR_GRACEFUL_TERMINATION) {
-            leaveStream();
+            if (quitError == null) leaveStream();
+            else showStreamError(session, getString(R.string.conn_terminated_title), quitError, 0);
             return;
         }
 
@@ -2874,6 +2979,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                 message = getString(R.string.conn_terminated_msg) + "\n\n" +
                         getString(R.string.error_code_prefix) + " " + code;
         }
+        if (quitError != null) message = quitError + "\n\n" + message;
         showStreamError(session, getString(R.string.conn_terminated_title), message,
                 MoonBridge.getPortFlagsFromTerminationErrorCode(errorCode));
     }
@@ -3016,6 +3122,8 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         volatile boolean retired;
         volatile Thread launchThread;
         boolean stopping, startRequested, nativeStartIssued, nativeStarted, startupFailed, firstFrame, firstFrameShown;
+        boolean quitPending;
+        Integer terminationDuringQuit;
         boolean nextStageIsNative;
         int completedStages, waitingForOrientation, targetFrameRate;
         String lastMessage;
@@ -3034,7 +3142,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         }
 
         void cancelStartup() {
-            ((StreamConnection) connection).cancelled = true;
+            ((StreamConnection) connection).cancelStartup();
             if (launchThread != null) launchThread.interrupt();
         }
 
@@ -3144,7 +3252,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         private final int httpsPort;
         private final String uniqueId;
         private final X509Certificate certificate;
-        volatile boolean cancelled;
+        private volatile boolean cancelled;
 
         StreamConnection(Context context, ComputerDetails.AddressTuple address, int httpsPort,
                          String uniqueId, StreamConfiguration config, X509Certificate certificate,
@@ -3159,6 +3267,11 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
 
         NvHTTP host() throws IOException {
             return new NvHTTP(address, httpsPort, uniqueId, certificate, PlatformBinding.getCryptoProvider(context));
+        }
+
+        void cancelStartup() {
+            cancelled = true;
+            cancelStartupRequests();
         }
 
         @Override protected boolean isStartCancelled() {

@@ -2,13 +2,20 @@ package com.limelight.ui;
 
 import android.annotation.TargetApi;
 import android.content.Context;
+import android.text.Editable;
+import android.text.InputType;
 import android.util.AttributeSet;
 import android.view.KeyEvent;
 import android.view.SurfaceView;
+import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 
 public class StreamView extends SurfaceView {
     private double desiredAspectRatio;
     private InputCallbacks inputCallbacks;
+    private boolean imeEnabled;
+    private StreamInputConnection imeConnection;
 
     public void setDesiredAspectRatio(double aspectRatio) {
         this.desiredAspectRatio = aspectRatio;
@@ -16,6 +23,73 @@ public class StreamView extends SurfaceView {
 
     public void setInputCallbacks(InputCallbacks callbacks) {
         this.inputCallbacks = callbacks;
+    }
+
+    public void setImeEnabled(boolean enabled) {
+        imeEnabled = enabled;
+        if (!enabled) imeConnection = null;
+    }
+
+    @Override
+    public boolean onCheckIsTextEditor() {
+        return imeEnabled && inputCallbacks != null;
+    }
+
+    @Override
+    public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+        if (!onCheckIsTextEditor()) return null;
+        outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI |
+                EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+        outAttrs.initialSelStart = outAttrs.initialSelEnd = 0;
+        imeConnection = new StreamInputConnection();
+        return imeConnection;
+    }
+
+    private final class StreamInputConnection extends BaseInputConnection {
+        StreamInputConnection() {
+            // Compose locally so the host only receives text explicitly committed by the IME.
+            super(StreamView.this, true);
+        }
+
+        @Override
+        public boolean commitText(CharSequence text, int newCursorPosition) {
+            if (imeConnection != this || inputCallbacks == null) return false;
+            if (text.length() != 0 && !inputCallbacks.commitImeText(text.toString())) return false;
+            Editable content = getEditable();
+            removeComposingSpans(content);
+            content.clear();
+            return true;
+        }
+
+        @Override
+        public boolean deleteSurroundingText(int beforeLength, int afterLength) {
+            if (imeConnection != this || inputCallbacks == null) return false;
+            if (getEditable().length() == 0 && beforeLength == 1 && afterLength == 0) {
+                return inputCallbacks.sendImeBackspace();
+            }
+            return super.deleteSurroundingText(beforeLength, afterLength);
+        }
+
+        @Override
+        public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
+            if (imeConnection != this || inputCallbacks == null) return false;
+            if (getEditable().length() == 0 && beforeLength == 1 && afterLength == 0) {
+                return inputCallbacks.sendImeBackspace();
+            }
+            return super.deleteSurroundingTextInCodePoints(beforeLength, afterLength);
+        }
+
+        @Override
+        public boolean sendKeyEvent(KeyEvent event) {
+            return imeConnection == this && super.sendKeyEvent(event);
+        }
+
+        @Override
+        public void closeConnection() {
+            if (imeConnection == this) imeConnection = null;
+            super.closeConnection();
+        }
     }
 
     public StreamView(Context context) {
@@ -81,5 +155,7 @@ public class StreamView extends SurfaceView {
     public interface InputCallbacks {
         boolean handleKeyUp(KeyEvent event);
         boolean handleKeyDown(KeyEvent event);
+        boolean commitImeText(String text);
+        boolean sendImeBackspace();
     }
 }

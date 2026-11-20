@@ -40,6 +40,7 @@
     <string name="island_apply_super_screen">应用桌面设置</string>
     <string name="island_super_screen_fps">下次串流的目标帧率由超级屏设为 %1$d FPS。</string>
     <string name="island_touch">触屏</string>
+    <string name="island_phone_keyboard">手机键盘</string>
     <string name="island_touch_mode">触控方式</string>
     <string name="island_direct_touch">直接触控</string>
     <string name="island_trackpad">触控板</string>

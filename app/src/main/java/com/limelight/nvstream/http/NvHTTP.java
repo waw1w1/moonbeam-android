@@ -306,6 +306,10 @@ public class NvHTTP {
     }
     
     public String getServerInfo(boolean likelyOnline) throws IOException, XmlPullParserException {
+        return getServerInfo(likelyOnline, 0);
+    }
+
+    public String getServerInfo(boolean likelyOnline, long deadlineNanos) throws IOException, XmlPullParserException {
         String resp;
 
         // If we believe the PC is online, give it a little extra time to respond
@@ -321,7 +325,7 @@ public class NvHTTP {
         if (serverCert != null) {
             try {
                 try {
-                    resp = openHttpConnectionToString(client, getHttpsUrl(likelyOnline), "serverinfo");
+                    resp = openHttpConnectionToString(client, getHttpsUrl(likelyOnline), "serverinfo", null, deadlineNanos);
                 } catch (SSLHandshakeException e) {
                     // Detect if we failed due to a server cert mismatch
                     if (e.getCause() instanceof CertificateException) {
@@ -341,7 +345,7 @@ public class NvHTTP {
             catch (HostHttpResponseException e) {
                 if (e.getErrorCode() == 401) {
                     // Cert validation error - fall back to HTTP
-                    return openHttpConnectionToString(client, baseUrlHttp, "serverinfo");
+                    return openHttpConnectionToString(client, baseUrlHttp, "serverinfo", null, deadlineNanos);
                 }
 
                 // If it's not a cert validation error, throw it
@@ -352,7 +356,7 @@ public class NvHTTP {
         }
         else {
             // No pinned cert, so use HTTP
-            return openHttpConnectionToString(client, baseUrlHttp, "serverinfo");
+            return openHttpConnectionToString(client, baseUrlHttp, "serverinfo", null, deadlineNanos);
         }
     }
 
@@ -470,7 +474,13 @@ public class NvHTTP {
     }
 
     private String openHttpConnectionToString(OkHttpClient client, HttpUrl baseUrl, String path, String query) throws IOException {
+        return openHttpConnectionToString(client, baseUrl, path, query, 0);
+    }
+
+    private String openHttpConnectionToString(OkHttpClient client, HttpUrl baseUrl, String path, String query,
+                                              long deadlineNanos) throws IOException {
         Call call = newCall(client, getCompleteUrl(baseUrl, path, query));
+        if (deadlineNanos != 0) call.timeout().deadlineNanoTime(deadlineNanos);
         synchronized (pendingTextRequests) {
             if (textRequestsCancelled) {
                 throw new IOException("Request cancelled");
@@ -788,6 +798,11 @@ public class NvHTTP {
     }
     
     public boolean launchApp(ConnectionContext context, String verb, int appId, boolean enableHdr) throws IOException, XmlPullParserException {
+        return launchApp(context, verb, appId, enableHdr, 0);
+    }
+
+    public boolean launchApp(ConnectionContext context, String verb, int appId, boolean enableHdr,
+                             long deadlineNanos) throws IOException, XmlPullParserException {
         // Using an FPS value over 60 causes SOPS to default to 720p60,
         // so force it to 0 to ensure the correct resolution is set. We
         // used to use 60 here but that locked the frame rate to 60 FPS
@@ -822,7 +837,7 @@ public class NvHTTP {
             "&remoteControllersBitmap=" + context.streamConfig.getAttachedGamepadMask() +
             "&gcmap=" + context.streamConfig.getAttachedGamepadMask() +
             "&gcpersist="+(context.streamConfig.getPersistGamepadsAfterDisconnect() ? 1 : 0) +
-            context.superScreenLaunchQuery + MoonBridge.getLaunchUrlQueryParameters());
+            context.superScreenLaunchQuery + MoonBridge.getLaunchUrlQueryParameters(), deadlineNanos);
         if ((verb.equals("launch") && !getXmlString(xmlStr, "gamesession", true).equals("0") ||
                 (verb.equals("resume") && !getXmlString(xmlStr, "resume", true).equals("0")))) {
             // sessionUrl0 will be missing for older GFE versions
@@ -840,7 +855,11 @@ public class NvHTTP {
     }
 
     public boolean quitApp() throws IOException, XmlPullParserException {
-        String xmlStr = openHttpConnectionToString(httpClientLongConnectNoReadTimeout, getHttpsUrl(true), "cancel");
+        return quitApp(httpClientLongConnectNoReadTimeout);
+    }
+
+    private boolean quitApp(OkHttpClient client) throws IOException, XmlPullParserException {
+        String xmlStr = openHttpConnectionToString(client, getHttpsUrl(true), "cancel");
         if (getXmlString(xmlStr, "cancel", true).equals("0")) {
             return false;
         }
@@ -859,9 +878,15 @@ public class NvHTTP {
     public enum QuitResult { QUIT, FAILED, APP_CHANGED }
 
     public QuitResult quitAppIfRunning(int expectedAppId) throws IOException, XmlPullParserException {
+        return quitAppIfRunning(expectedAppId, 0);
+    }
+
+    public QuitResult quitAppIfRunning(int expectedAppId, int cancelTimeoutMs) throws IOException, XmlPullParserException {
         if (!StreamStartPolicy.matchesRunningApp(expectedAppId, getCurrentGame(getServerInfo(true)))) {
             return QuitResult.APP_CHANGED;
         }
-        return quitApp() ? QuitResult.QUIT : QuitResult.FAILED;
+        boolean success = cancelTimeoutMs == 0 ? quitApp() : quitApp(httpClientLongConnectNoReadTimeout.newBuilder()
+                .callTimeout(cancelTimeoutMs, TimeUnit.MILLISECONDS).build());
+        return success ? QuitResult.QUIT : QuitResult.FAILED;
     }
 }

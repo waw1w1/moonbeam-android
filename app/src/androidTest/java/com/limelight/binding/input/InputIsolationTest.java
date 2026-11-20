@@ -10,6 +10,8 @@ import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 
 import androidx.activity.ComponentActivity;
 
@@ -25,6 +27,7 @@ import com.limelight.ui.stream.VirtualControllerEditor;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -43,6 +46,8 @@ public final class InputIsolationTest {
                 try {
                     verifyControllerReports(activity);
                     verifyEditorReleases(activity);
+                    verifyStreamIme(activity);
+                    verifyKeyboardGesture();
                 } catch (Throwable caught) {
                     failure.set(caught);
                 }
@@ -57,6 +62,77 @@ public final class InputIsolationTest {
                     KeyEvent.KEYCODE_BUTTON_A);
         } finally {
             instrumentation.runOnMainSync(activity::finish);
+        }
+    }
+
+    private static void verifyStreamIme(Activity activity) {
+        StreamView view = new StreamView(activity);
+        List<String> commits = new ArrayList<>();
+        AtomicInteger backspaces = new AtomicInteger();
+        view.setInputCallbacks(new StreamView.InputCallbacks() {
+            @Override public boolean handleKeyUp(KeyEvent event) { return false; }
+            @Override public boolean handleKeyDown(KeyEvent event) { return false; }
+            @Override public boolean commitImeText(String text) { return commits.add(text); }
+            @Override public boolean sendImeBackspace() { backspaces.incrementAndGet(); return true; }
+        });
+        check(view.onCreateInputConnection(new EditorInfo()) == null, "keyboard editor is initially disabled");
+        view.setImeEnabled(true);
+        InputConnection ime = view.onCreateInputConnection(new EditorInfo());
+        check(view.onCheckIsTextEditor() && ime != null, "keyboard editor exposes an input connection");
+        check(ime.setComposingText("lian", 1) && commits.isEmpty(), "IME composition stays local");
+        check(ime.commitText("联测", 1) && commits.equals(List.of("联测")), "IME commits Unicode once");
+        check(ime.deleteSurroundingText(1, 0) && backspaces.get() == 1, "IME backspace reaches the stream");
+        InputConnection next = view.onCreateInputConnection(new EditorInfo());
+        check(!ime.commitText("stale", 1), "replaced input connection cannot type in stream");
+        view.setImeEnabled(false);
+        check(!next.commitText("stale", 1) && !next.deleteSurroundingText(1, 0), "closed keyboard rejects stale edits");
+    }
+
+    private static void verifyKeyboardGesture() throws ReflectiveOperationException {
+        AtomicInteger toggles = new AtomicInteger();
+        Game game = new Game() {
+            @Override public void toggleKeyboard() { toggles.incrementAndGet(); }
+        };
+        Method gesture = gameMethod("handleKeyboardGesture", MotionEvent.class);
+        check(!fingerEvent(gesture, game, MotionEvent.ACTION_DOWN, 1, 1000), "one finger remains available to the stream");
+        check(!fingerEvent(gesture, game, MotionEvent.ACTION_POINTER_DOWN, 2, 1020), "two-finger scroll remains available");
+        check(fingerEvent(gesture, game, MotionEvent.ACTION_POINTER_DOWN, 3, 1040), "third finger captures the gesture");
+        check(fingerEvent(gesture, game, MotionEvent.ACTION_POINTER_UP, 3, 1100), "third-finger release is consumed");
+        check(fingerEvent(gesture, game, MotionEvent.ACTION_POINTER_UP, 2, 1120), "second-finger release is consumed");
+        check(fingerEvent(gesture, game, MotionEvent.ACTION_UP, 1, 1140) && toggles.get() == 1, "fast three-finger tap toggles keyboard once");
+
+        fingerEvent(gesture, game, MotionEvent.ACTION_POINTER_DOWN, 3, 1200);
+        fingerEvent(gesture, game, MotionEvent.ACTION_POINTER_DOWN, 4, 1220);
+        fingerEvent(gesture, game, MotionEvent.ACTION_UP, 1, 1260);
+        fingerEvent(gesture, game, MotionEvent.ACTION_POINTER_DOWN, 3, 1300);
+        fingerEvent(gesture, game, MotionEvent.ACTION_CANCEL, 3, 1320);
+        fingerEvent(gesture, game, MotionEvent.ACTION_UP, 1, 1340);
+        fingerEvent(gesture, game, MotionEvent.ACTION_POINTER_DOWN, 3, 1400);
+        fingerEvent(gesture, game, MotionEvent.ACTION_UP, 1, 1800);
+        check(toggles.get() == 1, "four fingers, cancellation, and long holds do not toggle keyboard");
+    }
+
+    private static boolean fingerEvent(Method gesture, Game game, int action, int count, long time)
+            throws ReflectiveOperationException {
+        MotionEvent.PointerProperties[] properties = new MotionEvent.PointerProperties[count];
+        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[count];
+        for (int i = 0; i < count; i++) {
+            properties[i] = new MotionEvent.PointerProperties();
+            properties[i].id = i;
+            properties[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
+            coords[i] = new MotionEvent.PointerCoords();
+            coords[i].x = 32 + 15 * i;
+            coords[i].y = 48;
+        }
+        if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) {
+            action |= (count - 1) << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+        }
+        MotionEvent event = MotionEvent.obtain(1000, time, action, count, properties, coords,
+                0, 0, 1, 1, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+        try {
+            return (boolean) gesture.invoke(game, event);
+        } finally {
+            event.recycle();
         }
     }
 

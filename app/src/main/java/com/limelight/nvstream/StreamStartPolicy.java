@@ -6,6 +6,7 @@ public final class StreamStartPolicy {
 
     public static final StreamStartPolicy START_OR_RESUME = new StreamStartPolicy(false, 0);
     public static final StreamStartPolicy RESUME_ONLY = new StreamStartPolicy(true, 0);
+    public static final StreamStartPolicy RECONNECT = new StreamStartPolicy(true, 0);
 
     private final boolean resumeOnly;
     private final int confirmedAppId;
@@ -22,6 +23,10 @@ public final class StreamStartPolicy {
 
     public boolean isResumeOnly() {
         return resumeOnly;
+    }
+
+    boolean canRetryStoppingStream() {
+        return this == RECONNECT;
     }
 
     public int getConfirmedAppId() {

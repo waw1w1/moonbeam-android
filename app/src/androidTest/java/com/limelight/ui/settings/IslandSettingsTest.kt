@@ -142,6 +142,7 @@ object IslandSettingsTest {
         SuperScreenSettings.save(activity, hostId, superScreen)
         var reconnectCount = 0
         val appliedLive = mutableListOf<String>()
+        val keyboardHandoff = mutableListOf<String>()
         val host = StreamOverlayHost.attach(activity, FrameLayout(activity), object : StreamOverlayHost.Callbacks {
             override fun requestReconnect() { reconnectCount++ }
             override fun applyLiveSetting(key: String) {
@@ -150,11 +151,26 @@ object IslandSettingsTest {
             }
             override fun disconnect() = Unit
             override fun quit() = Unit
-            override fun setPanelOpen(open: Boolean) = Unit
+            override fun setPanelOpen(open: Boolean) {
+                keyboardHandoff += if (open) "panel opened" else "input returned to stream"
+            }
             override fun applySuperScreen(config: SuperScreenConfig) = Unit
             override fun openVirtualControllerEditor() = Unit
-        })
+        }, Runnable { keyboardHandoff += "keyboard requested" })
+        check(host.phoneKeyboardAvailable)
+        host.openPhoneKeyboard()
+        check(keyboardHandoff.isEmpty())
         host.onFirstFrame()
+        host.togglePanel()
+        host.selectTab(2)
+        host.openPhoneKeyboard()
+        check(!host.panel && host.handingOffKeyboard)
+        check(keyboardHandoff == listOf("panel opened", "input returned to stream", "keyboard requested"))
+        host.openPhoneKeyboard()
+        check(keyboardHandoff.size == 3)
+        host.togglePanel()
+        check(!host.handingOffKeyboard)
+        host.closePanel()
         val liveSettings = mapOf(MouseButtons to "true", FlipButtons to "true", MouseMode to "true", ScrollStick to "left")
         liveSettings.forEach { (key, value) -> host.applyLive(key, value) }
         check(appliedLive == liveSettings.keys.toList() && reconnectCount == 0)

@@ -35,6 +35,7 @@ enum class StreamAlert { NONE, NETWORK, DECODE, HOST }
 class StreamOverlayHost private constructor(
     val activity: ComponentActivity,
     val callbacks: Callbacks,
+    private val showPhoneKeyboard: Runnable?,
 ) {
     interface Callbacks {
         fun requestReconnect()
@@ -69,6 +70,9 @@ class StreamOverlayHost private constructor(
         return hostId?.let { SuperScreenSettings.load(activity, it) }
     }
     var panel by mutableStateOf(false)
+        private set
+    val phoneKeyboardAvailable get() = showPhoneKeyboard != null
+    internal var handingOffKeyboard by mutableStateOf(false)
         private set
     var textEditing by mutableStateOf(false)
     var editEndTick by mutableIntStateOf(0)
@@ -225,6 +229,7 @@ class StreamOverlayHost private constructor(
     fun togglePanel() {
         if (phase != StreamPhase.LIVE) return
         if (panel) { closePanel(); return }
+        handingOffKeyboard = false
         panel = true
         stats = lastStats
         samples = history.map { it.second }
@@ -238,6 +243,13 @@ class StreamOverlayHost private constructor(
         stickJob?.cancel()
         stick = null
         callbacks.setPanelOpen(false)
+    }
+    fun openPhoneKeyboard() {
+        val showKeyboard = showPhoneKeyboard ?: return
+        if (phase != StreamPhase.LIVE || !panel) return
+        handingOffKeyboard = true
+        closePanel()
+        showKeyboard.run()
     }
     fun selectTab(index: Int) {
         tab = index.coerceIn(0, 3)
@@ -340,8 +352,11 @@ class StreamOverlayHost private constructor(
     }
 
     companion object {
-        @JvmStatic fun attach(activity: ComponentActivity, parent: ViewGroup, callbacks: Callbacks): StreamOverlayHost {
-            val host = StreamOverlayHost(activity, callbacks)
+        @JvmStatic
+        @JvmOverloads
+        fun attach(activity: ComponentActivity, parent: ViewGroup, callbacks: Callbacks,
+                   showPhoneKeyboard: Runnable? = null): StreamOverlayHost {
+            val host = StreamOverlayHost(activity, callbacks, showPhoneKeyboard)
             host.readStreamConfig()
             val layer = object : FrameLayout(activity) {
                 override fun dispatchTouchEvent(event: MotionEvent): Boolean {
