@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="demo_stream">Demo</string>
+    <string name="demo_stream_normal">Normal</string>
+    <string name="demo_stream_network">Network</string>
+    <string name="demo_stream_decode">Decoder</string>
+    <string name="demo_stream_host">Host</string>
+</resources>

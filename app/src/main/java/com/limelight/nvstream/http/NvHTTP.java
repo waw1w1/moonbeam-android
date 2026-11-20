@@ -22,8 +22,10 @@ import java.security.SecureRandom;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.ListIterator;
+import java.util.Set;
 import java.util.Stack;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -49,9 +51,11 @@ import org.xmlpull.v1.XmlPullParserFactory;
 import com.limelight.BuildConfig;
 import com.limelight.LimeLog;
 import com.limelight.nvstream.ConnectionContext;
+import com.limelight.nvstream.StreamStartPolicy;
 import com.limelight.nvstream.http.PairingManager.PairState;
 import com.limelight.nvstream.jni.MoonBridge;
 
+import okhttp3.Call;
 import okhttp3.ConnectionPool;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
@@ -80,6 +84,8 @@ public class NvHTTP {
     private OkHttpClient httpClientLongConnectTimeout;
     private OkHttpClient httpClientLongConnectNoReadTimeout;
     private OkHttpClient httpClientShortConnectTimeout;
+    private final Set<Call> pendingTextRequests = new HashSet<>();
+    private boolean textRequestsCancelled;
 
     private X509TrustManager defaultTrustManager;
     private X509TrustManager trustManager;
@@ -429,9 +435,16 @@ public class NvHTTP {
     // The initial pair query does require outside action (user entering a PIN) but subsequent pairing
     // queries do not.
     private ResponseBody openHttpConnection(OkHttpClient client, HttpUrl baseUrl, String path, String query) throws IOException {
-        HttpUrl completeUrl = getCompleteUrl(baseUrl, path, query);
-        Request request = new Request.Builder().url(completeUrl).get().build();
-        Response response = performAndroidTlsHack(client).newCall(request).execute();
+        return openHttpConnection(newCall(client, getCompleteUrl(baseUrl, path, query)));
+    }
+
+    private Call newCall(OkHttpClient client, HttpUrl url) {
+        Request request = new Request.Builder().url(url).get().build();
+        return performAndroidTlsHack(client).newCall(request);
+    }
+
+    private ResponseBody openHttpConnection(Call call) throws IOException {
+        Response response = call.execute();
 
         ResponseBody body = response.body();
         
@@ -445,7 +458,7 @@ public class NvHTTP {
         }
         
         if (response.code() == 404) {
-            throw new FileNotFoundException(completeUrl.toString());
+            throw new FileNotFoundException(call.request().url().toString());
         }
         else {
             throw new HostHttpResponseException(response.code(), response.message());
@@ -457,10 +470,15 @@ public class NvHTTP {
     }
 
     private String openHttpConnectionToString(OkHttpClient client, HttpUrl baseUrl, String path, String query) throws IOException {
-        try {
-            ResponseBody resp = openHttpConnection(client, baseUrl, path, query);
+        Call call = newCall(client, getCompleteUrl(baseUrl, path, query));
+        synchronized (pendingTextRequests) {
+            if (textRequestsCancelled) {
+                throw new IOException("Request cancelled");
+            }
+            pendingTextRequests.add(call);
+        }
+        try (ResponseBody resp = openHttpConnection(call)) {
             String respString = resp.string();
-            resp.close();
 
             if (verbose && !path.equals("serverinfo")) {
                 LimeLog.info(getCompleteUrl(baseUrl, path, query)+" -> "+respString);
@@ -474,6 +492,20 @@ public class NvHTTP {
             }
             
             throw e;
+        } finally {
+            synchronized (pendingTextRequests) {
+                pendingTextRequests.remove(call);
+            }
+        }
+    }
+
+    /** Cancels this instance's active and subsequent text requests, including waiting for a pairing PIN. */
+    public void cancelTextRequests() {
+        synchronized (pendingTextRequests) {
+            textRequestsCancelled = true;
+            for (Call call : pendingTextRequests) {
+                call.cancel();
+            }
         }
     }
 
@@ -822,5 +854,14 @@ public class NvHTTP {
         }
 
         return true;
+    }
+
+    public enum QuitResult { QUIT, FAILED, APP_CHANGED }
+
+    public QuitResult quitAppIfRunning(int expectedAppId) throws IOException, XmlPullParserException {
+        if (!StreamStartPolicy.matchesRunningApp(expectedAppId, getCurrentGame(getServerInfo(true)))) {
+            return QuitResult.APP_CHANGED;
+        }
+        return quitApp() ? QuitResult.QUIT : QuitResult.FAILED;
     }
 }

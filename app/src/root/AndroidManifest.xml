@@ -2,9 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Root application name -->
-    <!-- Ensure native libraries are always extracted for root builds,
-         since we must invoke the evdev_reader binary ourselves -->
+    <!-- Native libraries must be extracted for root builds, since we invoke the
+         evdev_reader binary ourselves. AGP 9 rejects android:extractNativeLibs in
+         the manifest; app/build.gradle sets legacy JNI packaging for this flavor. -->
     <application
-        android:label="@string/app_label_root"
-        android:extractNativeLibs="true" />
+        android:label="@string/app_label_root" />
 </manifest>

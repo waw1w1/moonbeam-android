@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="osc_editor_title">Controller layout editor</string>
+    <string name="osc_editor_move">Move</string>
+    <string name="osc_editor_resize">Resize</string>
+    <string name="osc_editor_undo">Undo</string>
+    <string name="osc_editor_default">Restore defaults</string>
+    <string name="osc_editor_save">Save layout</string>
+    <string name="osc_editor_help">Drag to move. Pinch or scroll to resize. With a controller, press A to select.</string>
+    <string name="osc_editor_moving">Moving %1$s. Use the directional buttons, then press B to finish adjusting.</string>
+    <string name="osc_editor_resizing">Resizing %1$s. Use the directional buttons, then press B to finish adjusting.</string>
+    <string name="osc_editor_dpad">Directional pad</string>
+    <string name="osc_editor_left_stick">Left stick</string>
+    <string name="osc_editor_right_stick">Right stick</string>
+</resources>

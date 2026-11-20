@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose library: draws edge to edge on the stage colour from the first frame. -->
+    <style name="LibraryTheme" parent="AppTheme">
+        <item name="android:windowBackground">@color/ui_stage</item>
+    </style>
+    <color name="ui_stage">#FF0B0D12</color>
+</resources>

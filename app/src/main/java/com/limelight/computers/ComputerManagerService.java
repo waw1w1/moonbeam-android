@@ -152,8 +152,8 @@ public class ComputerManagerService extends Service {
             }
         }
 
-        // Don't call the listener if this is a failed lookup of a new PC
-        if ((!newPc || details.state == ComputerDetails.State.ONLINE) && listener != null) {
+        // New PCs are reported once their live tuple has been registered.
+        if (!newPc && listener != null) {
             listener.notifyComputerUpdated(details);
         }
 
@@ -435,7 +435,7 @@ public class ComputerManagerService extends Service {
         };
     }
 
-    private void addTuple(ComputerDetails details) {
+    private ComputerDetails addTuple(ComputerDetails details) {
         synchronized (pollingTuples) {
             for (PollingTuple tuple : pollingTuples) {
                 // Check if this is the same computer
@@ -450,7 +450,7 @@ public class ComputerManagerService extends Service {
                     }
 
                     // Found an entry so we're done
-                    return;
+                    return tuple.computer;
                 }
             }
 
@@ -463,6 +463,7 @@ public class ComputerManagerService extends Service {
             if (tuple.thread != null) {
                 tuple.thread.start();
             }
+            return tuple.computer;
         }
     }
 
@@ -492,7 +493,11 @@ public class ComputerManagerService extends Service {
             LimeLog.info("New PC ("+fakeDetails.name+") is UUID "+fakeDetails.uuid);
 
             // Start a polling thread for this machine
-            addTuple(fakeDetails);
+            ComputerDetails computer = addTuple(fakeDetails);
+            ComputerManagerListener currentListener = listener;
+            if (currentListener != null) {
+                currentListener.notifyComputerUpdated(computer);
+            }
             return true;
         }
         else {

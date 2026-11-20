@@ -19,7 +19,7 @@ public class NetworkAssetLoader {
         this.uniqueId = uniqueId;
     }
 
-    public InputStream getBitmapStream(CachedAppAssetLoader.LoaderTuple tuple) {
+    public InputStream getBitmapStream(LoaderTuple tuple) {
         InputStream in = null;
         try {
             NvHTTP http = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(tuple.computer),

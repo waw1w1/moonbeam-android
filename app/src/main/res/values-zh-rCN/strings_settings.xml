@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_stream_shortcuts">串流控制</string>
+    <string name="settings_keyboard_shortcut">键盘快捷键</string>
+    <string name="settings_controller_shortcut">手柄快捷键</string>
+    <string name="settings_stream_shortcut_summary">在串流中呼出控制面板</string>
+    <string name="settings_hdr_firmware">更新 NVIDIA SHIELD Android TV 的固件后即可启用 HDR</string>
+    <string name="settings_group_video">画面</string>
+    <string name="settings_group_audio">声音</string>
+    <string name="settings_group_controls">操控</string>
+    <string name="settings_group_controllers">手柄</string>
+    <string name="settings_group_host">主机</string>
+    <string name="settings_group_interface">界面与高级</string>
+    <string name="settings_video_format">显示与视频格式</string>
+    <string name="settings_stretch_summary">串流和设备的画面比例不同时，也铺满整个屏幕</string>
+    <string name="settings_search">搜索设置</string>
+    <string name="settings_clear_search">清空搜索</string>
+    <string name="settings_results">搜索结果</string>
+    <string name="settings_no_results">没有匹配的设置</string>
+    <string name="settings_timing_live">可在串流控制里即时调整</string>
+    <string name="settings_timing_local">在应用内生效</string>
+    <string name="settings_timing_connect">下次连接时生效</string>
+    <string name="settings_bitrate_usage">按设定码率，每小时约 %1$s GB</string>
+    <string name="settings_reset">重置</string>
+</resources>

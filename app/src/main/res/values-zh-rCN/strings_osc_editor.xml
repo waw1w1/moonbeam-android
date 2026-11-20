@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="osc_editor_title">虚拟手柄布局编辑器</string>
+    <string name="osc_editor_move">移动</string>
+    <string name="osc_editor_resize">缩放</string>
+    <string name="osc_editor_undo">撤销</string>
+    <string name="osc_editor_default">恢复默认</string>
+    <string name="osc_editor_save">保存布局</string>
+    <string name="osc_editor_help">拖动可移动，双指或鼠标滚轮可缩放。使用手柄时，按 A 选中控件。</string>
+    <string name="osc_editor_moving">正在移动 %1$s。用方向键调整，按 B 完成调整。</string>
+    <string name="osc_editor_resizing">正在缩放 %1$s。用方向键调整，按 B 完成调整。</string>
+    <string name="osc_editor_dpad">方向键</string>
+    <string name="osc_editor_left_stick">左摇杆</string>
+    <string name="osc_editor_right_stick">右摇杆</string>
+</resources>

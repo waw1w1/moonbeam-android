@@ -1,0 +1,67 @@
+{
+  "title": "Moonlight 新界面：选一个视觉世界（第二轮）",
+  "question": "重掷后指定的方向是「说明书」。上一轮的四张已全部排除。保留它、换一个备选，或者再掷一次。",
+  "options": [
+    {
+      "id": "assigned",
+      "label": "说明书",
+      "kicker": "本轮指定",
+      "lineage": "游戏机盒子里的纸质说明书和快速上手卡",
+      "thesis": "每一屏都是说明书的一页：接线图讲连接，按键图就是布局编辑器，故障排除表回答卡在哪。",
+      "palette": ["#14151A", "#22242B", "#F2EFE8", "#FFD400", "#FF8A1F", "#E5432F"],
+      "materials": ["反白线稿和引线标注", "双色印刷：油墨黑加一个专色黄", "用网点做深浅，不用渐变"],
+      "viewport": "横屏平板：上半是一张接线图，画着你的 PC、网络和这块平板，哪一段不通就标在哪一段；下半是所选主机的游戏封面，焦点项被荧光笔黄整块涂亮。",
+      "risk": "线稿插图要一张张手绘成矢量，画不好就显得廉价；怀旧必须克制，不能做成复古贴纸。"
+    },
+    {
+      "id": "challenger-metro-tiles",
+      "label": "磁贴",
+      "lineage": "Metro 磁贴界面，Xbox 360 仪表盘那一脉",
+      "thesis": "纯黑底上的纯色方块和超大标题，没有边框和按钮外壳，字和颜色就是界面。",
+      "palette": ["#000000", "#00B7C3", "#E3008C", "#A4C400", "#FFFFFF"],
+      "materials": ["纯色磁贴，零渐变", "裁出屏幕边缘的超大标题", "横向全景分页"],
+      "viewport": "一条横向全景：主机磁贴翻面显示正在运行的游戏，往右是封面磁贴，再往右是设置；标题大到被屏幕右缘裁掉。",
+      "risk": "中文没有小写，系统中文字体也未必带细体，超大标题的气质可能出不来。",
+      "case": "融合很干净：主机状态正好是活动磁贴，方块也是手柄最容易对准的目标。排障和设置这两块它没有现成的语法。",
+      "hero": "https://impeccable.style/worlds/cards/digital-design-canon-metro-typographic-tiles-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/digital-design-canon-metro-typographic-tiles.webp"
+    },
+    {
+      "id": "challenger-transit-diagram",
+      "label": "线路图",
+      "lineage": "午夜蓝珐琅底的地铁线路图",
+      "thesis": "一条串流就是一条线：主机、网络、解码、屏幕是四个站，哪一站晚点一眼可见。",
+      "palette": ["#0E1A33", "#F4F1EA", "#E23D2E", "#2F6FE0", "#F2A93B", "#2E9E6B"],
+      "materials": ["珐琅蓝底和瓷白站点", "只在 45° 和 90° 转弯的色线", "站点状态：通行、晚点、停运"],
+      "viewport": "每台主机一条色线横穿屏幕，线上是它的应用站点；选中一条，其余线路退后。串流中悬浮球展开成这条线的四站延迟图。",
+      "risk": "游戏排成站点后封面只能做小，库里游戏一多就挤。",
+      "case": "对「卡在哪一段」是最好的回答，后端正好分别给出主机处理、网络往返、解码三段耗时。融合差在游戏库，封面会被线路挤小。",
+      "hero": "https://impeccable.style/worlds/cards/wayfinding-cartography-signage-midnight-transit-diagram-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/wayfinding-cartography-signage-midnight-transit-diagram.webp"
+    },
+    {
+      "id": "challenger-emission-rail",
+      "label": "谱线",
+      "lineage": "摆在看片箱上的玻璃光谱底片",
+      "thesis": "炭灰底上只有针一样细的谱线，状态靠线的高度、虚实和双线表达，不靠颜色。",
+      "palette": ["#1B1C1E", "#2A2B2E", "#E4DFD3", "#F5C542", "#5AA9E6"],
+      "materials": ["炭灰连续谱底", "单一字号的无衬线", "所有内容挂在一条偏心竖轨上"],
+      "viewport": "屏幕左侧三分之一处一条竖轨，主机、游戏、设置都是轨上的刻度；打开的那个在轨旁展开成一整块图版。",
+      "risk": "状态不靠颜色，游戏中瞥一眼很难读出好坏。",
+      "case": "监控读数会非常精致。但它要求用户先学一套线型密码，和「设置看不懂」这个痛点正面冲突。",
+      "hero": "https://impeccable.style/worlds/cards/operate-c-emission-line-rail-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/operate-c-emission-line-rail.webp"
+    }
+  ],
+  "reroll": true,
+  "canon": true,
+  "canonCard": {
+    "label": "品类标准",
+    "thesis": "深色主机风启动器加 Material 3 设置页，按最高工艺做。",
+    "palette": ["#101114", "#1C1D22", "#E6E6E6", "#7AA2FF"],
+    "materials": ["Material 3 组件", "封面网格", "标准侧边抽屉"],
+    "viewport": "左侧导航栏，右侧封面网格；串流中从边缘滑出一个标准抽屉。",
+    "risk": "稳妥，但和其他串流客户端放在一起分不出来。"
+  },
+  "steer": true
+}

@@ -1,0 +1,67 @@
+{
+  "title": "Moonlight 新界面：选一个视觉世界",
+  "question": "这一轮指定的方向是「月相台」。保留它、换一个备选，或者重掷。",
+  "options": [
+    {
+      "id": "assigned",
+      "label": "月相台",
+      "kicker": "本轮指定",
+      "lineage": "月历、星历表、天文台的夜间灯光规程",
+      "thesis": "主机是月亮，月相就是它的状态；串流里的悬浮球是一轮随链路明暗的月。",
+      "palette": ["#0E1320", "#1A2233", "#E8E6DF", "#B9CCF5", "#F0A23A", "#E5533D"],
+      "materials": ["圆盘与明暗界线", "星历表细线与等宽数字", "单侧受光，不用发光描边"],
+      "viewport": "横屏平板：左侧一列主机月盘，月相表示离线、唤醒中、在线、运行中并配文字；右侧是所选主机的大封面墙，焦点封面被照亮，其余退入暗面。",
+      "risk": "这是名字最直白的读法。月相不配文字就成了谜语，所以每个状态都必须同时写明文字。"
+    },
+    {
+      "id": "challenger-title-wall",
+      "label": "片库墙",
+      "lineage": "流媒体片库的横向海报行",
+      "thesis": "封面是唯一的颜色；焦点落到哪张，哪张就放大并说出自己是什么。",
+      "palette": ["#0B0D12", "#171A21", "#ECE9E2", "#E0B45A"],
+      "materials": ["固定比例海报", "焦点放大、邻居让位", "非焦点行压暗"],
+      "viewport": "整屏是按主机分行的封面墙，手柄一次只走一个轴；焦点封面展开出应用名和「继续」按钮。",
+      "risk": "这正是这个品类人人都做的样子，做完很难说它是你的。",
+      "case": "融合最顺，手柄逐轴移动正合适。但它只解决游戏库，对悬浮球、设置和排障没有话说。",
+      "hero": "https://impeccable.style/worlds/cards/pop-culture-shelf-streaming-title-card-wall-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/pop-culture-shelf-streaming-title-card-wall.webp"
+    },
+    {
+      "id": "challenger-star-atlas",
+      "label": "星图",
+      "lineage": "天球星图与星等表",
+      "thesis": "深蓝图版、粉笔白的点、红光手电色的注释；重要程度用圆点大小说话。",
+      "palette": ["#0A1021", "#16233D", "#24374F", "#F2F2E9", "#FFB36B", "#FF4D2E"],
+      "materials": ["哑光墨色图版", "坐标细线与表格数字", "夜视红注释"],
+      "viewport": "主机和应用画成一张星图上的点，圆点大小表示最近玩过的频率，旁边是坐标式的数据表。",
+      "risk": "衬线斜体标题和装饰星芒很容易盖过任务本身。",
+      "case": "和指定方向同属天文一族，注释红和表格数字很适合压在画面上的监控层。融合差在游戏库：把游戏缩成星点，就丢掉了封面这个唯一的辨认依据。",
+      "hero": "https://impeccable.style/worlds/cards/notation-diagram-systems-star-atlas-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/notation-diagram-systems-star-atlas.webp"
+    },
+    {
+      "id": "challenger-variable-specimen",
+      "label": "参数样张",
+      "lineage": "可变字体的交互样张页",
+      "thesis": "一个巨大的数字占满面板，拖动滑杆它当场变化，旁边的等宽读数同步跳动。",
+      "palette": ["#F6F5F1", "#111111", "#8A8A86", "#2F5BEA"],
+      "materials": ["纸白与墨黑", "超大数字对极小标签", "严格的基线网格"],
+      "viewport": "设置页的每个参数都是一张样张：码率是一个撑满半屏的数字，滑杆在下，等宽读数在侧。",
+      "risk": "近白的纸面在夜里刺眼，盖在游戏画面上更不合适。",
+      "case": "调参面板的清晰度最高。融合差在两处：纸白底色不适合夜间和画面叠加，字体铸造的世界也不是玩家熟悉的。",
+      "hero": "https://impeccable.style/worlds/cards/variable-font-specimen-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/variable-font-specimen.webp"
+    }
+  ],
+  "reroll": true,
+  "canon": true,
+  "canonCard": {
+    "label": "品类标准",
+    "thesis": "深色主机风启动器加 Material 3 设置页，按最高工艺做。",
+    "palette": ["#101114", "#1C1D22", "#E6E6E6", "#7AA2FF"],
+    "materials": ["Material 3 组件", "封面网格", "标准侧边抽屉"],
+    "viewport": "左侧导航栏，右侧封面网格；串流中从边缘滑出一个标准抽屉。",
+    "risk": "稳妥，但和其他串流客户端放在一起分不出来。"
+  },
+  "steer": true
+}

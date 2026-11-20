@@ -1,0 +1,16 @@
+<resources>
+    <string name="stream_open">打开串流控制</string>
+    <string name="stream_connecting">正在连接 %1$s</string>
+    <string name="stream_reconnecting">正在重新连接 %1$s</string>
+    <string name="stream_reconnected">已用新参数连上</string>
+    <string name="stream_handshake">握手</string>
+    <string name="stream_video">视频</string>
+    <string name="stream_audio">音频</string>
+    <string name="stream_input">输入</string>
+    <string name="stream_retry">重试连接</string>
+    <string name="stream_return">返回游戏库</string>
+    <string name="stream_host">主机</string>
+    <string name="stream_network">网络</string>
+    <string name="stream_decoder">解码</string>
+    <string name="stream_pinned_format">%1$s FPS · %2$s ms · 丢帧 %3$s%%</string>
+</resources>

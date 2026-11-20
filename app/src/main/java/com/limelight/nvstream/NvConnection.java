@@ -29,6 +29,7 @@ import javax.crypto.SecretKey;
 import org.xmlpull.v1.XmlPullParserException;
 
 import com.limelight.LimeLog;
+import com.limelight.R;
 import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.av.video.VideoDecoderRenderer;
 import com.limelight.nvstream.http.ComputerDetails;
@@ -50,6 +51,7 @@ public class NvConnection {
     private final Context appContext;
     private volatile NvHTTP superScreenHost;
     private String requestedSuperScreen;
+    private final StreamStartPolicy startPolicy;
 
     public void setSuperScreenLaunchConfig(SuperScreenConfig config, int width, int height) {
         requestedSuperScreen = config.enabled ? config.query(width, height) : null;
@@ -69,9 +71,15 @@ public class NvConnection {
 
     public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert)
     {
+        this(appContext, host, httpsPort, uniqueId, config, cryptoProvider, serverCert, StreamStartPolicy.START_OR_RESUME);
+    }
+
+    public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert, StreamStartPolicy startPolicy)
+    {
         this.appContext = appContext;
         this.cryptoProvider = cryptoProvider;
         this.uniqueId = uniqueId;
+        this.startPolicy = startPolicy;
 
         this.context = new ConnectionContext();
         this.context.serverAddress = host;
@@ -237,9 +245,37 @@ public class NvConnection {
         return StreamConfiguration.STREAM_CFG_AUTO;
     }
     
-    private boolean startApp() throws XmlPullParserException, IOException
+    private boolean startApp(NvConnectionListener listener) throws XmlPullParserException, IOException
     {
+        int remote = context.streamConfig.getRemote();
+        context.negotiatedRemoteStreaming = remote == StreamConfiguration.STREAM_CFG_AUTO
+                ? detectServerConnectionType() : remote;
+        context.negotiatedPacketSize =
+                remote == StreamConfiguration.STREAM_CFG_AUTO &&
+                        context.negotiatedRemoteStreaming == StreamConfiguration.STREAM_CFG_REMOTE
+                        ? 1024 : context.streamConfig.getMaxPacketSize();
+
+        if (isStartCancelled()) return false;
         NvHTTP h = new NvHTTP(context.serverAddress, context.httpsPort, uniqueId, context.serverCert, cryptoProvider);
+        return startApp(h, listener);
+    }
+
+    boolean startApp(NvHTTP h, NvConnectionListener listener) throws XmlPullParserException, IOException {
+        context.connListener = listener;
+        NvApp app = context.streamConfig.getApp();
+        // Resolve legacy name-only requests before reading the host's running app.
+        if (!app.isInitialized()) {
+            if (startPolicy.getConfirmedAppId() != 0) {
+                context.connListener.displayMessage(appContext.getString(R.string.ui_running_app_changed));
+                return false;
+            }
+            LimeLog.info("Using deprecated app lookup method - Please specify an app ID in your StreamConfiguration instead");
+            app = h.getAppByName(app.getAppName());
+            if (app == null) {
+                context.connListener.displayMessage("The app " + context.streamConfig.getApp().getAppName() + " is not in GFE app list");
+                return false;
+            }
+        }
 
         String serverInfo = h.getServerInfo(true);
         
@@ -257,7 +293,7 @@ public class NvConnection {
                 context.superScreenLaunchQuery = "&" + requestedSuperScreen;
             }
         } else if (requestedSuperScreen != null) {
-            context.connListener.displayMessage(appContext.getString(com.limelight.R.string.super_screen_unsupported));
+            context.connListener.displayMessage(appContext.getString(R.string.super_screen_unsupported));
             return false;
         }
 
@@ -306,83 +342,67 @@ public class NvConnection {
             context.negotiatedHeight = context.streamConfig.getHeight();
         }
 
-        // We will perform some connection type detection if the caller asked for it
-        if (context.streamConfig.getRemote() == StreamConfiguration.STREAM_CFG_AUTO) {
-            context.negotiatedRemoteStreaming = detectServerConnectionType();
-            context.negotiatedPacketSize =
-                    context.negotiatedRemoteStreaming == StreamConfiguration.STREAM_CFG_REMOTE ?
-                            1024 : context.streamConfig.getMaxPacketSize();
+        if (isStartCancelled()) return false;
+        StreamStartPolicy.Action action = startPolicy.actionFor(app.getAppId(), details.runningGameId);
+        if (action == StreamStartPolicy.Action.REPLACE) {
+            return quitAndLaunch(h, context);
         }
-        else {
-            context.negotiatedRemoteStreaming = context.streamConfig.getRemote();
-            context.negotiatedPacketSize = context.streamConfig.getMaxPacketSize();
+        if (action == StreamStartPolicy.Action.LAUNCH) {
+            return launchNotRunningApp(h, context, app.getAppId());
         }
-        
-        //
-        // Video stream format will be decided during the RTSP handshake
-        //
-        
-        NvApp app = context.streamConfig.getApp();
-        
-        // If the client did not provide an exact app ID, do a lookup with the applist
-        if (!context.streamConfig.getApp().isInitialized()) {
-            LimeLog.info("Using deprecated app lookup method - Please specify an app ID in your StreamConfiguration instead");
-            app = h.getAppByName(context.streamConfig.getApp().getAppName());
-            if (app == null) {
-                context.connListener.displayMessage("The app " + context.streamConfig.getApp().getAppName() + " is not in GFE app list");
+        if (action == StreamStartPolicy.Action.REJECT) {
+            int message = R.string.ui_launch_other_running;
+            if (startPolicy.isResumeOnly()) {
+                message = R.string.ui_resume_unavailable;
+            } else if (startPolicy.getConfirmedAppId() != 0) {
+                message = R.string.ui_running_app_changed;
+            }
+            context.connListener.displayMessage(appContext.getString(message));
+            return false;
+        }
+
+        // Video stream format will be decided during the RTSP handshake.
+        try {
+            if (!h.launchApp(context, "resume", app.getAppId(), context.negotiatedHdr)) {
+                context.connListener.displayMessage("Failed to resume existing session");
                 return false;
             }
-        }
-        
-        // If there's a game running, resume it
-        if (h.getCurrentGame(serverInfo) != 0) {
-            try {
-                if (h.getCurrentGame(serverInfo) == app.getAppId()) {
-                    if (!h.launchApp(context, "resume", app.getAppId(), context.negotiatedHdr)) {
-                        context.connListener.displayMessage("Failed to resume existing session");
-                        return false;
-                    }
-                } else {
-                    return quitAndLaunch(h, context);
-                }
-            } catch (HostHttpResponseException e) {
-                if (e.getErrorCode() == 470) {
-                    // This is the error you get when you try to resume a session that's not yours.
-                    // Because this is fairly common, we'll display a more detailed message.
-                    context.connListener.displayMessage("This session wasn't started by this device," +
-                            " so it cannot be resumed. End streaming on the original " +
-                            "device or the PC itself and try again. (Error code: "+e.getErrorCode()+")");
-                    return false;
-                }
-                else if (e.getErrorCode() == 525) {
-                    context.connListener.displayMessage("The application is minimized. Resume it on the PC manually or " +
-                            "quit the session and start streaming again.");
-                    return false;
-                } else {
-                    throw e;
-                }
+        } catch (HostHttpResponseException e) {
+            if (e.getErrorCode() == 470) {
+                // This is the error you get when you try to resume a session that's not yours.
+                // Because this is fairly common, we'll display a more detailed message.
+                context.connListener.displayMessage("This session wasn't started by this device," +
+                        " so it cannot be resumed. End streaming on the original " +
+                        "device or the PC itself and try again. (Error code: "+e.getErrorCode()+")");
+                return false;
             }
-            
-            LimeLog.info("Resumed existing game session");
-            return true;
+            if (e.getErrorCode() == 525) {
+                context.connListener.displayMessage("The application is minimized. Resume it on the PC manually or " +
+                        "quit the session and start streaming again.");
+                return false;
+            }
+            throw e;
         }
-        else {
-            return launchNotRunningApp(h, context);
-        }
+
+        LimeLog.info("Resumed existing game session");
+        return true;
+    }
+
+    protected boolean isStartCancelled() {
+        return Thread.currentThread().isInterrupted();
     }
 
     protected boolean quitAndLaunch(NvHTTP h, ConnectionContext context) throws IOException,
             XmlPullParserException {
+        if (isStartCancelled()) return false;
         try {
             if (!h.quitApp()) {
-                context.connListener.displayMessage("Failed to quit previous session! You must quit it manually");
+                context.connListener.displayMessage(appContext.getString(R.string.applist_quit_fail));
                 return false;
             } 
         } catch (HostHttpResponseException e) {
             if (e.getErrorCode() == 599) {
-                context.connListener.displayMessage("This session wasn't started by this device," +
-                        " so it cannot be quit. End streaming on the original " +
-                        "device or the PC itself. (Error code: "+e.getErrorCode()+")");
+                context.connListener.displayMessage(appContext.getString(R.string.ui_quit_not_ours));
                 return false;
             }
             else {
@@ -390,13 +410,14 @@ public class NvConnection {
             }
         }
 
-        return launchNotRunningApp(h, context);
+        return launchNotRunningApp(h, context, context.streamConfig.getApp().getAppId());
     }
     
-    private boolean launchNotRunningApp(NvHTTP h, ConnectionContext context)
+    private boolean launchNotRunningApp(NvHTTP h, ConnectionContext context, int appId)
             throws IOException, XmlPullParserException {
+        if (isStartCancelled()) return false;
         // Launch the app since it's not running
-        if (!h.launchApp(context, "launch", context.streamConfig.getApp().getAppId(), context.negotiatedHdr)) {
+        if (!h.launchApp(context, "launch", appId, context.negotiatedHdr)) {
             context.connListener.displayMessage("Failed to launch application");
             return false;
         }
@@ -418,7 +439,7 @@ public class NvConnection {
                 context.connListener.stageStarting(appName);
 
                 try {
-                    if (!startApp()) {
+                    if (!startApp(connectionListener)) {
                         context.connListener.stageFailed(appName, 0, 0);
                         return;
                     }

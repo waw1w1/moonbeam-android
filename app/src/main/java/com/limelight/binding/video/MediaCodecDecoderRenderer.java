@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.jcodec.codecs.h264.H264Utils;
@@ -19,6 +20,8 @@ import com.limelight.R;
 import com.limelight.nvstream.av.video.VideoDecoderRenderer;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.PreferenceConfiguration;
+import com.limelight.ui.stream.StreamTelemetry;
+import com.limelight.ui.stream.StreamTelemetryListener;
 
 import android.annotation.TargetApi;
 import android.app.Activity;
@@ -31,6 +34,7 @@ import android.media.MediaCodec.CodecException;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.os.Process;
 import android.os.SystemClock;
 import android.util.Range;
@@ -75,6 +79,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private String glRenderer;
     private boolean foreground = true;
     private PerfOverlayListener perfListener;
+    private final StreamTelemetryListener telemetryListener;
+    private final AtomicBoolean firstFrameSubmitted = new AtomicBoolean();
+    private final AtomicBoolean firstFrameReported = new AtomicBoolean();
 
     private static final int CR_MAX_TRIES = 10;
     private static final int CR_RECOVERY_TYPE_NONE = 0;
@@ -286,6 +293,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         this.consecutiveCrashCount = consecutiveCrashCount;
         this.glRenderer = glRenderer;
         this.perfListener = perfListener;
+        this.telemetryListener = perfListener instanceof StreamTelemetryListener ? (StreamTelemetryListener) perfListener : null;
 
         this.activeWindowVideoStats = new VideoStats();
         this.lastWindowVideoStats = new VideoStats();
@@ -657,21 +665,44 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             }
         }
 
-        if (USE_FRAME_RENDER_TIME && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            videoDecoder.setOnFrameRenderedListener(new MediaCodec.OnFrameRenderedListener() {
-                @Override
-                public void onFrameRendered(MediaCodec mediaCodec, long presentationTimeUs, long renderTimeNanos) {
-                    long delta = (renderTimeNanos / 1000000L) - (presentationTimeUs / 1000);
-                    if (delta >= 0 && delta < 1000) {
-                        if (USE_FRAME_RENDER_TIME) {
+        if ((USE_FRAME_RENDER_TIME || (telemetryListener != null && !firstFrameReported.get())) &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                videoDecoder.setOnFrameRenderedListener((mediaCodec, presentationTimeUs, renderTimeNanos) -> {
+                    if (USE_FRAME_RENDER_TIME) {
+                        long delta = (renderTimeNanos / 1000000L) - (presentationTimeUs / 1000);
+                        if (delta >= 0 && delta < 1000) {
                             activeWindowVideoStats.totalTimeMs += delta;
                         }
+                    } else {
+                        try {
+                            mediaCodec.setOnFrameRenderedListener(null, null);
+                        } catch (IllegalStateException ignored) {
+                            // The stream may have stopped before the callback was delivered.
+                        }
                     }
-                }
-            }, null);
+                    reportFirstFrame();
+                }, new Handler(Looper.getMainLooper()));
+            } catch (IllegalStateException ignored) {
+                // The first submitted output provides a fallback if this codec omits the callback.
+            }
         }
 
         return 0;
+    }
+
+    private void onFirstOutputSubmitted() {
+        if (telemetryListener != null && !firstFrameSubmitted.get() && firstFrameSubmitted.compareAndSet(false, true)) {
+            // Some codecs omit frame-rendered notifications. Let the first output reach the
+            // surface before falling back to the already-submitted frame.
+            new Handler(Looper.getMainLooper()).postDelayed(this::reportFirstFrame, 250);
+        }
+    }
+
+    private void reportFirstFrame() {
+        if (!stopping && telemetryListener != null && firstFrameReported.compareAndSet(false, true)) {
+            telemetryListener.onFirstFrameRendered();
+        }
     }
 
     @Override
@@ -970,6 +1001,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
                     lastRenderedFrameTimeNanos = frameTimeNanos;
                     activeWindowVideoStats.totalFramesRendered++;
+                    onFirstOutputSubmitted();
                 } catch (IllegalStateException ignored) {
                     try {
                         // Try to avoid leaking the output buffer by releasing it without rendering
@@ -1052,6 +1084,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                 }
 
                                 activeWindowVideoStats.totalFramesRendered++;
+                                onFirstOutputSubmitted();
                             }
                             else {
                                 // For balanced frame pacing case, the Choreographer callback will handle rendering.
@@ -1372,7 +1405,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         // Flip stats windows roughly every second
         if (SystemClock.uptimeMillis() >= activeWindowVideoStats.measurementStartTimestamp + 1000) {
-            if (prefs.enablePerfOverlay) {
+            if (telemetryListener != null || prefs.enablePerfOverlay) {
                 VideoStats lastTwo = new VideoStats();
                 lastTwo.add(lastWindowVideoStats);
                 lastTwo.add(activeWindowVideoStats);
@@ -1391,23 +1424,36 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
                 float decodeTimeMs = (float)lastTwo.decoderTimeMs / lastTwo.totalFramesReceived;
                 long rttInfo = MoonBridge.getEstimatedRttInfo();
-                StringBuilder sb = new StringBuilder();
-                sb.append(context.getString(R.string.perf_overlay_streamdetails, initialWidth + "x" + initialHeight, fps.totalFps)).append('\n');
-                sb.append(context.getString(R.string.perf_overlay_decoder, decoder)).append('\n');
-                sb.append(context.getString(R.string.perf_overlay_incomingfps, fps.receivedFps)).append('\n');
-                sb.append(context.getString(R.string.perf_overlay_renderingfps, fps.renderedFps)).append('\n');
-                sb.append(context.getString(R.string.perf_overlay_netdrops,
-                        (float)lastTwo.framesLost / lastTwo.totalFrames * 100)).append('\n');
-                sb.append(context.getString(R.string.perf_overlay_netlatency,
-                        (int)(rttInfo >> 32), (int)rttInfo)).append('\n');
-                if (lastTwo.framesWithHostProcessingLatency > 0) {
-                    sb.append(context.getString(R.string.perf_overlay_hostprocessinglatency,
-                            (float)lastTwo.minHostProcessingLatency / 10,
-                            (float)lastTwo.maxHostProcessingLatency / 10,
-                            (float)lastTwo.totalHostProcessingLatency / 10 / lastTwo.framesWithHostProcessingLatency)).append('\n');
+                float hostMs = lastTwo.framesWithHostProcessingLatency > 0 ?
+                        (float) lastTwo.totalHostProcessingLatency / (10 * lastTwo.framesWithHostProcessingLatency) : Float.NaN;
+                float lossPercent = lastTwo.totalFrames > 0 ?
+                        100f * lastTwo.framesLost / lastTwo.totalFrames : Float.NaN;
+                if (telemetryListener != null) telemetryListener.onStreamTelemetry(new StreamTelemetry(hostMs,
+                        rttInfo == -1 ? Float.NaN : (int) (rttInfo >> 32),
+                        rttInfo == -1 ? Float.NaN : (int) rttInfo,
+                        lastTwo.totalFramesReceived > 0 ? decodeTimeMs : Float.NaN,
+                        fps.receivedFps, fps.renderedFps, lossPercent,
+                        fps.renderedFps > 0 ? 1000f / fps.renderedFps : Float.NaN,
+                        initialWidth, initialHeight, decoder));
+                if (prefs.enablePerfOverlay) {
+                    StringBuilder sb = new StringBuilder();
+                    sb.append(context.getString(R.string.perf_overlay_streamdetails, initialWidth + "x" + initialHeight, fps.totalFps)).append('\n');
+                    sb.append(context.getString(R.string.perf_overlay_decoder, decoder)).append('\n');
+                    sb.append(context.getString(R.string.perf_overlay_incomingfps, fps.receivedFps)).append('\n');
+                    sb.append(context.getString(R.string.perf_overlay_renderingfps, fps.renderedFps)).append('\n');
+                    sb.append(context.getString(R.string.perf_overlay_netdrops,
+                            (float)lastTwo.framesLost / lastTwo.totalFrames * 100)).append('\n');
+                    sb.append(context.getString(R.string.perf_overlay_netlatency,
+                            (int)(rttInfo >> 32), (int)rttInfo)).append('\n');
+                    if (lastTwo.framesWithHostProcessingLatency > 0) {
+                        sb.append(context.getString(R.string.perf_overlay_hostprocessinglatency,
+                                (float)lastTwo.minHostProcessingLatency / 10,
+                                (float)lastTwo.maxHostProcessingLatency / 10,
+                                (float)lastTwo.totalHostProcessingLatency / 10 / lastTwo.framesWithHostProcessingLatency)).append('\n');
+                    }
+                    sb.append(context.getString(R.string.perf_overlay_dectime, decodeTimeMs));
+                    perfListener.onPerfUpdate(sb.toString());
                 }
-                sb.append(context.getString(R.string.perf_overlay_dectime, decodeTimeMs));
-                perfListener.onPerfUpdate(sb.toString());
             }
 
             globalVideoStats.add(activeWindowVideoStats);

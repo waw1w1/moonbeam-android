@@ -28,11 +28,11 @@ public class MemoryAssetLoader {
     };
     private static final HashMap<String, SoftReference<ScaledBitmap>> evictionCache = new HashMap<>();
 
-    private static String constructKey(CachedAppAssetLoader.LoaderTuple tuple) {
+    private static String constructKey(LoaderTuple tuple) {
         return tuple.computer.uuid+"-"+tuple.app.getAppId();
     }
 
-    public ScaledBitmap loadBitmapFromCache(CachedAppAssetLoader.LoaderTuple tuple) {
+    public ScaledBitmap loadBitmapFromCache(LoaderTuple tuple) {
         final String key = constructKey(tuple);
 
         ScaledBitmap bmp = memoryCache.get(key);
@@ -62,7 +62,7 @@ public class MemoryAssetLoader {
         return null;
     }
 
-    public void populateCache(CachedAppAssetLoader.LoaderTuple tuple, ScaledBitmap bitmap) {
+    public void populateCache(LoaderTuple tuple, ScaledBitmap bitmap) {
         memoryCache.put(constructKey(tuple), bitmap);
     }
 
