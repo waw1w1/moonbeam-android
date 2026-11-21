@@ -55,6 +55,8 @@ class StreamOverlayHost private constructor(
     val pending = mutableStateMapOf<String, String>()
     var tab by mutableIntStateOf(0)
         private set
+    internal var pictureEditor by mutableStateOf(false)
+        private set
     var phase by mutableStateOf(StreamPhase.CONNECTING)
         private set
     var reconnecting by mutableStateOf(false)
@@ -239,6 +241,7 @@ class StreamOverlayHost private constructor(
     fun closePanel() {
         if (!panel) return
         textEditing = false
+        pictureEditor = false
         panel = false
         stickJob?.cancel()
         stick = null
@@ -252,9 +255,19 @@ class StreamOverlayHost private constructor(
         showKeyboard.run()
     }
     fun selectTab(index: Int) {
+        if (index != tab) pictureEditor = false
         tab = index.coerceIn(0, 3)
         hub.setFocus("island:tabs", false)
         if (tab == 0) samples = history.map { it.second }
+    }
+    internal fun editPicture(open: Boolean) {
+        if (!panel || tab != 1) return
+        pictureEditor = open
+        hub.setFocus(if (open) "island:pictureBack" else "island:pictureEdit", scroll = false)
+    }
+
+    fun backFromPanel() {
+        if (pictureEditor) editPicture(false) else closePanel()
     }
     fun setPinned(value: Boolean) {
         applyLive("checkbox_enable_perf_overlay", value.toString())
@@ -272,6 +285,10 @@ class StreamOverlayHost private constructor(
         catalog.save(changes.toMap())
         pending.clear()
         revision++
+        reconnectCurrent()
+    }
+    internal fun reconnectCurrent() {
+        if (phase != StreamPhase.LIVE) return
         returnToControls = panel
         callbacks.requestReconnect()
     }
@@ -320,7 +337,7 @@ class StreamOverlayHost private constructor(
         if (event.repeatCount > 0 && nav in listOf(Nav.Confirm, Nav.Back, Nav.Prev, Nav.Next)) return true
         when {
             nav == Nav.Back && phase == StreamPhase.ERROR -> callbacks.disconnect()
-            nav == Nav.Back -> closePanel()
+            nav == Nav.Back -> backFromPanel()
             nav == Nav.Prev && panel -> selectTab(tab - 1)
             nav == Nav.Next && panel -> selectTab(tab + 1)
             else -> hub.handle(nav)

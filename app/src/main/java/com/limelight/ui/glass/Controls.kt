@@ -59,6 +59,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
@@ -162,6 +165,7 @@ fun PanelRow(
     leading: (@Composable () -> Unit)? = null,
     onAdjust: ((Int) -> Boolean)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
+    onVideo: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
@@ -177,9 +181,12 @@ fun PanelRow(
     ) {
         leading?.invoke()
         Column(Modifier.weight(1f)) {
-            BasicText(label, style = Type.Row.copy(color = if (danger) Palette.Bad else Palette.Ink, fontSize = 16.sp,
+            val ink = if (onVideo) (if (danger) Palette.VideoDanger else Palette.VideoInk) else (if (danger) Palette.Bad else Palette.Ink)
+            val edge = if (onVideo) Shadow(Color.Black, Offset(0f, 1f), 3f) else null
+            BasicText(label, style = Type.Row.copy(color = ink, shadow = edge, fontSize = 16.sp,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
-            if (detail != null) BasicText(detail, style = Type.Caption, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (detail != null) BasicText(detail, style = if (onVideo) Type.Caption.copy(color = Palette.VideoSecondary, shadow = edge) else Type.Caption,
+                maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         trailing?.invoke(this)
     }
@@ -192,7 +199,7 @@ fun GlassSwitch(checked: Boolean) {
     val t by animateFloatAsState(if (checked) 1f else 0f, motion.spring(Springs.GlassSlide), label = "switch")
     Box(
         Modifier.size(52.dp, 30.dp).drawBehind {
-            val track = androidx.compose.ui.graphics.lerp(Color(0xFFA2B1BF), Palette.PaperAccent, t.coerceIn(0f, 1f))
+            val track = androidx.compose.ui.graphics.lerp(Color(0x4891A9BA), Color(0x8056B3CE), t.coerceIn(0f, 1f))
             drawRoundRect(track, cornerRadius = CornerRadius(15.dp.toPx()))
             val knob = 24.dp.toPx()
             val x = 3.dp.toPx() + 22.dp.toPx() * t
@@ -214,19 +221,29 @@ fun GlassSwitch(checked: Boolean) {
     )
 }
 
+internal fun DrawScope.drawGlassRange(left: Float, right: Float, x: Float, y: Float) {
+    val path = Offset(left, y) to Offset(right, y)
+    drawLine(Color(0x666E9AB2), path.first, path.second, 7.dp.toPx(), StrokeCap.Round)
+    drawLine(Color(0x70F4FCFF), path.first - Offset(0f, 1.4.dp.toPx()), path.second - Offset(0f, 1.4.dp.toPx()), 2.dp.toPx(), StrokeCap.Round)
+    drawLine(Color(0x8B6CC9E1), path.first, Offset(x, y), 5.dp.toPx(), StrokeCap.Round)
+    val radius = 10.dp.toPx()
+    val center = Offset(x, y)
+    drawCircle(Color(0x3A23445D), radius + 1.dp.toPx(), center + Offset(0f, 1.dp.toPx()))
+    drawCircle(Brush.radialGradient(listOf(Color(0xEDFFFFFF), Color(0x9EB8EBF6), Color(0xA46BB6CE)),
+        center - Offset(radius * .3f, radius * .35f), radius * 1.35f), radius, center)
+    drawCircle(Color(0xC9E9F9FF), radius, center, style = Stroke(.8.dp.toPx()))
+}
+
 /** One moving thumb, measured from the actual labels (including wrapped rows and RTL). */
 @Composable
-internal fun BoxScope.SlidingGlassThumb(target: Rect?, radius: Dp, sampleBackdrop: Boolean) {
+internal fun BoxScope.SlidingGlassThumb(target: Rect?, radius: Dp) {
     if (target == null) return
     val rect by animateRectAsState(target, LocalMotion.current.spring(Springs.GlassSlide), label = "glass selection")
     val density = LocalDensity.current
-    val blue = Color(0xFF82BCEB)
     Box(Modifier.matchParentSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
         Box(Modifier.absoluteOffset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
             .size(with(density) { rect.width.coerceAtLeast(1f).toDp() }, with(density) { rect.height.coerceAtLeast(1f).toDp() })
-            .libraryGlass(if (sampleBackdrop) LocalBackdrop.current else null, radius = { radius }, refract = { sampleBackdrop },
-                light = RimLight.Diagonal, shadowY = 3.dp, shadowBlur = 9.dp, shadowAlpha = .12f,
-                tint = blue.copy(alpha = .48f), fallbackTint = blue.copy(alpha = .74f), selected = true))
+            .clearGlass({ radius }, Color(0x3682BCEB), RimLight.Diagonal))
     }
 }
 
@@ -234,7 +251,7 @@ internal fun BoxScope.SlidingGlassThumb(target: Rect?, radius: Dp, sampleBackdro
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val bounds = remember(options) { mutableStateMapOf<Int, Rect>() }
     Box(modifier.background(Palette.PaperAccent.copy(alpha = .08f), RoundedCornerShape(20.dp)).padding(3.dp)) {
-        SlidingGlassThumb(bounds[selected], 17.dp, sampleBackdrop = false)
+        SlidingGlassThumb(bounds[selected], 17.dp)
         Row {
             options.forEachIndexed { i, label ->
                 val on = i == selected
@@ -319,13 +336,13 @@ fun GlassTextField(
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        if (value.isEmpty()) BasicText(placeholder, style = Type.Row.copy(color = if (light) Palette.PaperSecondary else Palette.Ink2), maxLines = 1)
+        if (value.isEmpty()) BasicText(placeholder, style = Type.Row.copy(color = if (light) Palette.PaperSecondary else Palette.VideoSecondary), maxLines = 1)
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            textStyle = Type.Row.copy(color = if (light) Palette.PaperInk else Palette.Ink, fontSize = 16.sp),
-            cursorBrush = SolidColor(if (light) Palette.PaperAccent else Palette.Accent),
+            textStyle = Type.Row.copy(color = if (light) Palette.PaperInk else Palette.VideoInk, fontSize = 16.sp),
+            cursorBrush = SolidColor(if (light) Palette.PaperAccent else Palette.VideoInk),
             keyboardOptions = KeyboardOptions(
                 keyboardType = if (number) KeyboardType.Number else KeyboardType.Uri,
                 imeAction = ImeAction.Done,

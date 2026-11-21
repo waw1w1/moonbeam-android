@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Strings for the Compose library and stream UI. Other languages fall back to English. -->
 <resources>
+    <string name="ui_connect_desktop">Connect to desktop</string>
+    <string name="ui_desktop_checking">Checking for the desktop entry…</string>
+    <string name="ui_desktop_missing">Add or enable the Desktop entry on this host.</string>
     <string name="ui_host_online">Online</string>
     <string name="ui_host_offline">Offline</string>
     <string name="ui_host_connecting">Connecting</string>

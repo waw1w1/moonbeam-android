@@ -49,7 +49,7 @@ import com.limelight.ui.theme.Palette
 import kotlin.math.roundToInt
 import java.util.UUID
 
-internal data class StreamCover(val title: String, val art: CoverArt?)
+internal data class StreamCover(val title: String, val art: CoverArt?, val desktop: Boolean = false)
 
 /** Both activities live in one process. Keep one cover out of the Intent's Binder payload. */
 internal object StreamCoverHandoff {
@@ -79,6 +79,10 @@ internal fun StreamCoverScene(
     progress: Float = 1f,
 ) {
     val density = LocalDensity.current
+    if (cover.desktop) {
+        com.limelight.ui.library.PearlBackground(modifier.fillMaxSize())
+        return
+    }
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
         Ambient(cover.art?.palette?.takeIf { it.size >= 4 } ?: Palette.OfflineAmbient,
             Modifier.graphicsLayer { alpha = progress })

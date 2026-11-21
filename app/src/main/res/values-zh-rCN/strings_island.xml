@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="island_edit_picture">调整画面设置</string>
+    <string name="island_reconnect">重新连接</string>
     <string name="island_tab_status">状态</string>
     <string name="island_tab_picture">画面</string>
     <string name="island_tab_input">操控</string>

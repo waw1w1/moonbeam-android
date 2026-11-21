@@ -66,7 +66,9 @@ import androidx.compose.ui.unit.sp
 import com.limelight.R
 import com.limelight.nvstream.SuperScreenConfig
 import com.limelight.ui.theme.pageTransition
-import com.limelight.ui.glass.tintGlass
+import com.limelight.ui.glass.clearGlass
+import com.limelight.ui.glass.drawGlassRange
+import com.limelight.ui.settings.settingRangeValue
 import com.limelight.ui.focus.focusTarget
 import com.limelight.ui.glass.GlassSwitch
 import com.limelight.ui.glass.GlassTextField
@@ -93,18 +95,17 @@ private const val VirtualController = "checkbox_show_onscreen_controls"
 private const val FrameRate = "list_fps"
 private const val UnlockFrameRate = "checkbox_unlock_fps"
 private const val SampleCount = 60
-private val RowFill = Color.White.copy(alpha = 0.48f)
-private val RowShape = RoundedCornerShape(18.dp)
+private val RowFill = Color.White.copy(alpha = 0.045f)
 
 @Composable
 internal fun IslandPages(host: StreamOverlayHost, modifier: Modifier = Modifier) {
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val editEndTick = host.editEndTick
-    LaunchedEffect(host.tab, host.panel, editEndTick, host.handingOffKeyboard) {
+    LaunchedEffect(host.tab, host.panel, host.pictureEditor, editEndTick, host.handingOffKeyboard) {
         // The incoming stream editor owns the IME during this panel close.
         if (host.handingOffKeyboard) return@LaunchedEffect
-        if (editEndTick != 0 || host.tab != 1 || !host.panel) {
+        if (editEndTick != 0 || host.tab != 1 || !host.panel || !host.pictureEditor) {
             host.textEditing = false
             focusManager.clearFocus(force = true)
             keyboard?.hide()
@@ -112,13 +113,19 @@ internal fun IslandPages(host: StreamOverlayHost, modifier: Modifier = Modifier)
     }
     Column(modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         IslandTabs(host)
-        Box(Modifier.weight(1f, fill = false).fillMaxWidth().pageTransition(host.tab, host.tab)) {
-            key(host.tab) {
+        val subpage = host.tab to host.pictureEditor
+        Box(Modifier.weight(1f, fill = false).fillMaxWidth()
+            .pageTransition(subpage, host.tab * 2 + if (host.pictureEditor) 1 else 0)) {
+            key(subpage) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     when (host.tab) {
                         0 -> StatusPage(host)
-                        1 -> PicturePage(host)
+                        1 -> if (host.pictureEditor) {
+                            IslandRow(host, "island:pictureBack", stringResource(R.string.ui_back),
+                                trailing = { LineIcon(Icon.ChevronLeft, color = Palette.VideoInk) }) { host.editPicture(false) }
+                            PicturePage(host)
+                        } else PictureOverview(host)
                         2 -> InputPage(host)
                         3 -> SessionPage(host)
                     }
@@ -151,7 +158,7 @@ private fun IslandTabs(host: StreamOverlayHost) {
             Modifier
                 .offset(x = tabWidth * selection)
                 .size(tabWidth, 40.dp)
-                .tintGlass({ Color(0xA382BCEB) }, { 20.dp }, shadowY = 2.dp, shadowBlur = 5.dp, shadowAlpha = .15f),
+                .clearGlass({ 20.dp }, Color(0x2882BCEB)),
         )
         Row(Modifier.fillMaxWidth()) {
             labels.forEachIndexed { index, label ->
@@ -164,7 +171,7 @@ private fun IslandTabs(host: StreamOverlayHost) {
                         .semantics { selected = host.tab == index },
                     contentAlignment = Alignment.Center,
                 ) {
-                    BasicText(label, style = Type.Button.copy(fontSize = 15.sp), maxLines = 1)
+                    BasicText(label, style = Type.Button.onVideo().copy(fontSize = 15.sp), maxLines = 1)
                 }
             }
         }
@@ -183,9 +190,9 @@ private fun StatusPage(host: StreamOverlayHost) {
     val loss = reading(stats?.lossPercent)
     val known = stats != null && listOf(stats.hostMs, stats.networkMs, stats.decodeMs, stats.receivedFps).any { it.isFinite() }
     val severity = when (host.alert) {
-        StreamAlert.NETWORK -> Palette.Bad
-        StreamAlert.DECODE, StreamAlert.HOST -> Palette.Warn
-        StreamAlert.NONE -> if (known) Palette.Ok else Palette.Ink2
+        StreamAlert.NETWORK -> Palette.VideoDanger
+        StreamAlert.DECODE, StreamAlert.HOST -> Palette.VideoWarning
+        StreamAlert.NONE -> if (known) Color(0xFF78D2B0) else Palette.VideoSecondary
     }
     val title = when (host.alert) {
         StreamAlert.NETWORK -> stringResource(R.string.island_network_title)
@@ -202,22 +209,22 @@ private fun StatusPage(host: StreamOverlayHost) {
     Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.padding(top = 8.dp).size(12.dp).background(severity, CircleShape))
         Column {
-            BasicText(title, style = Type.Title)
-            BasicText(detail, style = Type.Small)
+            BasicText(title, style = Type.Title.onVideo())
+            BasicText(detail, style = Type.Small.onVideo(Palette.VideoSecondary))
         }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         LatencyCell(stringResource(R.string.island_host), hostMs,
             if (host.alert == StreamAlert.HOST) severity else null, Modifier.weight(1f))
-        LineIcon(Icon.ChevronRight, size = 14.dp, color = Palette.Ink2)
+        LineIcon(Icon.ChevronRight, size = 14.dp, color = Palette.VideoSecondary)
         LatencyCell(stringResource(R.string.island_network), networkMs,
             if (host.alert == StreamAlert.NETWORK) severity else null, Modifier.weight(1f))
-        LineIcon(Icon.ChevronRight, size = 14.dp, color = Palette.Ink2)
+        LineIcon(Icon.ChevronRight, size = 14.dp, color = Palette.VideoSecondary)
         LatencyCell(stringResource(R.string.island_decoder), decodeMs,
             if (host.alert == StreamAlert.DECODE) severity else null, Modifier.weight(1f))
     }
     FrameChart(host.samples, host.diagnosticTargetFps, stats?.frameTimeMs,
-        if (host.alert == StreamAlert.NONE) Palette.Ink else severity)
+        if (host.alert == StreamAlert.NONE) Palette.VideoInk else severity)
     Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Metric(stringResource(R.string.island_fps), stringResource(R.string.island_fps_detail, received, rendered))
         Metric(stringResource(R.string.island_loss), stringResource(R.string.island_percent, loss))
@@ -242,10 +249,10 @@ private fun LatencyCell(label: String, reading: String, highlight: Color?, modif
             .then(if (highlight != null) Modifier.border(1.5.dp, highlight, shape) else Modifier)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        BasicText(label, style = Type.Caption)
+        BasicText(label, style = Type.Caption.onVideo(Palette.VideoSecondary))
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            BasicText(reading, style = Type.Title.copy(fontFeatureSettings = "tnum"), maxLines = 1)
-            BasicText(stringResource(R.string.island_ms_unit), style = Type.Caption, modifier = Modifier.padding(bottom = 3.dp))
+            BasicText(reading, style = Type.Title.onVideo().copy(fontFeatureSettings = "tnum"), maxLines = 1)
+            BasicText(stringResource(R.string.island_ms_unit), style = Type.Caption.onVideo(Palette.VideoSecondary), modifier = Modifier.padding(bottom = 3.dp))
         }
     }
 }
@@ -253,11 +260,11 @@ private fun LatencyCell(label: String, reading: String, highlight: Color?, modif
 @Composable
 private fun Metric(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        BasicText(label, style = Type.Small)
+        BasicText(label, style = Type.Small.onVideo(Palette.VideoSecondary))
         BasicText(
             value,
             modifier = Modifier.weight(1f),
-            style = Type.style(14.sp, tabular = true, onGlass = true).copy(textAlign = TextAlign.End),
+            style = Type.style(14.sp, tabular = true).onVideo().copy(textAlign = TextAlign.End),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -268,8 +275,8 @@ private fun Metric(label: String, value: String) {
 private fun FrameChart(samples: List<Float>, fps: Int, current: Float?, color: Color) {
     Column(Modifier.padding(horizontal = 8.dp).padding(top = 4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            BasicText(stringResource(R.string.island_frame_history), style = Type.Caption)
-            BasicText(stringResource(R.string.island_ms, reading(current)), style = Type.Caption.copy(fontFeatureSettings = "tnum"))
+            BasicText(stringResource(R.string.island_frame_history), style = Type.Caption.onVideo(Palette.VideoSecondary))
+            BasicText(stringResource(R.string.island_ms, reading(current)), style = Type.Caption.onVideo().copy(fontFeatureSettings = "tnum"))
         }
         val budget = if (fps > 0) 1000f / fps else null
         Canvas(Modifier.fillMaxWidth().height(72.dp)) {
@@ -281,7 +288,7 @@ private fun FrameChart(samples: List<Float>, fps: Int, current: Float?, color: C
             val inset = 4.dp.toPx()
             fun y(value: Float) = size.height - inset - (value / upperBound).coerceIn(0f, 1f) * (size.height - 2 * inset)
             if (budget != null) {
-                drawLine(Palette.Ink2.copy(alpha = 0.35f), Offset(0f, y(budget)), Offset(size.width, y(budget)),
+                drawLine(Palette.VideoSecondary.copy(alpha = 0.35f), Offset(0f, y(budget)), Offset(size.width, y(budget)),
                     strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())))
             }
             val path = Path()
@@ -304,6 +311,23 @@ private fun reading(value: Float?, whole: Boolean = false): String = when {
     value == null || !value.isFinite() -> stringResource(R.string.island_unavailable)
     whole -> stringResource(R.string.island_whole, value.roundToInt())
     else -> stringResource(R.string.island_decimal, value)
+}
+
+@Composable
+private fun PictureOverview(host: StreamOverlayHost) {
+    val entries = remember(host.catalog, host.revision) { host.catalog.entries.associateBy(SettingEntry::key) }
+    for (key in listOf("list_resolution", FrameRate, "seekbar_bitrate_kbps", "video_format")) {
+        val entry = entries[key] ?: continue
+        val saved = host.pending[key] ?: host.catalog.value(key)
+        val value = when {
+            key == FrameRate && host.configuredSuperScreen?.enabled == true -> "${host.targetFps} FPS"
+            entry.kind == SettingKind.RANGE -> settingRangeValue(entry, saved.toIntOrNull() ?: entry.min)
+            else -> entry.options.firstOrNull { it.value == saved }?.label ?: saved
+        }
+        Metric(entry.title, value)
+    }
+    IslandRow(host, "island:pictureEdit", stringResource(R.string.island_edit_picture),
+        trailing = { LineIcon(Icon.ChevronRight, color = Palette.VideoInk) }) { host.editPicture(true) }
 }
 
 @Composable
@@ -339,7 +363,7 @@ private fun PicturePage(host: StreamOverlayHost) {
         SectionTitle(R.string.island_after_reconnect)
         if (superScreenFps != null) {
             BasicText(stringResource(R.string.island_super_screen_fps, superScreenFps),
-                modifier = Modifier.padding(horizontal = 8.dp), style = Type.Small)
+                modifier = Modifier.padding(horizontal = 8.dp), style = Type.Small.onVideo())
         }
         reconnectEntries.forEach { entry ->
             key(entry.key) {
@@ -414,13 +438,13 @@ private fun SuperScreenControls(host: StreamOverlayHost, config: SuperScreenConf
             }
             SuperScreenNumber(host, "island:ss:hz", R.string.super_screen_hz, hz, done) { hz = it; error = null }
             error?.let { message ->
-                BasicText(message, modifier = Modifier.padding(horizontal = 8.dp), style = Type.Small.copy(color = Palette.Warn))
+                BasicText(message, modifier = Modifier.padding(horizontal = 8.dp), style = Type.Small.onVideo(Palette.VideoWarning))
             }
             val changed = mode != config.mode || hz != config.hz.toString() ||
                 (custom && (width != config.width.toString() || height != config.height.toString()))
             if (changed) {
                 IslandRow(host, "island:ss:submit", stringResource(R.string.island_apply_super_screen),
-                    trailing = { LineIcon(Icon.Check, color = Palette.Accent) }) {
+                    trailing = { LineIcon(Icon.Check, color = Palette.VideoInk) }) {
                     val w = if (custom) width.toIntOrNull()?.takeIf { it in 1..SuperScreenConfig.MAX_DIMENSION } else config.width
                     val h = if (custom) height.toIntOrNull()?.takeIf { it in 1..SuperScreenConfig.MAX_DIMENSION } else config.height
                     val rate = hz.toIntOrNull()?.takeIf { it in 1..SuperScreenConfig.MAX_HZ }
@@ -445,7 +469,7 @@ private fun SuperScreenNumber(host: StreamOverlayHost, key: String, labelRes: In
     val label = stringResource(labelRes)
     Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        BasicText(label, modifier = Modifier.weight(1f), style = Type.Row)
+        BasicText(label, modifier = Modifier.weight(1f), style = Type.Row.onVideo())
         GlassTextField(host.hub, key, IslandScope, value, { next -> onChange(next.filter { it.isDigit() }.take(5)) },
             placeholder = label, modifier = Modifier.weight(1f), number = true,
             onEditing = { host.textEditing = it }, onDone = onDone)
@@ -516,9 +540,10 @@ private fun SessionPage(host: StreamOverlayHost) {
         }
     }
     Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        BasicText(host.appName, style = Type.Title)
+        BasicText(host.appName, style = Type.Title.onVideo())
         SessionTime(host.pcName, host.startedAtMs)
     }
+    IslandRow(host, "island:reconnect", stringResource(R.string.island_reconnect)) { host.reconnectCurrent() }
     IslandRow(host, "island:disconnect", stringResource(R.string.island_disconnect)) { host.callbacks.disconnect() }
     IslandRow(host, "island:quit", stringResource(if (armed) R.string.island_quit_armed else R.string.island_quit),
         danger = true) {
@@ -534,7 +559,7 @@ private fun SessionPage(host: StreamOverlayHost) {
 @Composable
 private fun SessionTime(pcName: String, startedAtMs: Long) {
     if (startedAtMs <= 0L) {
-        if (pcName.isNotBlank()) BasicText(pcName, style = Type.Small)
+        if (pcName.isNotBlank()) BasicText(pcName, style = Type.Small.onVideo(Palette.VideoSecondary))
         return
     }
     fun elapsedMs() = (SystemClock.elapsedRealtime() - startedAtMs).coerceAtLeast(0L)
@@ -549,7 +574,7 @@ private fun SessionTime(pcName: String, startedAtMs: Long) {
     val duration = stringResource(R.string.island_duration, seconds / 60, seconds % 60)
     val text = if (pcName.isBlank()) stringResource(R.string.island_elapsed, duration)
     else stringResource(R.string.island_session_detail, pcName, duration)
-    BasicText(text, style = Type.Small.copy(fontFeatureSettings = "tnum"))
+    BasicText(text, style = Type.Small.onVideo().copy(fontFeatureSettings = "tnum"))
 }
 
 @Composable
@@ -588,7 +613,7 @@ private fun ChoiceRow(host: StreamOverlayHost, focusKey: String, entry: SettingE
             onChange(entry.options[next].value)
             true
         },
-        trailing = { LineIcon(if (expanded) Icon.ChevronDown else Icon.ChevronRight, color = Palette.Ink2) }) {
+        trailing = { LineIcon(if (expanded) Icon.ChevronDown else Icon.ChevronRight, color = Palette.VideoSecondary) }) {
         expanded = !expanded
     }
     val reveal by animateFloatAsState(if (expanded) 1f else 0f, LocalMotion.current.spring(Springs.OrbShow), label = "options")
@@ -602,7 +627,7 @@ private fun ChoiceRow(host: StreamOverlayHost, focusKey: String, entry: SettingE
             entry.options.forEach { option ->
                 IslandRow(host, focusKey + ":" + option.value, option.label,
                     modifier = Modifier.semantics { selected = option.value == value },
-                    trailing = if (option.value == value) ({ LineIcon(Icon.Check, color = Palette.Accent) }) else null) { choose(option) }
+                    trailing = if (option.value == value) ({ LineIcon(Icon.Check, color = Palette.VideoInk) }) else null) { choose(option) }
             }
         }
     }
@@ -625,7 +650,7 @@ private fun RangeRow(host: StreamOverlayHost, focusKey: String, entry: SettingEn
         Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .background(RowFill, RowShape)
+            .clearGlass({ 18.dp }, RowFill)
             .focusTarget(host.hub, focusKey, IslandScope, radius = 18.dp, clickable = false, role = null,
                 onAdjust = { delta -> adjust(delta); true }) { adjust(1) }
             .semantics(mergeDescendants = true) {
@@ -638,8 +663,8 @@ private fun RangeRow(host: StreamOverlayHost, focusKey: String, entry: SettingEn
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            BasicText(entry.title, style = Type.Button)
-            BasicText(display, style = Type.Caption.copy(fontFeatureSettings = "tnum"))
+            BasicText(entry.title, style = Type.Button.onVideo())
+            BasicText(display, style = Type.Caption.onVideo().copy(fontFeatureSettings = "tnum"))
         }
         val setFromX: (Float, Int, Float) -> Unit = { x, width, inset ->
             host.hub.setFocus(focusKey, scroll = false)
@@ -664,10 +689,7 @@ private fun RangeRow(host: StreamOverlayHost, focusKey: String, entry: SettingEn
             val centerY = size.height / 2
             val inset = 8.dp.toPx()
             val x = inset + (size.width - inset * 2).coerceAtLeast(0f) * (normalized - entry.min) / (entry.max - entry.min)
-            drawLine(Palette.Ink2.copy(alpha = 0.25f), Offset(inset, centerY), Offset((size.width - inset).coerceAtLeast(inset), centerY),
-                strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
-            drawLine(Palette.Accent, Offset(inset, centerY), Offset(x, centerY), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
-            drawCircle(Palette.Ink, 8.dp.toPx(), Offset(x, centerY))
+            drawGlassRange(inset, (size.width - inset).coerceAtLeast(inset), x, centerY)
         }
     }
 }
@@ -676,7 +698,7 @@ private fun RangeRow(host: StreamOverlayHost, focusKey: String, entry: SettingEn
 private fun SectionTitle(resource: Int) {
     Spacer(Modifier.height(2.dp))
     BasicText(stringResource(resource), modifier = Modifier.padding(horizontal = 8.dp),
-        style = Type.style(15.sp, FontWeight.Bold, onGlass = true))
+        style = Type.style(15.sp, FontWeight.Bold).onVideo())
 }
 
 @Composable
@@ -700,9 +722,9 @@ private fun IslandRow(
     onClick: () -> Unit,
 ) {
     PanelRow(host.hub, key, IslandScope, label,
-        modifier = modifier.background(if (danger) Palette.Bad.copy(alpha = 0.12f) else RowFill, RowShape),
+        modifier = modifier.clearGlass({ 18.dp }, if (danger) Palette.VideoDanger.copy(alpha = 0.07f) else RowFill),
         detail = detail, danger = danger, enabled = enabled && host.panel, radius = 18.dp, onAdjust = onAdjust,
-        trailing = trailing?.let { content -> { content() } }) {
+        trailing = trailing?.let { content -> { content() } }, onVideo = true) {
         if (enabled && host.panel) onClick()
     }
 }

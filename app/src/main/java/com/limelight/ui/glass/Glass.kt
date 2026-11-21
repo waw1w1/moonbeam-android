@@ -228,6 +228,26 @@ private fun Modifier.drawWithRim(radius: () -> Dp, light: RimLight): Modifier =
         drawRim(r, light)
     }
 
+/** Clear glass leaves the surface below legible and concentrates the highlight at the edge. */
+fun Modifier.clearGlass(
+    radius: () -> Dp,
+    tint: Color = Color.White.copy(alpha = .065f),
+    light: RimLight = RimLight.Top,
+): Modifier = drawBehind {
+    val corner = CornerRadius(radius().toPx())
+    drawOuterShadow(corner.x, 3.dp.toPx(), 9.dp.toPx(), .12f)
+    drawRoundRect(tint, cornerRadius = corner)
+    drawRoundRect(Brush.verticalGradient(
+        0f to Color.White.copy(alpha = .14f),
+        .28f to Color.Transparent,
+        .76f to Color.Transparent,
+        1f to Color(0x1463AED2),
+    ), cornerRadius = corner)
+}.drawWithContent {
+    drawContent()
+    drawRim(radius().toPx(), light, .8.dp.toPx())
+}.clipRound(radius)
+
 private fun Modifier.clipRound(radius: () -> Dp): Modifier =
     this.graphicsLayer {
         clip = true

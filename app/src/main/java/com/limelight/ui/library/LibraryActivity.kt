@@ -99,7 +99,8 @@ class LibraryActivity : ComponentActivity(), LibraryActions {
 
         setContent {
             CompositionLocalProvider(LocalMotion provides rememberMotion(this)) {
-                LibraryScreen(model, this, tvPadding)
+                if (backend.isDemo) LibraryScreen(model, this, tvPadding)
+                else DesktopHome(model, this, tvPadding)
             }
         }
         probeGlRenderer()
@@ -352,7 +353,8 @@ class LibraryActivity : ComponentActivity(), LibraryActions {
     }
 
     override fun openSettings() {
-        startActivity(Intent(this, StreamSettings::class.java))
+        val anchor = hub.node(LibraryModel.KEY_SETTINGS)?.rect()
+        startActivity(StreamSettings.launchIntent(this, anchor), ActivityOptionsCompat.makeCustomAnimation(this, 0, 0).toBundle())
     }
 
     override fun openHelp() {

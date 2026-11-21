@@ -48,6 +48,10 @@ object Palette {
     /** Below Android 12 there is no backdrop blur, so the tint has to carry legibility alone. */
     val LibraryTintNoBlur = Stage.copy(alpha = 0.90f)
     val StreamTint = Color(0xFFEDF5FC)
+    val VideoInk = Color(0xFFF2F8FF)
+    val VideoSecondary = Color(0xFFD4E4F3)
+    val VideoWarning = Color(0xFFFFC27D)
+    val VideoDanger = Color(0xFFFFAAA2)
     val Scrim = Color(8, 9, 13)
 
     val OfflineAmbient = listOf(Color(0xFFFBFCFF), Color(0xFF95BBE3), Color(0xFFB4ABDF), Color(0xFF9BD7D0))
@@ -110,6 +114,9 @@ class Motion(val reduced: Boolean) {
 
     fun <T> ease(durationMs: Int, delayMs: Int = 0): FiniteAnimationSpec<T> =
         if (reduced) tween(minOf(durationMs, 120)) else tween(durationMs, delayMs, EaseOut)
+
+    fun <T> water(durationMs: Int, delayMs: Int = 0): FiniteAnimationSpec<T> =
+        if (reduced) snap() else tween(durationMs, delayMs, CubicBezierEasing(.26f, .08f, .24f, 1f))
 
     companion object {
         fun from(context: Context): Motion {

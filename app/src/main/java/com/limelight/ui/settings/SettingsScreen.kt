@@ -1,6 +1,11 @@
 package com.limelight.ui.settings
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import com.limelight.ui.glass.SlidingGlassThumb
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,6 +79,7 @@ import com.limelight.ui.glass.LineIcon
 import com.limelight.ui.glass.LocalBackdrop
 import com.limelight.ui.library.PearlBackground
 import com.limelight.ui.theme.Palette
+import com.limelight.ui.theme.LocalMotion
 import com.limelight.ui.theme.Type
 import com.limelight.ui.theme.pageTransition
 
@@ -124,8 +130,13 @@ internal fun SettingsScreen(
     val entries = remember(catalog, revision) { catalog.entries }
     val edited = editorKey?.let(catalog::entry)
     val scope = if (edited != null || prompt != null) EditorScope else SettingsScope
-    LaunchedEffect(hub, scope, requestedFocus, prompt) {
-        val target = if (scope == SettingsScope) requestedFocus else "editor:back"
+    LaunchedEffect(hub, scope, requestedFocus, prompt, editorKey) {
+        val target = when {
+            prompt != null -> "editor:back"
+            edited?.kind == SettingKind.RANGE -> "editor:${edited.key}:range"
+            edited != null -> edited.options.firstOrNull()?.let { "editor:${edited.key}:${it.value}" }
+            else -> requestedFocus
+        }
         hub.enterScope(scope, focus = target, scroll = scope == SettingsScope)
         hub.ensureFocus()
     }
@@ -137,7 +148,7 @@ internal fun SettingsScreen(
             else -> activity.finish()
         }
     }
-    BackHandler(enabled = scope != SettingsScope || query.isNotEmpty(), onBack = ::back)
+    BackHandler(onBack = ::back)
     fun commit(entry: SettingEntry, value: String) {
         catalog.save(mapOf(entry.key to value))
         revision++
@@ -170,44 +181,31 @@ internal fun SettingsScreen(
     }
     val backdrop = rememberLayerBackdrop()
     CompositionLocalProvider(LocalBackdrop provides backdrop) {
-        val depth = when {
-            prompt != null -> 2
-            editorKey != null -> 1
-            else -> 0
-        }
+        val motion = LocalMotion.current
         Box(Modifier.fillMaxSize()) {
             PearlBackground(Modifier.layerBackdrop(backdrop))
             Column(
                 Modifier.widthIn(max = 1120.dp).fillMaxSize().align(Alignment.TopCenter)
-                    .pageTransition(editorKey to prompt?.title, depth)
+                    .pageTransition(prompt?.title, if (prompt != null) 1 else 0)
                     .windowInsetsPadding(WindowInsets.safeDrawing).windowInsetsPadding(WindowInsets.ime)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (scope == EditorScope) {
-                    val pending = prompt
-                    if (pending != null) {
+                val pending = prompt
+                if (pending != null) {
                         SettingsPrompt(hub, stringResource(pending.title), stringResource(pending.message),
                             stringResource(pending.accept), ::back) {
                             prompt = null
                             pending.commit()
                         }
-                    } else if (edited != null) {
-                        SettingsEditor(hub, edited, catalog.value(edited.key), ::back) { value ->
-                            val native = edited.options.any { it.value == value && it.native }
-                            if (native && value != catalog.value(edited.key)) {
-                                val title = if (edited.key == "list_fps") R.string.title_native_fps_dialog else R.string.title_native_res_dialog
-                                prompt = Prompt(title, R.string.text_native_res_dialog, R.string.ui_save) { commit(edited, value) }
-                            } else commit(edited, value)
-                        }
-                    }
                 } else {
-                    SettingsHeader(hub, query, { query = it; requestedFocus = null }, onEditingSearch, ::stopEditing, ::back)
+                    SettingsHeader(hub, query, { query = it; requestedFocus = null; editorKey = null }, onEditingSearch, ::stopEditing, ::back)
                     BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                         val wide = maxWidth >= 760.dp
                         val select: (SettingsGroup) -> Unit = {
                             stopEditing()
                             query = ""
+                            editorKey = null
                             enteringGroup = null
                             group = it
                         }
@@ -227,7 +225,9 @@ internal fun SettingsScreen(
                                     catalog.resetControllerLayout()
                                     Toast.makeText(activity, R.string.toast_reset_osc_success, Toast.LENGTH_SHORT).show()
                                 }
-                                else -> if (entry.key != "list_languages" || !activity.openSystemLanguageSettings()) editorKey = entry.key
+                                else -> if (entry.key != "list_languages" || !activity.openSystemLanguageSettings()) {
+                                    editorKey = entry.key.takeUnless { it == editorKey }
+                                }
                             }
                         }
                         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
@@ -254,7 +254,20 @@ internal fun SettingsScreen(
                                     settings.forEach { entry -> key(entry.key) {
                                         val value = remember(catalog, revision, entry.key) { catalog.value(entry.key) }
                                         val label = if (entry.key == "list_languages") activity.applicationLanguage() else null
-                                        SettingCard(hub, entry, value, label, catalog.isEnabled(entry), adjustSetting) { onSetting(entry) }
+                                        val showEditor = editorKey == entry.key
+                                        Column(Modifier.settingsGlass(if (showEditor) 23.dp else 18.dp)) {
+                                            SettingCard(hub, entry, value, label, catalog.isEnabled(entry), adjustSetting, showEditor) { onSetting(entry) }
+                                            AnimatedVisibility(showEditor,
+                                                enter = expandVertically(motion.water(410), expandFrom = Alignment.Top) + fadeIn(motion.water(230, 110)),
+                                                exit = shrinkVertically(motion.water(390), shrinkTowards = Alignment.Top) + fadeOut(motion.water(170))) {
+                                                SettingsEditor(hub, entry, value, showEditor) { next ->
+                                                    if (entry.options.any { it.value == next && it.native } && next != value) {
+                                                        val title = if (entry.key == "list_fps") R.string.title_native_fps_dialog else R.string.title_native_res_dialog
+                                                        prompt = Prompt(title, R.string.text_native_res_dialog, R.string.ui_save) { commit(entry, next) }
+                                                    } else commit(entry, next)
+                                                }
+                                            }
+                                        }
                                     } }
                                 }
                                 Spacer(Modifier.size(8.dp))
@@ -272,19 +285,19 @@ internal fun SettingsScreen(
 private fun SettingsHeader(hub: FocusHub, query: String, onQuery: (String) -> Unit,
     onEditing: (Boolean) -> Unit, onSearchDone: () -> Unit, onBack: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().settingsGlass(26.dp)
-        .padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         val backLabel = stringResource(R.string.ui_back)
         val clearLabel = stringResource(R.string.settings_clear_search)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).semantics { contentDescription = backLabel }
+            Box(Modifier.size(48.dp).settingsGlass(24.dp).semantics { contentDescription = backLabel }
                 .focusTarget(hub, "settings:back", SettingsScope, radius = 24.dp, onActivate = onBack),
                 contentAlignment = Alignment.Center) {
                 LineIcon(Icon.ChevronLeft, color = Palette.PaperInk)
             }
             BasicText(stringResource(R.string.ui_settings), Modifier.padding(start = 8.dp).semantics { heading() }, style = Type.Title.copy(color = Palette.PaperInk))
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GlassTextField(hub, "settings:search", SettingsScope, query, onQuery, stringResource(R.string.settings_search),
                 modifier = Modifier.weight(1f), light = true, onEditing = onEditing, onDone = onSearchDone)
             if (query.isNotEmpty()) Box(Modifier.size(48.dp)
@@ -311,8 +324,8 @@ private fun GroupButtons(
 ) {
     val bounds = remember(fillWidth) { mutableStateMapOf<SettingsGroup, Rect>() }
     val gap = Arrangement.spacedBy(6.dp)
-    Box(Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.32f), RoundedCornerShape(28.dp)).padding(5.dp)) {
-        SlidingGlassThumb(if (visible) bounds[group] else null, 28.dp, sampleBackdrop = true)
+    Box(Modifier.fillMaxWidth().padding(5.dp)) {
+        SlidingGlassThumb(if (visible) bounds[group] else null, 28.dp)
         val labels: @Composable () -> Unit = {
             for (item in SettingsGroup.entries) {
                 val selected = visible && item == group
@@ -339,7 +352,7 @@ private fun GroupButtons(
 
 @Composable
 private fun SettingCard(hub: FocusHub, entry: SettingEntry, value: String, label: String?, enabled: Boolean,
-    onAdjust: ((Int) -> Boolean)?, onClick: () -> Unit,
+    onAdjust: ((Int) -> Boolean)?, expanded: Boolean, onClick: () -> Unit,
 ) {
     val timing = stringResource(when {
         entry.key in ImmediateKeys -> R.string.settings_timing_live
@@ -359,10 +372,10 @@ private fun SettingCard(hub: FocusHub, entry: SettingEntry, value: String, label
         meta = listOfNotNull(readout, timing).joinToString("  ·  "), enabled = enabled,
         role = if (entry.kind == SettingKind.TOGGLE) Role.Switch else Role.Button,
         modifier = if (entry.kind == SettingKind.TOGGLE) Modifier.semantics { toggleableState = ToggleableState(checked) } else Modifier,
-        onAdjust = onAdjust,
+        onAdjust = onAdjust, glass = false,
         trailing = {
             if (entry.kind == SettingKind.TOGGLE) GlassSwitch(checked)
-            else LineIcon(Icon.ChevronRight, color = Palette.PaperSecondary)
+            else LineIcon(if (expanded) Icon.ChevronDown else Icon.ChevronRight, color = Palette.PaperSecondary)
         }, onClick = onClick)
 }
 

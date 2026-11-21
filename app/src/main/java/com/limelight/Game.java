@@ -1794,7 +1794,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         } else if (overlay == null) {
             super.onBackPressed();
         } else if (panelOpen) {
-            overlay.closePanel();
+            overlay.backFromPanel();
         } else {
             leaveStream();
         }

@@ -163,6 +163,8 @@ class LibraryModel(
 
     fun wakeState(uuid: String): WakeState? = wakingHosts[uuid]
 
+    internal fun pairingStep(uuid: String): PairStep? = pairing[uuid]
+
     fun isPairing(uuid: String): Boolean =
         pairing[uuid].let { it == PairStep.Connecting || it is PairStep.ShowPin }
 

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="island_edit_picture">Adjust picture settings</string>
+    <string name="island_reconnect">Reconnect</string>
     <string name="island_tab_status">Status</string>
     <string name="island_tab_picture">Picture</string>
     <string name="island_tab_input">Controls</string>

@@ -45,7 +45,8 @@ import com.limelight.nvstream.jni.MoonBridge;
 public class NvConnection {
     private static final String PREVIOUS_STREAM_STOPPING = "The previous stream is still stopping";
     private static final int RECONNECT_RETRY_DELAY_MS = 250;
-    private static final long RECONNECT_RETRY_WINDOW_NANOS = TimeUnit.SECONDS.toNanos(4);
+    // The retry budget includes the host's display setup and encoder probes once /resume is accepted.
+    private static final long RECONNECT_RETRY_WINDOW_NANOS = TimeUnit.SECONDS.toNanos(12);
     // Context parameters
     private LimelightCryptoProvider cryptoProvider;
     private String uniqueId;

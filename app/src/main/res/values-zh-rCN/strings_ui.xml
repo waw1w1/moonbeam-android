@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Strings for the Compose library and stream UI. Other languages fall back to English. -->
 <resources>
+    <string name="ui_connect_desktop">连接桌面</string>
+    <string name="ui_desktop_checking">正在查找主机的桌面入口…</string>
+    <string name="ui_desktop_missing">请在主机端添加或启用 Desktop（桌面）入口。</string>
     <string name="ui_host_online">在线</string>
     <string name="ui_host_offline">离线</string>
     <string name="ui_host_connecting">正在连接</string>

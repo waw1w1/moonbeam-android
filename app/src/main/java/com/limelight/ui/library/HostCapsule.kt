@@ -230,10 +230,10 @@ fun HostCapsule(
 }
 
 @Composable
-private fun HostPageContent(model: LibraryModel, hosts: List<HostUi>, page: HostPage, actions: LibraryActions) {
+internal fun HostPageContent(model: LibraryModel, hosts: List<HostUi>, page: HostPage, actions: LibraryActions, desktopOnly: Boolean = false) {
     when (page) {
         HostPage.List -> HostListPage(model, hosts)
-        is HostPage.Actions -> hosts.firstOrNull { it.uuid == page.uuid }?.let { HostActionsPage(model, it, actions) }
+        is HostPage.Actions -> hosts.firstOrNull { it.uuid == page.uuid }?.let { HostActionsPage(model, it, actions, desktopOnly) }
         HostPage.Add -> AddHostPage(model)
         is HostPage.SuperScreen -> hosts.firstOrNull { it.uuid == page.uuid }?.let { SuperScreenPage(model, it) }
         is HostPage.Details -> DetailsPage(model, hosts.firstOrNull { it.uuid == page.uuid }?.name ?: "", model.backend.hostDetails(page.uuid))
@@ -295,7 +295,7 @@ private fun HostListPage(model: LibraryModel, hosts: List<HostUi>) {
 }
 
 @Composable
-private fun HostActionsPage(model: LibraryModel, h: HostUi, actions: LibraryActions) {
+private fun HostActionsPage(model: LibraryModel, h: HostUi, actions: LibraryActions, desktopOnly: Boolean) {
     val hub = model.hub
     val backend = model.backend
     val back = stringResource(R.string.ui_back)
@@ -304,7 +304,7 @@ private fun HostActionsPage(model: LibraryModel, h: HostUi, actions: LibraryActi
     if (online && h.paired && h.runningAppId != 0) {
         val runningAppId = h.runningAppId
         val name = h.runningAppName ?: stringResource(R.string.ui_running_app_fallback)
-        PanelRow(hub, "hostAct:resume", SCOPE_HOSTS, stringResource(R.string.ui_act_resume, name)) {
+        if (!desktopOnly) PanelRow(hub, "hostAct:resume", SCOPE_HOSTS, stringResource(R.string.ui_act_resume, name)) {
             val (intent, why) = backend.startIntent(h.uuid,
                 com.limelight.ui.data.AppUi(runningAppId, name, false, false), StreamStartPolicy.RESUME_ONLY)
             if (intent != null) { model.closeHosts(); actions.launch(intent) } else model.toast(why)
@@ -335,7 +335,7 @@ private fun HostActionsPage(model: LibraryModel, h: HostUi, actions: LibraryActi
     }
     if (online && h.paired) {
         val showing = model.showHidden[h.uuid] == true
-        PanelRow(hub, "hostAct:hidden", SCOPE_HOSTS, stringResource(R.string.ui_act_show_hidden), trailing = { GlassSwitch(showing) }) {
+        if (!desktopOnly) PanelRow(hub, "hostAct:hidden", SCOPE_HOSTS, stringResource(R.string.ui_act_show_hidden), trailing = { GlassSwitch(showing) }) {
             model.showHidden[h.uuid] = !showing
             if (model.selected != h.uuid) model.select(h.uuid)
         }

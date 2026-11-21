@@ -700,7 +700,7 @@ private fun ToolButton(model: LibraryModel, key: String, icon: Icon, label: Stri
 
 /** The hint bar: 48 dp glass at the top centre, gone after 2.4 s. */
 @Composable
-private fun HintBar(text: String?, insetTop: Dp) {
+internal fun HintBar(text: String?, insetTop: Dp) {
     val motion = LocalMotion.current
     val backdrop = LocalBackdrop.current
     var last by remember { mutableStateOf("") }

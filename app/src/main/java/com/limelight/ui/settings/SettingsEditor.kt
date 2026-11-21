@@ -32,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -48,8 +47,8 @@ import com.limelight.ui.focus.FocusHub
 import com.limelight.ui.focus.focusTarget
 import com.limelight.ui.glass.Icon
 import com.limelight.ui.glass.LineIcon
-import com.limelight.ui.glass.LocalBackdrop
-import com.limelight.ui.glass.libraryGlass
+import com.limelight.ui.glass.clearGlass
+import com.limelight.ui.glass.drawGlassRange
 import com.limelight.ui.theme.Palette
 import com.limelight.ui.theme.Type
 import java.text.NumberFormat
@@ -67,9 +66,7 @@ internal fun Modifier.settingsGlass(
         motion.spring(Springs.OrbShow), label = "glass press",
     )
     return graphicsLayer { scaleX = scale; scaleY = scale }
-        .libraryGlass(LocalBackdrop.current, radius = { radius }, refract = { true },
-            light = RimLight.Diagonal, shadowY = 3.dp, shadowBlur = 9.dp, shadowAlpha = 0.12f,
-            tint = Color.White.copy(alpha = 0.20f), fallbackTint = Color.White.copy(alpha = 0.74f))
+        .clearGlass({ radius }, Color.White.copy(alpha = .10f), RimLight.Diagonal)
 }
 
 @Composable
@@ -85,11 +82,12 @@ internal fun SettingsRow(
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
     onAdjust: ((Int) -> Boolean)? = null,
+    glass: Boolean = true,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     Row(
-        modifier.fillMaxWidth().heightIn(min = 52.dp).settingsGlass(interaction = interaction)
+        modifier.fillMaxWidth().heightIn(min = 52.dp).then(if (glass) Modifier.settingsGlass(interaction = interaction) else Modifier)
             .focusTarget(hub, key, scope, radius = 18.dp, enabled = enabled, interactionSource = interaction, role = role, onAdjust = onAdjust, onActivate = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -105,13 +103,13 @@ internal fun SettingsRow(
 }
 
 @Composable
-internal fun SettingsEditor(hub: FocusHub, entry: SettingEntry, current: String, onBack: () -> Unit, onSave: (String) -> Unit) {
-    EditorLayout(hub, entry.title, onBack) {
-        if (entry.summary.isNotBlank()) BasicText(entry.summary, Modifier.padding(horizontal = 4.dp), style = Type.Body.copy(color = Palette.PaperSecondary))
+internal fun SettingsEditor(hub: FocusHub, entry: SettingEntry, current: String, enabled: Boolean, onSave: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (entry.kind == SettingKind.CHOICE) {
             entry.options.forEach { option ->
                 val checked = option.value == current
-                SettingsRow(hub, "editor:option:${option.value}", EditorScope, option.label, role = Role.RadioButton,
+                SettingsRow(hub, "editor:${entry.key}:${option.value}", EditorScope, option.label, role = Role.RadioButton,
+                    enabled = enabled,
                     modifier = Modifier.semantics { selected = checked },
                     trailing = if (checked) ({ LineIcon(Icon.Check, color = Palette.PaperAccent) }) else null) {
                     onSave(option.value)
@@ -120,9 +118,9 @@ internal fun SettingsEditor(hub: FocusHub, entry: SettingEntry, current: String,
         } else if (entry.kind == SettingKind.RANGE) {
             val initial = current.toIntOrNull() ?: entry.min
             var draft by rememberSaveable(entry.key, initial) { mutableIntStateOf(initial.coerceIn(entry.min, entry.max)) }
-            RangeEditor(hub, entry, draft) { draft = it }
+            RangeEditor(hub, entry, draft, enabled) { draft = it }
             val save = stringResource(R.string.ui_save)
-            SettingsRow(hub, "editor:save", EditorScope, save, onClick = { onSave(draft.toString()) })
+            SettingsRow(hub, "editor:${entry.key}:save", EditorScope, save, enabled = enabled, onClick = { onSave(draft.toString()) })
         }
     }
 }
@@ -155,7 +153,7 @@ private fun EditorLayout(hub: FocusHub, title: String, onBack: () -> Unit, conte
 }
 
 @Composable
-private fun RangeEditor(hub: FocusHub, entry: SettingEntry, value: Int, onChange: (Int) -> Unit) {
+private fun RangeEditor(hub: FocusHub, entry: SettingEntry, value: Int, enabled: Boolean, onChange: (Int) -> Unit) {
     val change by rememberUpdatedState(onChange)
     val range = entry.max - entry.min
     val displayed = settingRangeValue(entry, value)
@@ -166,30 +164,28 @@ private fun RangeEditor(hub: FocusHub, entry: SettingEntry, value: Int, onChange
         change(snap(entry.min + fraction * range))
     }
     Column(Modifier.fillMaxWidth().settingsGlass()
-        .focusTarget(hub, "editor:range", EditorScope, radius = 18.dp, clickable = false, role = null,
+        .focusTarget(hub, "editor:${entry.key}:range", EditorScope, radius = 18.dp, clickable = false, role = null, enabled = enabled,
             onAdjust = { delta -> change(snap(value + delta * entry.keyStep.toFloat())); true }) {
             change(snap(value + entry.keyStep.toFloat()))
         }.semantics(mergeDescendants = true) {
             progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), entry.min.toFloat()..entry.max.toFloat(),
                 (range / entry.step - 1).coerceAtLeast(0))
-            setProgress { change(snap(it)); true }
+            if (enabled) setProgress { change(snap(it)); true }
         }.padding(16.dp)) {
         BasicText(displayed, style = Type.Title.copy(color = Palette.PaperInk))
         if (entry.key == "seekbar_bitrate_kbps") BasicText(bitrateUsage(value), style = Type.Small.copy(color = Palette.PaperSecondary))
         Canvas(Modifier.fillMaxWidth().height(52.dp)
-            .pointerInput(entry) { detectTapGestures { updateAt(it.x, size.width, 8.dp.toPx()) } }
-            .pointerInput(entry) {
-                detectHorizontalDragGestures(onDragStart = { updateAt(it.x, size.width, 8.dp.toPx()) }) { event, _ ->
-                    updateAt(event.position.x, size.width, 8.dp.toPx())
+            .pointerInput(entry, enabled) { if (enabled) detectTapGestures { updateAt(it.x, size.width, 12.dp.toPx()) } }
+            .pointerInput(entry, enabled) {
+                if (enabled) detectHorizontalDragGestures(onDragStart = { updateAt(it.x, size.width, 12.dp.toPx()) }) { event, _ ->
+                    updateAt(event.position.x, size.width, 12.dp.toPx())
                 }
             }) {
-            val left = 8.dp.toPx()
+            val left = 12.dp.toPx()
             val right = (size.width - left).coerceAtLeast(left)
             val y = size.height / 2f
             val x = left + (right - left) * (value - entry.min) / range.coerceAtLeast(1)
-            drawLine(Palette.PaperSecondary.copy(alpha = 0.3f), Offset(left, y), Offset(right, y), 4.dp.toPx(), StrokeCap.Round)
-            drawLine(Palette.PaperAccent, Offset(left, y), Offset(x, y), 4.dp.toPx(), StrokeCap.Round)
-            drawCircle(Palette.PaperAccent, 8.dp.toPx(), Offset(x, y))
+            drawGlassRange(left, right, x, y)
         }
     }
 }
