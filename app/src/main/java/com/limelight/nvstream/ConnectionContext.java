@@ -10,6 +10,7 @@ public class ConnectionContext {
     public ComputerDetails.AddressTuple serverAddress;
     public int httpsPort;
     public boolean isNvidiaServerSoftware;
+    public boolean supportsAudioExitPolicy;
     public X509Certificate serverCert;
     public StreamConfiguration streamConfig;
     public String superScreenLaunchQuery = "";
@@ -32,4 +33,9 @@ public class ConnectionContext {
     public int negotiatedPacketSize;
 
     public int videoCapabilities;
+
+    public String audioExitQuery() {
+        if (!supportsAudioExitPolicy) return "";
+        return streamConfig.getMuteHostAudioOnExit() ? "&muteHostAudioOnExit=1" : "&muteHostAudioOnExit=0";
+    }
 }

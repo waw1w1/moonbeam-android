@@ -29,25 +29,28 @@ import androidx.compose.ui.unit.sp
  * (.impeccable/prototype/index.html). Every length is dp, every text size sp.
  */
 object Palette {
-    val Stage = Color(0xFF0B0D12)
-    val Ink = Color.White.copy(alpha = 0.96f)
-    val Ink2 = Color.White.copy(alpha = 0.70f)
-    val Accent = Color(0xFF8FC2FF)
+    val Stage = Color(0xFFFAFCFF)
+    val PaperInk = Color(0xFF192D43)
+    val PaperSecondary = Color(0xFF44596E)
+    val PaperAccent = Color(0xFF225B91)
+    val Ink = PaperInk
+    val Ink2 = PaperSecondary
+    val Accent = PaperAccent
     val OnAccent = Color(0xFF06121F)
     val AccentDot = Color(0xFF0A7A3C)
     val PrimaryFill = Color(111, 176, 255).copy(alpha = 0.90f)
-    val Ok = Color(0xFF6FE39A)
-    val Warn = Color(0xFFFFB545)
-    val Bad = Color(0xFFFF6A5E)
+    val Ok = Color(0xFF13704D)
+    val Warn = Color(0xFF975008)
+    val Bad = Color(0xFFAC342C)
 
     /** Library glass tint, drawn over a blurred and saturated backdrop. */
-    val LibraryTint = Color(22, 24, 32).copy(alpha = 0.42f)
+    val LibraryTint = Stage.copy(alpha = 0.76f)
     /** Below Android 12 there is no backdrop blur, so the tint has to carry legibility alone. */
-    val LibraryTintNoBlur = Color(22, 24, 32).copy(alpha = 0.78f)
-    val StreamTint = Color(14, 16, 22)
+    val LibraryTintNoBlur = Stage.copy(alpha = 0.90f)
+    val StreamTint = Color(0xFFEDF5FC)
     val Scrim = Color(8, 9, 13)
 
-    val OfflineAmbient = listOf(Color(0xFF12141B), Color(0xFF232733), Color(0xFF2B3040), Color(0xFF191C25))
+    val OfflineAmbient = listOf(Color(0xFFFBFCFF), Color(0xFF95BBE3), Color(0xFFB4ABDF), Color(0xFF9BD7D0))
 }
 
 object Dimens {
@@ -76,6 +79,7 @@ object Dimens {
 
 /** Spring parameters from the prototype (mass 1). */
 object Springs {
+    val GlassSlide = SpringParam(215f, 0.52f)
     val LensPosition = SpringParam(420f, 0.83f)
     val LensSize = SpringParam(420f, 0.88f)
     val HostOpen = SpringParam(230f, 0.73f)
@@ -123,7 +127,7 @@ val LocalMotion = staticCompositionLocalOf { Motion(false) }
 
 /** One family (Roboto plus the system CJK face), the prototype's type ramp. */
 object Type {
-    private val glassShadow = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 2f), 12f)
+    private val glassShadow = Shadow(Color.White.copy(alpha = 0.5f), Offset(0f, 2f), 12f)
 
     fun style(
         size: TextUnit,
@@ -144,7 +148,7 @@ object Type {
     )
 
     val Display = style(34.sp, FontWeight.Bold, letterSpacing = (-0.01).em)
-    val CoverTitle = style(25.sp, FontWeight.ExtraBold, lineHeight = 27.sp, letterSpacing = 0.01.em)
+    val CoverTitle = style(25.sp, FontWeight.ExtraBold, color = Color.White, lineHeight = 27.sp, letterSpacing = 0.01.em)
     val Title = style(22.sp, FontWeight.Bold)
     val Body = style(17.sp, color = Palette.Ink2, lineHeight = 24.sp)
     val Label = style(17.sp, FontWeight.SemiBold)

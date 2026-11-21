@@ -1,5 +1,17 @@
 package com.limelight.ui.glass
 
+import androidx.compose.animation.core.animateRectAsState
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.toSize
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,6 +56,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -72,7 +85,7 @@ fun StatusDot(kind: DotKind, modifier: Modifier = Modifier) {
         when (kind) {
             DotKind.Online -> drawCircle(Palette.Ok)
             DotKind.Attention -> drawCircle(Palette.Warn)
-            DotKind.Offline -> drawCircle(Color.White.copy(alpha = 0.6f), radius = size.minDimension / 2 - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
+            DotKind.Offline -> drawCircle(Palette.Ink2, radius = size.minDimension / 2 - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
         }
     })
 }
@@ -176,41 +189,64 @@ fun PanelRow(
 @Composable
 fun GlassSwitch(checked: Boolean) {
     val motion = LocalMotion.current
-    val t by animateFloatAsState(if (checked) 1f else 0f, motion.spring(Springs.CoverLift), label = "switch")
+    val t by animateFloatAsState(if (checked) 1f else 0f, motion.spring(Springs.GlassSlide), label = "switch")
     Box(
         Modifier.size(52.dp, 30.dp).drawBehind {
-            val track = Color.White.copy(alpha = 0.16f + (0.88f - 0.16f) * t)
+            val track = androidx.compose.ui.graphics.lerp(Color(0xFFA2B1BF), Palette.PaperAccent, t.coerceIn(0f, 1f))
             drawRoundRect(track, cornerRadius = CornerRadius(15.dp.toPx()))
             val knob = 24.dp.toPx()
             val x = 3.dp.toPx() + 22.dp.toPx() * t
-            drawCircle(Color.Black.copy(alpha = 0.35f), knob / 2, Offset(x + knob / 2, 3.dp.toPx() + knob / 2 + 2.dp.toPx()))
-            drawCircle(if (t > 0.5f) Color(0xFF14161C) else Color.White, knob / 2, Offset(x + knob / 2, 3.dp.toPx() + knob / 2))
+            drawRim(15.dp.toPx(), RimLight.Diagonal)
+            // Stretch in transit, then compress against the end of the track.
+            val progress = t.coerceIn(0f, 1f)
+            val stretch = 4f * progress * (1f - progress) - 5f * kotlin.math.abs(t - progress)
+            val rx = knob / 2 + 3.dp.toPx() * stretch
+            val ry = knob / 2 - 2.dp.toPx() * stretch
+            val center = Offset((x + knob / 2).coerceIn(rx, size.width - rx), size.height / 2)
+            val topLeft = center - Offset(rx, ry)
+            val oval = Size(2 * rx, 2 * ry)
+            drawOval(Palette.PaperInk.copy(alpha = 0.32f), topLeft + Offset(0f, 1.5.dp.toPx()), oval)
+            drawOval(Brush.linearGradient(listOf(Color.White, Color(0xFFEDF9FF), Color(0xFFA9C8DB)),
+                topLeft, center + Offset(rx, ry)), topLeft, oval)
+            drawOval(Color.White.copy(alpha = 0.9f), topLeft, oval, style = Stroke(1.dp.toPx()))
+
         }
     )
 }
 
-/** In-row segmented choice: options 34 dp high, the selected one lifted on a glass thumb. */
+/** One moving thumb, measured from the actual labels (including wrapped rows and RTL). */
+@Composable
+internal fun BoxScope.SlidingGlassThumb(target: Rect?, radius: Dp, sampleBackdrop: Boolean) {
+    if (target == null) return
+    val rect by animateRectAsState(target, LocalMotion.current.spring(Springs.GlassSlide), label = "glass selection")
+    val density = LocalDensity.current
+    val blue = Color(0xFF82BCEB)
+    Box(Modifier.matchParentSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+        Box(Modifier.absoluteOffset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
+            .size(with(density) { rect.width.coerceAtLeast(1f).toDp() }, with(density) { rect.height.coerceAtLeast(1f).toDp() })
+            .libraryGlass(if (sampleBackdrop) LocalBackdrop.current else null, radius = { radius }, refract = { sampleBackdrop },
+                light = RimLight.Diagonal, shadowY = 3.dp, shadowBlur = 9.dp, shadowAlpha = .12f,
+                tint = blue.copy(alpha = .48f), fallbackTint = blue.copy(alpha = .74f), selected = true))
+    }
+}
+
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .background(Color.White.copy(alpha = 0.09f), RoundedCornerShape(20.dp))
-            .padding(3.dp),
-    ) {
-        options.forEachIndexed { i, label ->
-            val on = i == selected
-            Box(
-                Modifier
-                    .height(34.dp)
+    val bounds = remember(options) { mutableStateMapOf<Int, Rect>() }
+    Box(modifier.background(Palette.PaperAccent.copy(alpha = .08f), RoundedCornerShape(20.dp)).padding(3.dp)) {
+        SlidingGlassThumb(bounds[selected], 17.dp, sampleBackdrop = false)
+        Row {
+            options.forEachIndexed { i, label ->
+                val on = i == selected
+                Box(Modifier.height(34.dp)
+                    .onPlaced { bounds[i] = Rect(it.positionInParent(), it.size.toSize()) }
                     .clip(RoundedCornerShape(17.dp))
-                    .then(if (on) Modifier.background(Color.White.copy(alpha = 0.2f), RoundedCornerShape(17.dp)) else Modifier)
                     .semantics { stateDescription = if (on) "selected" else "" }
-                    .then(Modifier.clickableNoIndication { onSelect(i) })
-                    .padding(horizontal = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(label, style = Type.style(13.5.sp, androidx.compose.ui.text.font.FontWeight.SemiBold,
-                    color = if (on) Palette.Ink else Palette.Ink2), maxLines = 1)
+                    .clickableNoIndication { onSelect(i) }
+                    .padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                    BasicText(label, style = Type.style(13.5.sp, androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        color = if (on) Palette.Ink else Palette.Ink2), maxLines = 1)
+                }
             }
         }
     }
@@ -240,6 +276,7 @@ fun GlassTextField(
     modifier: Modifier = Modifier,
     number: Boolean = false,
     autoFocus: Boolean = false,
+    light: Boolean = true,
     onEditing: (Boolean) -> Unit = {},
     onDone: () -> Unit = {},
 ) {
@@ -264,7 +301,7 @@ fun GlassTextField(
         modifier
             .fillMaxWidth()
             .height(52.dp)
-            .background(Color.White.copy(alpha = 0.09f), RoundedCornerShape(18.dp))
+            .background(if (light) Palette.PaperAccent.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.09f), RoundedCornerShape(18.dp))
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -282,13 +319,13 @@ fun GlassTextField(
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        if (value.isEmpty()) BasicText(placeholder, style = Type.Row.copy(color = Palette.Ink2), maxLines = 1)
+        if (value.isEmpty()) BasicText(placeholder, style = Type.Row.copy(color = if (light) Palette.PaperSecondary else Palette.Ink2), maxLines = 1)
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            textStyle = Type.Row.copy(color = Palette.Ink, fontSize = 16.sp),
-            cursorBrush = SolidColor(Palette.Accent),
+            textStyle = Type.Row.copy(color = if (light) Palette.PaperInk else Palette.Ink, fontSize = 16.sp),
+            cursorBrush = SolidColor(if (light) Palette.PaperAccent else Palette.Accent),
             keyboardOptions = KeyboardOptions(
                 keyboardType = if (number) KeyboardType.Number else KeyboardType.Uri,
                 imeAction = ImeAction.Done,

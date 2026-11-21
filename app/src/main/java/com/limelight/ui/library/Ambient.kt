@@ -22,13 +22,18 @@ import com.limelight.ui.theme.LocalMotion
 import com.limelight.ui.theme.Palette
 import kotlinx.coroutines.launch
 
+@Composable
+internal fun PearlBackground(modifier: Modifier = Modifier) {
+    Ambient(Palette.OfflineAmbient, modifier, pearlLight = true)
+}
+
 /**
  * Ambient light from the focused cover: three radial washes on a base colour,
- * under a 58 % to 84 % scrim. A new palette fades in over 900 ms on the other
+ * under a translucent pearl-white wash. A new palette fades in over 900 ms on the other
  * of two layers while the old one fades out, exactly like the prototype.
  */
 @Composable
-fun Ambient(palette: List<Color>, modifier: Modifier = Modifier) {
+fun Ambient(palette: List<Color>, modifier: Modifier = Modifier, pearlLight: Boolean = false) {
     SideEffect { VariantHooks.recomposed("Ambient") }
     val motion = LocalMotion.current
     val a = remember { Animatable(1f) }
@@ -49,7 +54,21 @@ fun Ambient(palette: List<Color>, modifier: Modifier = Modifier) {
         drawRect(Palette.Stage)
         if (a.value > 0.003f) drawWash(pa, a.value)
         if (b.value > 0.003f) drawWash(pb, b.value)
-        drawRect(Brush.verticalGradient(listOf(Palette.Scrim.copy(alpha = 0.58f), Palette.Scrim.copy(alpha = 0.84f))))
+        drawRect(Brush.verticalGradient(listOf(Palette.Stage.copy(alpha = 0.66f), Palette.Stage.copy(alpha = 0.88f))))
+        if (pearlLight) {
+            // Broad curved highlights give the glass edges a visible pattern to refract.
+            val center = Offset(size.width * 0.78f, -size.height * 0.45f)
+            val radius = size.height * 1.7f
+            scale(1.35f, 1f, center) {
+                drawCircle(Brush.radialGradient(
+                    0f to Color.Transparent, 0.47f to Color.Transparent,
+                    0.58f to Color(0x3EADB8ED), 0.625f to Color(0xBFFFFFFF),
+                    0.64f to Color(0x5685BCD7), 0.70f to Color.Transparent,
+                    0.83f to Color.Transparent, 0.89f to Color(0x428ECAC4),
+                    0.92f to Color(0xCCFFFFFF), 1f to Color.Transparent,
+                    center = center, radius = radius), radius, center)
+            }
+        }
     }
 }
 

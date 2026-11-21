@@ -64,6 +64,19 @@ public final class StreamStartPolicyTest {
         verifyCommands("Failed quit must block launch", failedQuit, "serverinfo", "cancel");
 
         verifyActivityRestoration(context);
+        for (boolean supported : new boolean[]{false, true}) {
+            for (boolean mute : new boolean[]{false, true}) {
+                for (boolean resume : new boolean[]{false, true}) {
+                    FakeHost host = new FakeHost(context, resume, REQUESTED_APP);
+                    if (supported) host.serverInfo = host.serverInfo.replace("</root>", "<SunshineAudioExitVersion>1</SunshineAudioExitVersion></root>");
+                    host.muteAfterStream = mute;
+                    if (!connect(context, StreamStartPolicy.START_OR_RESUME, host)) throw new AssertionError("Audio policy prevented streaming");
+                    verifyCommands("Audio policy", host, "serverinfo", (resume ? "resume:" : "launch:") + REQUESTED_APP);
+                    String expected = supported ? "&muteHostAudioOnExit=" + (mute ? 1 : 0) : "";
+                    if (!expected.equals(host.audioExitQuery)) throw new AssertionError("Wrong exit audio policy: " + host.audioExitQuery);
+                }
+            }
+        }
     }
 
     private static void verifyStoppingStreamRetry(Context context) throws Exception {
@@ -175,6 +188,7 @@ public final class StreamStartPolicyTest {
     private static boolean connect(Context context, StreamStartPolicy policy, FakeHost host) throws Exception {
         StreamConfiguration config = new StreamConfiguration.Builder()
                 .setApp(new NvApp("Requested app", REQUESTED_APP, false))
+                .setMuteHostAudioOnExit(host.muteAfterStream)
                 .setRemoteConfiguration(StreamConfiguration.STREAM_CFG_LOCAL)
                 .build();
         NvConnection connection = new NvConnection(context, ADDRESS, 47984, "0123456789ABCDEF",
@@ -198,6 +212,8 @@ public final class StreamStartPolicyTest {
     private static final class FakeHost extends NvHTTP {
         final List<String> commands = new ArrayList<>();
         String serverInfo;
+        boolean muteAfterStream;
+        String audioExitQuery;
         boolean quitSucceeds = true;
         HostHttpResponseException resumeError;
         String serverInfoAfterResumeError;
@@ -223,6 +239,7 @@ public final class StreamStartPolicyTest {
         }
 
         @Override public boolean launchApp(ConnectionContext context, String verb, int appId, boolean enableHdr) throws IOException {
+            audioExitQuery = context.audioExitQuery();
             commands.add(verb + ":" + appId);
             if ("resume".equals(verb) && resumeError != null) {
                 HostHttpResponseException error = resumeError;

@@ -170,14 +170,14 @@ fun Tag(text: String, accent: Boolean, modifier: Modifier = Modifier) {
     Row(
         modifier
             .height(28.dp)
-            .background(if (accent) Palette.Accent else Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
+            .background(if (accent) Color(0xFF8FC2FF) else Color.Black.copy(alpha = 0.54f), RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (accent) Box(Modifier.size(7.dp).background(Palette.AccentDot, RoundedCornerShape(50)))
         BasicText(text, style = Type.style(13.sp, androidx.compose.ui.text.font.FontWeight.Bold,
-            color = if (accent) Palette.OnAccent else Palette.Ink))
+            color = if (accent) Palette.OnAccent else Color.White))
     }
 }
 
@@ -226,6 +226,6 @@ fun SkeletonCover(width: Dp, height: Dp, alpha: Float) {
     Box(
         Modifier
             .size(width, height)
-            .background(Color.White.copy(alpha = alpha), RoundedCornerShape(20.dp))
+            .background(Palette.PaperSecondary.copy(alpha = alpha), RoundedCornerShape(20.dp))
     )
 }

@@ -43,6 +43,11 @@
             android:defaultValue="false" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_audio_settings">
+        <CheckBoxPreference
+            android:key="checkbox_mute_host_audio_on_exit"
+            android:title="@string/title_mute_host_audio_on_exit"
+            android:summary="@string/summary_mute_host_audio_on_exit"
+            android:defaultValue="false" />
         <ListPreference
             android:key="list_audio_config"
             android:title="@string/title_audio_config_list"

@@ -19,6 +19,7 @@ public class StreamConfiguration {
     private boolean sops;
     private boolean enableAdaptiveResolution;
     private boolean playLocalAudio;
+    private boolean muteHostAudioOnExit;
     private int maxPacketSize;
     private int remote;
     private MoonBridge.AudioConfiguration audioConfiguration;
@@ -78,6 +79,11 @@ public class StreamConfiguration {
             return this;
         }
         
+        public StreamConfiguration.Builder setMuteHostAudioOnExit(boolean mute) {
+            config.muteHostAudioOnExit = mute;
+            return this;
+        }
+
         public StreamConfiguration.Builder setMaxPacketSize(int maxPacketSize) {
             config.maxPacketSize = maxPacketSize;
             return this;
@@ -186,6 +192,10 @@ public class StreamConfiguration {
         return enableAdaptiveResolution;
     }
     
+    public boolean getMuteHostAudioOnExit() {
+        return muteHostAudioOnExit;
+    }
+
     public boolean getPlayLocalAudio() {
         return playLocalAudio;
     }

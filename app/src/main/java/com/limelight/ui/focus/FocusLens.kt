@@ -57,6 +57,7 @@ fun FocusLens(
     backdrop: Backdrop?,
     coverRect: (Rect) -> Rect,
     elevated: Boolean = false,
+    ringColor: Color = com.limelight.ui.theme.Palette.PaperAccent,
 ) {
     SideEffect { VariantHooks.recomposed("FocusLens") }
     val density = LocalDensity.current
@@ -139,7 +140,7 @@ fun FocusLens(
     m = m.drawWithContent {
         drawContent()
         val rad = r.value
-        if (cover) drawCoverLensBody(rad) else drawSoftRing(rad)
+        if (cover) drawCoverLensBody(rad) else drawSoftRing(rad, ringColor)
     }
     Box(m)
 }
@@ -174,11 +175,11 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCoverLensBody(r
     drawRim(rad, RimLight.Diagonal, 2.dp.toPx())
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSoftRing(rad: Float) {
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSoftRing(rad: Float, color: Color) {
     drawRoundRect(Color.White.copy(alpha = 0.10f), cornerRadius = CornerRadius(rad))
     val w = 2.dp.toPx()
     drawRoundRect(
-        Color.White.copy(alpha = 0.92f), topLeft = Offset(w / 2, w / 2),
+        color.copy(alpha = 0.92f), topLeft = Offset(w / 2, w / 2),
         size = Size(size.width - w, size.height - w), cornerRadius = CornerRadius(max(0f, rad - w / 2)),
         style = Stroke(w),
     )

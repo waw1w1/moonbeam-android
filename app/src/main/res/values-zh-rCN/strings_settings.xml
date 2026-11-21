@@ -22,4 +22,7 @@
     <string name="settings_timing_connect">下次连接时生效</string>
     <string name="settings_bitrate_usage">按设定码率，每小时约 %1$s GB</string>
     <string name="settings_reset">重置</string>
+    <string name="title_mute_host_audio_on_exit">串流结束后将电脑静音</string>
+    <string name="summary_mute_host_audio_on_exit">最后一个串流结束后，恢复原输出设备，再将电脑静音。需要支持此功能的 Sunshine 主机。</string>
+    <string name="audio_exit_unsupported">此主机不支持串流结束后静音。</string>
 </resources>

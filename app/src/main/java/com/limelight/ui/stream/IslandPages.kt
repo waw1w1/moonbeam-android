@@ -2,7 +2,6 @@ package com.limelight.ui.stream
 
 import android.content.pm.PackageManager
 import android.os.SystemClock
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -27,15 +26,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +65,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.limelight.R
 import com.limelight.nvstream.SuperScreenConfig
+import com.limelight.ui.theme.pageTransition
+import com.limelight.ui.glass.tintGlass
 import com.limelight.ui.focus.focusTarget
 import com.limelight.ui.glass.GlassSwitch
 import com.limelight.ui.glass.GlassTextField
@@ -92,7 +93,7 @@ private const val VirtualController = "checkbox_show_onscreen_controls"
 private const val FrameRate = "list_fps"
 private const val UnlockFrameRate = "checkbox_unlock_fps"
 private const val SampleCount = 60
-private val RowFill = Color.White.copy(alpha = 0.07f)
+private val RowFill = Color.White.copy(alpha = 0.48f)
 private val RowShape = RoundedCornerShape(18.dp)
 
 @Composable
@@ -111,27 +112,16 @@ internal fun IslandPages(host: StreamOverlayHost, modifier: Modifier = Modifier)
     }
     Column(modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         IslandTabs(host)
-        key(host.tab) {
-            val scroll = rememberScrollState()
-            val motion = LocalMotion.current
-            val progress = remember { Animatable(0f) }
-            LaunchedEffect(Unit) { progress.animateTo(1f, motion.ease(450)) }
-            Column(
-                Modifier
-                    .weight(1f, fill = false)
-                    .fillMaxWidth()
-                    .verticalScroll(scroll)
-                    .graphicsLayer {
-                        alpha = progress.value
-                        if (!motion.reduced) translationY = (1f - progress.value) * 8.dp.toPx()
-                    },
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                when (host.tab) {
-                    0 -> StatusPage(host)
-                    1 -> PicturePage(host)
-                    2 -> InputPage(host)
-                    3 -> SessionPage(host)
+        Box(Modifier.weight(1f, fill = false).fillMaxWidth().pageTransition(host.tab, host.tab)) {
+            key(host.tab) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    when (host.tab) {
+                        0 -> StatusPage(host)
+                        1 -> PicturePage(host)
+                        2 -> InputPage(host)
+                        3 -> SessionPage(host)
+                    }
                 }
             }
         }
@@ -146,7 +136,7 @@ private fun IslandTabs(host: StreamOverlayHost) {
         stringResource(R.string.island_tab_input),
         stringResource(R.string.island_tab_session),
     )
-    val selection by animateFloatAsState(host.tab.toFloat(), LocalMotion.current.spring(Springs.CoverLift), label = "islandTab")
+    val selection by animateFloatAsState(host.tab.toFloat(), LocalMotion.current.spring(Springs.GlassSlide), label = "islandTab")
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
@@ -161,7 +151,7 @@ private fun IslandTabs(host: StreamOverlayHost) {
             Modifier
                 .offset(x = tabWidth * selection)
                 .size(tabWidth, 40.dp)
-                .background(Color.White.copy(alpha = 0.20f), CircleShape),
+                .tintGlass({ Color(0xA382BCEB) }, { 20.dp }, shadowY = 2.dp, shadowBlur = 5.dp, shadowAlpha = .15f),
         )
         Row(Modifier.fillMaxWidth()) {
             labels.forEachIndexed { index, label ->
@@ -343,6 +333,7 @@ private fun PicturePage(host: StreamOverlayHost) {
         catalogEntries["list_audio_config"],
         catalogEntries["checkbox_enable_sops"],
         catalogEntries["checkbox_host_audio"],
+        catalogEntries["checkbox_mute_host_audio_on_exit"],
     )
     if (reconnectEntries.isNotEmpty()) {
         SectionTitle(R.string.island_after_reconnect)
@@ -600,13 +591,14 @@ private fun ChoiceRow(host: StreamOverlayHost, focusKey: String, entry: SettingE
         trailing = { LineIcon(if (expanded) Icon.ChevronDown else Icon.ChevronRight, color = Palette.Ink2) }) {
         expanded = !expanded
     }
+    val reveal by animateFloatAsState(if (expanded) 1f else 0f, LocalMotion.current.spring(Springs.OrbShow), label = "options")
     if (expanded) {
         val choose: (SettingChoice) -> Unit = {
             host.hub.setFocus(focusKey)
             onChange(it.value)
             expanded = false
         }
-        Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.padding(start = 10.dp).graphicsLayer { alpha = reveal.coerceIn(0f, 1f); translationY = (reveal - 1f) * 8.dp.toPx() }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             entry.options.forEach { option ->
                 IslandRow(host, focusKey + ":" + option.value, option.label,
                     modifier = Modifier.semantics { selected = option.value == value },
@@ -672,7 +664,7 @@ private fun RangeRow(host: StreamOverlayHost, focusKey: String, entry: SettingEn
             val centerY = size.height / 2
             val inset = 8.dp.toPx()
             val x = inset + (size.width - inset * 2).coerceAtLeast(0f) * (normalized - entry.min) / (entry.max - entry.min)
-            drawLine(Color.White.copy(alpha = 0.22f), Offset(inset, centerY), Offset((size.width - inset).coerceAtLeast(inset), centerY),
+            drawLine(Palette.Ink2.copy(alpha = 0.25f), Offset(inset, centerY), Offset((size.width - inset).coerceAtLeast(inset), centerY),
                 strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
             drawLine(Palette.Accent, Offset(inset, centerY), Offset(x, centerY), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
             drawCircle(Palette.Ink, 8.dp.toPx(), Offset(x, centerY))

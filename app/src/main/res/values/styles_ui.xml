@@ -4,5 +4,5 @@
     <style name="LibraryTheme" parent="AppTheme">
         <item name="android:windowBackground">@color/ui_stage</item>
     </style>
-    <color name="ui_stage">#FF0B0D12</color>
+    <color name="ui_stage">#FFFAFCFF</color>
 </resources>

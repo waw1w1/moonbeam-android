@@ -119,6 +119,7 @@ import com.limelight.ui.library.LibraryModel.Companion.KEY_SEARCH_FIELD
 import com.limelight.ui.library.LibraryModel.Companion.KEY_SETTINGS
 import com.limelight.ui.library.LibraryModel.Companion.SCOPE_LIBRARY
 import com.limelight.ui.theme.Dimens
+import com.limelight.ui.theme.pageTransition
 import com.limelight.ui.theme.LocalMotion
 import com.limelight.ui.theme.reducedTransition
 import com.limelight.ui.theme.Palette
@@ -147,7 +148,7 @@ interface LibraryActions {
     fun onSearchInputFocused()
 }
 
-private val DimPalette = listOf(Color(0xFF14161D), Color(0xFF1C2029), Color(0xFF262B36), Color(0xFF171A22))
+
 
 /** Wall geometry for the current window: five 200 x 300 columns on a 1280 dp tablet. */
 private data class WallGeometry(val columns: Int, val coverW: Dp, val coverH: Dp)
@@ -257,7 +258,7 @@ fun LibraryScreen(model: LibraryModel, actions: LibraryActions, tvPadding: Dp) {
         LibraryCoverFlight(model, actions, arts, stage, origin, screenW, screenH, wallTop, insetBottom, scroll) {
             // Everything the glass samples: ambient light and the cover wall
             Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
-                StageAmbient(model, stage, arts)
+                PearlBackground()
                 when (stage) {
                     is StageContent.Wall -> Wall(model, stage.host, stage.apps, arts, geom, scroll, insetLeft + margin, insetRight + margin, wallTop, insetBottom, actions)
                     is StageContent.Loading -> SkeletonWall(geom.columns, geom.coverW, geom.coverH,
@@ -271,7 +272,9 @@ fun LibraryScreen(model: LibraryModel, actions: LibraryActions, tvPadding: Dp) {
                 EdgeBand(insetTop + Dimens.EdgeBand + toolOffset, backdrop)
 
                 if (stage !is StageContent.Wall && stage !is StageContent.Loading) {
-                    StagePage(model, stage, actions, insetLeft + margin, (screenH.value * 0.3125f).dp.coerceAtLeast(wallTop))
+                    Box(Modifier.pageTransition(stage::class to host?.uuid, 0)) {
+                        StagePage(model, stage, actions, insetLeft + margin, (screenH.value * 0.3125f).dp.coerceAtLeast(wallTop))
+                    }
                 }
 
                 if (stage is StageContent.Wall) {
@@ -321,37 +324,6 @@ fun LibraryScreen(model: LibraryModel, actions: LibraryActions, tvPadding: Dp) {
             }
         }
     }
-}
-
-/**
- * Ambient light for the stage. It is its own composable so that following the
- * focus recomposes only this, not the whole screen.
- */
-@Composable
-private fun StageAmbient(model: LibraryModel, stage: StageContent, arts: Map<String, CoverArt>) {
-    val hub = model.hub
-    val wall = stage as? StageContent.Wall
-    var lastCover by remember(wall?.host?.uuid) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(hub, wall?.host?.uuid) {
-        snapshotFlow { hub.current }.collect { cur ->
-            if (cur is String && cur.startsWith("cover:")) lastCover = cur.removePrefix("cover:").toIntOrNull()
-        }
-    }
-    val palette: List<Color> = when (stage) {
-        is StageContent.Offline -> Palette.OfflineAmbient
-        is StageContent.Wall -> {
-            val id = lastCover?.takeIf { c -> stage.apps.any { it.id == c } } ?: stage.apps.first().id
-            val artKey = "${stage.host.uuid}:$id"
-            val currentPalette = arts[artKey]?.palette
-            var lastPalette by remember(artKey) { mutableStateOf<List<Color>?>(null) }
-            LaunchedEffect(artKey, currentPalette) {
-                if (currentPalette != null) lastPalette = currentPalette
-            }
-            currentPalette ?: lastPalette ?: DimPalette
-        }
-        else -> DimPalette
-    }
-    Ambient(palette)
 }
 
 @Composable
@@ -539,7 +511,7 @@ private fun EdgeBand(height: Dp, backdrop: com.kyant.backdrop.backdrops.LayerBac
         m.drawWithContent {
             drawContent()
             drawRect(Brush.verticalGradient(
-                0f to Palette.Scrim.copy(alpha = 0.6f), 0.6f to Palette.Scrim.copy(alpha = 0.35f), 1f to Color.Transparent,
+                0f to Palette.Stage.copy(alpha = 0.6f), 0.6f to Palette.Stage.copy(alpha = 0.35f), 1f to Color.Transparent,
             ))
         }
     )

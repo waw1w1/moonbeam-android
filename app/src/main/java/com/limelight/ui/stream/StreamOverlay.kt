@@ -125,7 +125,7 @@ private fun PinnedStats(host: StreamOverlayHost, modifier: Modifier) {
     fun format(f: Float, digits: Int) = if (f.isFinite()) String.format(Locale.getDefault(), "%.${digits}f", f) else "—"
     BasicText(stringResource(R.string.stream_pinned_format,
         format(s.renderedFps, 0), format(s.networkMs, 0), format(s.lossPercent, 1)),
-        modifier.tintGlass({ Palette.StreamTint.copy(alpha = .62f) }, { 18.dp })
+        modifier.tintGlass({ Palette.StreamTint.copy(alpha = .83f) }, { 18.dp })
             .padding(horizontal = 14.dp, vertical = 7.dp),
         style = Type.style(14.sp, FontWeight.SemiBold, tabular = true))
 }
@@ -143,7 +143,7 @@ private fun ControlIsland(host: StreamOverlayHost) {
     var velocity by remember { mutableStateOf(Offset.Zero) }
     var touched by remember { mutableIntStateOf(0) }
     var idle by remember { mutableStateOf(false) }
-    val open by animateFloatAsState(if (host.panel) 1f else 0f, motion.spring(Springs.OrbOpen), label = "island")
+    val open by animateFloatAsState(if (host.panel) 1f else 0f, motion.spring(Springs.GlassSlide), label = "island")
     val warning by animateFloatAsState(if (host.orbAlert == StreamAlert.NONE) 0f else 1f,
         motion.spring(Springs.OrbAlert), label = "warning")
     LaunchedEffect(touched, host.panel, host.orbAlert, drag != null) {
@@ -163,6 +163,7 @@ private fun ControlIsland(host: StreamOverlayHost) {
         var measured by remember { mutableFloatStateOf(with(density) { 430.dp.toPx() }) }
         val panelH by animateFloatAsState(measured.coerceIn(ball, maxPanelH), motion.spring(Springs.IslandHeight), label = "page-height")
         val progress = open.coerceIn(0f, 1f)
+        val rebound = (open - progress).coerceIn(-0.1f, 0.1f)
         val closedW = ball + (alertWidth - ball) * warning.coerceIn(0f, 1f)
         val w = closedW + (panelWidth - closedW) * progress
         val h = ball + (panelH - ball) * progress
@@ -177,7 +178,7 @@ private fun ControlIsland(host: StreamOverlayHost) {
         val currentW by rememberUpdatedState(w)
         val currentH by rememberUpdatedState(h)
         val radius = (28f + 10f * progress).dp
-        val tint = Palette.StreamTint.copy(alpha = .46f + .38f * maxOf(progress, warning.coerceIn(0f, 1f)))
+        val tint = Palette.StreamTint.copy(alpha = .72f + .18f * maxOf(progress, warning.coerceIn(0f, 1f)))
 
         Box(Modifier.fillMaxSize().pointerInput(host, maxW, maxH) {
             awaitEachGesture {
@@ -224,8 +225,8 @@ private fun ControlIsland(host: StreamOverlayHost) {
             .graphicsLayer {
                 alpha = opacity * appearance.value.coerceIn(0f, 1f)
                 if (!motion.reduced) {
-                    scaleX = appearance.value.coerceAtLeast(.001f)
-                    scaleY = scaleX
+                    scaleX = appearance.value.coerceAtLeast(.001f) * (1f + rebound * .34f)
+                    scaleY = appearance.value.coerceAtLeast(.001f) * (1f - rebound * .20f)
                 }
                 if (!motion.reduced && drag != null) {
                     val stretch = (velocity.getDistance() / (3200f * density.density)).coerceAtMost(.22f)

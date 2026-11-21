@@ -1,7 +1,5 @@
 package com.limelight.ui.library
 
-import android.os.Build
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,14 +15,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -36,31 +29,13 @@ import com.limelight.ui.focus.focusTarget
 import com.limelight.ui.focus.scrollableDetails
 import com.limelight.ui.glass.Icon
 import com.limelight.ui.glass.LineIcon
-import com.limelight.ui.theme.LocalMotion
+import com.limelight.ui.theme.pageTransition
 import com.limelight.ui.theme.Palette
 import com.limelight.ui.theme.Type
 
-/**
- * A page entering a glass panel: fade in, un-blur from 8 dp and rise 8 dp
- * over 450 ms (DESIGN.md, 换分页).
- */
 @Composable
-fun SettleIn(key: Any, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val motion = LocalMotion.current
-    val t = remember(key) { Animatable(0f) }
-    LaunchedEffect(key) { t.animateTo(1f, motion.ease(450)) }
-    Column(
-        modifier.graphicsLayer {
-            val p = t.value
-            alpha = p
-            translationY = if (motion.reduced) 0f else (1f - p) * 8.dp.toPx()
-            if (!motion.reduced && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && p < 0.999f) {
-                val r = (1f - p) * 8.dp.toPx()
-                renderEffect = if (r > 0.5f) BlurEffect(r, r, TileMode.Decal) else null
-            } else renderEffect = null
-        },
-        content = content,
-    )
+fun SettleIn(key: Any, order: Int, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.pageTransition(key, order), content = content)
 }
 
 /** Title line of a panel page, with a back button on sub-pages. */

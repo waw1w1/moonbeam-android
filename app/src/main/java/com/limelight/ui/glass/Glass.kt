@@ -15,8 +15,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.ColorMatrixColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -29,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.colorFilter
 import com.kyant.backdrop.effects.lens
 import com.limelight.ui.theme.Palette
 import kotlin.math.abs
@@ -57,13 +54,16 @@ object GlassCaps {
     val refraction: Boolean get() = !disabled && !blurOnly && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 }
 
-/** CSS `saturate(1.8) brightness(.78)` as one matrix. */
-private val GlassColorMatrix: ColorMatrix = ColorMatrix().apply {
-    setToSaturation(1.8f)
-    val b = 0.78f
-    val v = values
-    for (row in 0 until 3) for (col in 0 until 5) v[row * 5 + col] *= b
-}
+private fun pearlSheen(selected: Boolean) = Brush.verticalGradient(
+    0f to Color.White.copy(alpha = if (selected) 0.82f else 0.55f),
+    0.20f to Color.White.copy(alpha = 0.15f),
+    0.59f to Color.Transparent,
+    0.86f to Palette.PaperAccent.copy(alpha = if (selected) 0.15f else 0.045f),
+    1f to Color.White.copy(alpha = 0.64f),
+)
+
+private val pearl = pearlSheen(false)
+private val selectedPearl = pearlSheen(true)
 
 private fun white(a: Float) = Color.White.copy(alpha = a)
 
@@ -170,16 +170,17 @@ fun Modifier.libraryGlass(
     shadowBlur: Dp = 34.dp,
     shadowAlpha: Float = 0.32f,
     tint: Color = Palette.LibraryTint,
+    fallbackTint: Color = Palette.LibraryTintNoBlur,
+    selected: Boolean = false,
 ): Modifier {
     val withShadow = this.drawBehind { drawOuterShadow(radius().toPx(), shadowY.toPx(), shadowBlur.toPx(), shadowAlpha) }
-    return if (backdrop != null && GlassCaps.blur) {
+    val surface = if (backdrop != null && GlassCaps.blur) {
         withShadow.drawPlainBackdrop(
             backdrop = backdrop,
             shape = { RoundedCornerShape(radius()) },
             effects = {
                 val rf = refract() && GlassCaps.refraction
                 blur((if (rf) 8.dp else 14.dp).toPx())
-                colorFilter(ColorMatrixColorFilter(GlassColorMatrix))
                 if (rf) lens(16.dp.toPx(), 44.dp.toPx())
             },
             onDrawSurface = { drawRect(tint) },
@@ -193,11 +194,12 @@ fun Modifier.libraryGlass(
         withShadow
             .drawBehind {
                 val r = radius().toPx()
-                drawRoundRect(Palette.LibraryTintNoBlur, cornerRadius = CornerRadius(r))
+                drawRoundRect(fallbackTint, cornerRadius = CornerRadius(r))
             }
             .drawWithRim(radius, light)
             .clipRound(radius)
     }
+    return surface.drawBehind { drawRoundRect(if (selected) selectedPearl else pearl, cornerRadius = CornerRadius(radius().toPx())) }
 }
 
 /** Tinted glass without any backdrop sampling (stream overlay, fallbacks). */
@@ -213,6 +215,7 @@ fun Modifier.tintGlass(
         val r = radius().toPx()
         drawOuterShadow(r, shadowY.toPx(), shadowBlur.toPx(), shadowAlpha)
         drawRoundRect(color(), cornerRadius = CornerRadius(r))
+        drawRoundRect(pearl, cornerRadius = CornerRadius(r))
     }
     .drawWithRim(radius, light)
     .clipRound(radius)

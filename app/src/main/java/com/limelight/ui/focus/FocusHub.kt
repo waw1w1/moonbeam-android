@@ -8,6 +8,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import com.limelight.ui.theme.LocalMotion
+import com.limelight.ui.theme.Springs
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
@@ -316,6 +321,7 @@ fun Modifier.focusTarget(
     onMenu: (() -> Unit)? = null,
     onAdjust: ((Int) -> Boolean)? = null,
     override: ((Nav) -> Any?)? = null,
+    interactionSource: MutableInteractionSource? = null,
     scrollPadTop: Dp = 0.dp,
     scrollPadBottom: Dp = 0.dp,
     onActivate: () -> Unit,
@@ -348,7 +354,7 @@ fun Modifier.focusTarget(
         hub.register(node)
         onDispose { hub.unregister(node) }
     }
-    val interaction = remember { MutableInteractionSource() }
+    val interaction = interactionSource ?: remember { MutableInteractionSource() }
     var m = this
         .bringIntoViewRequester(requester)
         .onGloballyPositioned {
@@ -375,6 +381,11 @@ fun Modifier.focusTarget(
             }
         }
     if (clickable && pointerEnabled) {
+        if (interactionSource == null && !LocalMotion.current.reduced) {
+            val pressed by interaction.collectIsPressedAsState()
+            val scale by animateFloatAsState(if (pressed) 0.975f else 1f, LocalMotion.current.spring(Springs.OrbShow), label = "glass press")
+            m = m.graphicsLayer { scaleX = scale; scaleY = scale }
+        }
         m = m.combinedClickable(
             interactionSource = interaction,
             indication = null,

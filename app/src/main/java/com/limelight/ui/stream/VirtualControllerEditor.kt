@@ -432,7 +432,7 @@ private fun BoxScope.EditorBars(draft: ControllerLayoutDraft, hub: FocusHub, can
                 draft.label(draft.active),
             )
         } else stringResource(R.string.osc_editor_help)
-        BasicText(message, Modifier.padding(vertical = 8.dp, horizontal = 12.dp), style = Type.Caption)
+        BasicText(message, Modifier.padding(vertical = 8.dp, horizontal = 12.dp), style = Type.Caption.copy(color = Color.White))
     }
 }
 
@@ -442,7 +442,7 @@ private fun EditorButton(hub: FocusHub, key: String, label: String, selected: Bo
     val shape = RoundedCornerShape(22.dp)
     val color = when {
         primary -> Palette.PrimaryFill
-        selected -> Color.White.copy(alpha = 0.17f)
+        selected -> Palette.PaperAccent.copy(alpha = 0.18f)
         else -> Color.Transparent
     }
     Box(

@@ -7,9 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,25 +16,22 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.limelight.Game
 import com.limelight.ui.data.CoverArt
 import com.limelight.ui.library.LibraryModel.Companion.SCOPE_LIBRARY
 import com.limelight.ui.stream.StreamCover
-import com.limelight.ui.stream.StreamCoverArtwork
+import com.limelight.ui.stream.StreamCoverScene
 import com.limelight.ui.stream.StreamCoverHandoff
 import com.limelight.ui.theme.Dimens
 import com.limelight.ui.theme.LocalMotion
@@ -150,15 +144,6 @@ internal fun LibraryCoverFlight(
             } else null
             tracked ?: initial
         }
-        val frame = if (start == null) viewport else lerp(start, viewport, p)
-        StreamCoverArtwork(
-            image,
-            Modifier
-                .offset { IntOffset(frame.left.roundToInt(), frame.top.roundToInt()) }
-                .size(with(density) { frame.width.toDp() }, with(density) { frame.height.toDp() })
-                .graphicsLayer { alpha = if (start == null) p else 1f }
-                .clip(RoundedCornerShape(if (start == null) 0.dp else Dimens.CoverRadius * (1f - p))),
-            titleAlpha = if (image.art == null || image.art is CoverArt.Missing) 1f else 1f - p,
-        )
+        StreamCoverScene(image, anchor = start, progress = p)
     }
 }

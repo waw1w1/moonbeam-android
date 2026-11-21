@@ -35,8 +35,8 @@ class StreamSettings : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         UiHelper.setLocale(this)
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = false
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = true
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = true
         // Keep native focus across pointer-to-controller transitions so Android delivers the first direction key.
         val content = ComposeView(this).apply {
             isFocusableInTouchMode = true

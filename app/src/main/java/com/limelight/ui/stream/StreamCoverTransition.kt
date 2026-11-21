@@ -6,6 +6,10 @@ import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
@@ -16,8 +20,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -33,6 +43,10 @@ import com.limelight.ui.data.CoverCache
 import com.limelight.ui.library.CoverArtwork
 import com.limelight.ui.theme.LocalMotion
 import com.limelight.ui.theme.Type
+import com.limelight.ui.library.Ambient
+import com.limelight.ui.theme.Dimens
+import com.limelight.ui.theme.Palette
+import kotlin.math.roundToInt
 import java.util.UUID
 
 internal data class StreamCover(val title: String, val art: CoverArt?)
@@ -56,26 +70,44 @@ internal object StreamCoverHandoff {
     }
 }
 
+/** The same poster composition on both sides of the activity handoff. */
 @Composable
-internal fun StreamCoverArtwork(cover: StreamCover, modifier: Modifier = Modifier, titleAlpha: Float = 1f) {
-    Box(modifier.background(Color(0xFF1A1D25))) {
-        CoverArtwork(cover.art, cover.title)
-        if (titleAlpha > 0f && cover.title.isNotBlank()) {
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = titleAlpha }.background(
-                Brush.verticalGradient(0.605f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.62f)),
-            ))
-            BasicText(
-                cover.title,
-                modifier = Modifier.align(Alignment.BottomStart).padding(16.dp).graphicsLayer { alpha = titleAlpha },
-                style = Type.CoverTitle,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
+internal fun StreamCoverScene(
+    cover: StreamCover,
+    modifier: Modifier = Modifier,
+    anchor: Rect? = null,
+    progress: Float = 1f,
+) {
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
+        Ambient(cover.art?.palette?.takeIf { it.size >= 4 } ?: Palette.OfflineAmbient,
+            Modifier.graphicsLayer { alpha = progress })
+        val width = constraints.maxWidth.toFloat()
+        val height = constraints.maxHeight.toFloat()
+        val posterHeight = minOf(height * 0.54f, width * 0.9f, with(density) { 420.dp.toPx() })
+        val posterWidth = posterHeight * 2f / 3f
+        val left = (width - posterWidth) / 2f
+        val top = height * 0.42f - posterHeight / 2f
+        val resting = Rect(left, top, left + posterWidth, top + posterHeight)
+        val frame = if (anchor == null) resting else lerp(anchor, resting, progress)
+        Box(Modifier.absoluteOffset { IntOffset(frame.left.roundToInt(), frame.top.roundToInt()) }
+            .size(with(density) { frame.width.toDp() }, with(density) { frame.height.toDp() })
+            .graphicsLayer { alpha = if (anchor == null) progress else 1f }
+            .shadow(12.dp * progress, RoundedCornerShape(Dimens.CoverRadius), clip = true)
+            .background(Color(0xFF1A1D25))) {
+            CoverArtwork(cover.art, cover.title)
+            if (cover.title.isNotBlank()) {
+                Box(Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(0.605f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.62f)),
+                ))
+                BasicText(cover.title, Modifier.align(Alignment.BottomStart).padding(16.dp),
+                    style = Type.CoverTitle, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
 
-/** The full cover is already in place when the window opens. Video is revealed beneath it. */
+/** The centered poster is already in place when the window opens. Video is revealed beneath it. */
 @Composable
 fun StreamCoverTransition(host: StreamOverlayHost) {
     val activity = host.activity
@@ -119,7 +151,7 @@ fun StreamCoverTransition(host: StreamOverlayHost) {
         }
     }
     if (veil.value > 0f) {
-        StreamCoverArtwork(
+        StreamCoverScene(
             cover,
             Modifier.fillMaxSize().graphicsLayer {
                 alpha = veil.value
@@ -128,7 +160,6 @@ fun StreamCoverTransition(host: StreamOverlayHost) {
                     renderEffect = if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Clamp) else null
                 }
             },
-            titleAlpha = if (cover.art == null || cover.art is CoverArt.Missing) 1f else 0f,
         )
     }
 }

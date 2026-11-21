@@ -1,8 +1,16 @@
 package com.limelight.ui.settings
 
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
+import com.limelight.ui.glass.SlidingGlassThumb
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.unit.toSize
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,25 +31,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -67,12 +72,10 @@ import com.limelight.ui.glass.GlassTextField
 import com.limelight.ui.glass.Icon
 import com.limelight.ui.glass.LineIcon
 import com.limelight.ui.glass.LocalBackdrop
-import com.limelight.ui.glass.libraryGlass
-import com.limelight.ui.library.Ambient
+import com.limelight.ui.library.PearlBackground
 import com.limelight.ui.theme.Palette
 import com.limelight.ui.theme.Type
-import com.limelight.ui.theme.LocalMotion
-import com.limelight.ui.theme.reducedTransition
+import com.limelight.ui.theme.pageTransition
 
 internal const val SettingsScope = "settings"
 internal const val EditorScope = "settings-editor"
@@ -167,11 +170,16 @@ internal fun SettingsScreen(
     }
     val backdrop = rememberLayerBackdrop()
     CompositionLocalProvider(LocalBackdrop provides backdrop) {
-        val fade = if (LocalMotion.current.reduced) Modifier.reducedTransition(listOf(group, editorKey, prompt?.title, hub.current)) else Modifier
-        Box(Modifier.fillMaxSize().then(fade)) {
-            Ambient(Palette.OfflineAmbient, Modifier.layerBackdrop(backdrop))
+        val depth = when {
+            prompt != null -> 2
+            editorKey != null -> 1
+            else -> 0
+        }
+        Box(Modifier.fillMaxSize()) {
+            PearlBackground(Modifier.layerBackdrop(backdrop))
             Column(
                 Modifier.widthIn(max = 1120.dp).fillMaxSize().align(Alignment.TopCenter)
+                    .pageTransition(editorKey to prompt?.title, depth)
                     .windowInsetsPadding(WindowInsets.safeDrawing).windowInsetsPadding(WindowInsets.ime)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -223,8 +231,7 @@ internal fun SettingsScreen(
                             }
                         }
                         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                            if (wide) Column(Modifier.width(206.dp).verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (wide) Box(Modifier.width(206.dp).verticalScroll(rememberScrollState())) {
                                 GroupButtons(hub, group, query.isBlank(), fillWidth = true, select, onRight = {
                                     if (it == group && query.isBlank()) {
                                         firstSetting?.let { setting -> hub.setFocus(setting) }
@@ -234,17 +241,16 @@ internal fun SettingsScreen(
                                     }
                                 })
                             }
-                            Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal = 4.dp, vertical = 4.dp),
+                            Column(Modifier.weight(1f).pageTransition(group to query.isBlank(), group.ordinal).verticalScroll(scroll).padding(horizontal = 4.dp, vertical = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (!wide) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (!wide) {
                                     GroupButtons(hub, group, query.isBlank(), fillWidth = false, select)
                                 }
                                 val heading = if (query.isBlank()) stringResource(group.title) else stringResource(R.string.settings_results)
-                                BasicText(heading, Modifier.padding(start = 8.dp, top = 8.dp).semantics { heading() }, style = Type.Title)
-                                if (filtered.isEmpty()) BasicText(stringResource(R.string.settings_no_results), Modifier.padding(8.dp), style = Type.Body)
+                                BasicText(heading, Modifier.padding(start = 8.dp, top = 8.dp).semantics { heading() }, style = Type.Title.copy(color = Palette.PaperInk))
+                                if (filtered.isEmpty()) BasicText(stringResource(R.string.settings_no_results), Modifier.padding(8.dp), style = Type.Body.copy(color = Palette.PaperSecondary))
                                 for ((section, settings) in groups) {
-                                    if (groups.size > 1) BasicText(section, Modifier.padding(start = 8.dp, top = 8.dp).semantics { heading() }, style = Type.Small)
+                                    if (groups.size > 1) BasicText(section, Modifier.padding(start = 8.dp, top = 8.dp).semantics { heading() }, style = Type.Small.copy(color = Palette.PaperSecondary))
                                     settings.forEach { entry -> key(entry.key) {
                                         val value = remember(catalog, revision, entry.key) { catalog.value(entry.key) }
                                         val label = if (entry.key == "list_languages") activity.applicationLanguage() else null
@@ -257,7 +263,7 @@ internal fun SettingsScreen(
                     }
                 }
             }
-            FocusLens(hub, Offset.Zero, backdrop, coverRect = { it })
+            FocusLens(hub, Offset.Zero, backdrop, coverRect = { it }, ringColor = Palette.PaperAccent)
         }
     }
 }
@@ -266,7 +272,7 @@ internal fun SettingsScreen(
 private fun SettingsHeader(hub: FocusHub, query: String, onQuery: (String) -> Unit,
     onEditing: (Boolean) -> Unit, onSearchDone: () -> Unit, onBack: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().libraryGlass(LocalBackdrop.current, radius = { 26.dp }, refract = { true })
+    Column(Modifier.fillMaxWidth().settingsGlass(26.dp)
         .padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val backLabel = stringResource(R.string.ui_back)
         val clearLabel = stringResource(R.string.settings_clear_search)
@@ -274,18 +280,18 @@ private fun SettingsHeader(hub: FocusHub, query: String, onQuery: (String) -> Un
             Box(Modifier.size(48.dp).semantics { contentDescription = backLabel }
                 .focusTarget(hub, "settings:back", SettingsScope, radius = 24.dp, onActivate = onBack),
                 contentAlignment = Alignment.Center) {
-                LineIcon(Icon.ChevronLeft, color = Palette.Ink)
+                LineIcon(Icon.ChevronLeft, color = Palette.PaperInk)
             }
-            BasicText(stringResource(R.string.ui_settings), Modifier.padding(start = 8.dp).semantics { heading() }, style = Type.Title)
+            BasicText(stringResource(R.string.ui_settings), Modifier.padding(start = 8.dp).semantics { heading() }, style = Type.Title.copy(color = Palette.PaperInk))
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GlassTextField(hub, "settings:search", SettingsScope, query, onQuery, stringResource(R.string.settings_search),
-                modifier = Modifier.weight(1f), onEditing = onEditing, onDone = onSearchDone)
+                modifier = Modifier.weight(1f), light = true, onEditing = onEditing, onDone = onSearchDone)
             if (query.isNotEmpty()) Box(Modifier.size(48.dp)
                 .semantics { contentDescription = clearLabel }
                 .focusTarget(hub, "settings:clear", SettingsScope, radius = 24.dp, onActivate = { onQuery(""); onSearchDone() }),
                 contentAlignment = Alignment.Center) {
-                LineIcon(Icon.Close, color = Palette.Ink2)
+                LineIcon(Icon.Close, color = Palette.PaperSecondary)
             }
         }
     }
@@ -294,6 +300,7 @@ private fun SettingsHeader(hub: FocusHub, query: String, onQuery: (String) -> Un
 private val SettingsGroup.focusKey get() = "settings:category:$name"
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun GroupButtons(
     hub: FocusHub,
     group: SettingsGroup,
@@ -302,22 +309,31 @@ private fun GroupButtons(
     onSelect: (SettingsGroup) -> Unit,
     onRight: ((SettingsGroup) -> Unit)? = null,
 ) {
-    for (item in SettingsGroup.entries) {
-        val selected = visible && item == group
-        val shape = RoundedCornerShape(18.dp)
-        val width = if (fillWidth) Modifier.fillMaxWidth() else Modifier
-        Box(width.heightIn(min = 48.dp).clip(shape)
-            .background(if (selected) Color.White.copy(alpha = 0.21f) else CardFill)
-            .focusTarget(hub, item.focusKey, SettingsScope, radius = 18.dp, onAdjust = { direction ->
-                if (direction > 0 && onRight != null) {
-                    onRight(item)
-                    true
-                } else false
-            }) { onSelect(item) }
-            .semantics { this.selected = selected }.padding(horizontal = 16.dp, vertical = 10.dp),
-            contentAlignment = Alignment.CenterStart) {
-            BasicText(stringResource(item.title), style = Type.Label.copy(color = if (selected) Palette.Ink else Palette.Ink2))
+    val bounds = remember(fillWidth) { mutableStateMapOf<SettingsGroup, Rect>() }
+    val gap = Arrangement.spacedBy(6.dp)
+    Box(Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.32f), RoundedCornerShape(28.dp)).padding(5.dp)) {
+        SlidingGlassThumb(if (visible) bounds[group] else null, 28.dp, sampleBackdrop = true)
+        val labels: @Composable () -> Unit = {
+            for (item in SettingsGroup.entries) {
+                val selected = visible && item == group
+                val width = if (fillWidth) Modifier.fillMaxWidth() else Modifier
+                Box(width.heightIn(min = 48.dp)
+                    .onPlaced { bounds[item] = Rect(it.positionInParent(), it.size.toSize()) }
+                    .focusTarget(hub, item.focusKey, SettingsScope, radius = 24.dp, onAdjust = { direction ->
+                        if (direction > 0 && onRight != null) {
+                            onRight(item)
+                            true
+                        } else false
+                    }) { onSelect(item) }
+                    .semantics { this.selected = selected }.padding(horizontal = 16.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.CenterStart) {
+                    BasicText(stringResource(item.title), style = Type.Label.copy(color =
+                        if (selected) Palette.PaperInk else Palette.PaperSecondary))
+                }
+            }
         }
+        if (fillWidth) Column(verticalArrangement = gap) { labels() }
+        else FlowRow(horizontalArrangement = gap, verticalArrangement = gap) { labels() }
     }
 }
 
@@ -346,7 +362,7 @@ private fun SettingCard(hub: FocusHub, entry: SettingEntry, value: String, label
         onAdjust = onAdjust,
         trailing = {
             if (entry.kind == SettingKind.TOGGLE) GlassSwitch(checked)
-            else LineIcon(Icon.ChevronRight, color = Palette.Ink2)
+            else LineIcon(Icon.ChevronRight, color = Palette.PaperSecondary)
         }, onClick = onClick)
 }
 

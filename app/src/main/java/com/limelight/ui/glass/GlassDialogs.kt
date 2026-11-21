@@ -1,5 +1,7 @@
 package com.limelight.ui.glass
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.remember
 import android.app.Activity
 import android.app.Dialog
 import android.graphics.drawable.ColorDrawable
@@ -194,7 +196,10 @@ object GlassDialogs {
         val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
         SideEffect { hub.density = density }
         LaunchedEffect(hub) { hub.enterScope(Scope, initialFocus) }
-        Box(Modifier.fillMaxWidth()) {
+        val motion = LocalMotion.current
+        val entrance = remember { androidx.compose.animation.core.Animatable(if (motion.reduced) 1f else 0.92f) }
+        LaunchedEffect(entrance) { entrance.animateTo(1f, motion.spring(com.limelight.ui.theme.Springs.GlassSlide)) }
+        Box(Modifier.fillMaxWidth().graphicsLayer { scaleX = entrance.value; scaleY = entrance.value }) {
             Column(Modifier.align(Alignment.Center).onGloballyPositioned {
                 if (hub.current == null && initialFocus != null) hub.setFocus(initialFocus, scroll = false)
             }.padding(16.dp).widthIn(max = 460.dp).fillMaxWidth().heightIn(max = maxHeight)

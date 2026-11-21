@@ -220,7 +220,7 @@ fun HostCapsule(
             ) {
                 val pageScroll = rememberScrollState()
                 val textPage = shownPage is HostPage.Details || shownPage == HostPage.NetTest
-                SettleIn(shownPage, Modifier.heightIn(max = maxHeight - 16.dp)
+                SettleIn(shownPage, pages?.size ?: 1, Modifier.heightIn(max = maxHeight - 16.dp)
                     .then(if (textPage) Modifier else Modifier.verticalScroll(pageScroll))) {
                     HostPageContent(model, hosts, shownPage, actions)
                 }

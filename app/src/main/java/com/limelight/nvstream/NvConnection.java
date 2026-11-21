@@ -297,6 +297,10 @@ public class NvConnection {
 
         ComputerDetails details = h.getComputerDetails(serverInfo);
         context.isNvidiaServerSoftware = details.nvidiaServer;
+        context.supportsAudioExitPolicy = NvHTTP.supportsAudioExitPolicy(serverInfo);
+        if (context.streamConfig.getMuteHostAudioOnExit() && !context.supportsAudioExitPolicy) {
+            context.connListener.displayTransientMessage(appContext.getString(R.string.audio_exit_unsupported));
+        }
         if (details.supportsSuperScreen) {
             superScreenHost = h;
             if (requestedSuperScreen != null) {

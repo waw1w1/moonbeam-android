@@ -39,6 +39,7 @@ import com.limelight.ui.glass.Icon
 import com.limelight.ui.glass.Pill
 import com.limelight.ui.glass.PillStyle
 import com.limelight.ui.library.LibraryModel.Companion.SCOPE_LIBRARY
+import com.limelight.ui.theme.Palette
 import com.limelight.ui.theme.LocalMotion
 import com.limelight.ui.theme.Type
 
@@ -137,9 +138,9 @@ fun StagePage(model: LibraryModel, content: StageContent, actions: LibraryAction
     }
     Column(Modifier.padding(start = left, end = 16.dp, top = top, bottom = 16.dp).widthIn(max = 600.dp)
         .verticalScroll(rememberScrollState())) {
-        BasicText(title, style = Type.Display)
+        BasicText(title, style = Type.Display.copy(color = Palette.PaperInk))
         Spacer(Modifier.height(10.dp))
-        BasicText(body, style = Type.Body, modifier = Modifier.widthIn(max = 520.dp))
+        BasicText(body, style = Type.Body.copy(color = Palette.PaperSecondary), modifier = Modifier.widthIn(max = 520.dp))
         if (pin != null) {
             Spacer(Modifier.height(24.dp))
             PinDigits(pin)
@@ -159,10 +160,10 @@ private fun PinDigits(pin: String) {
     Row(Modifier.semantics { contentDescription = label }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         for (c in pin) {
             Box(
-                Modifier.size(64.dp, 80.dp).background(Color.White.copy(alpha = 0.09f), RoundedCornerShape(18.dp)),
+                Modifier.size(64.dp, 80.dp).background(Color.White.copy(alpha = 0.72f), RoundedCornerShape(18.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                BasicText(c.toString(), style = Type.style(44.sp, FontWeight.Bold, tabular = true))
+                BasicText(c.toString(), style = Type.style(44.sp, FontWeight.Bold, color = Palette.PaperInk, tabular = true))
             }
         }
     }

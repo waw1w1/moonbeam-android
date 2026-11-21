@@ -52,6 +52,7 @@ object IslandSettingsTest {
         "frame_pacing" to "cap-fps",
         "checkbox_enable_sops" to "true",
         "checkbox_host_audio" to "true",
+        "checkbox_mute_host_audio_on_exit" to "true",
     )
 
     @JvmStatic
@@ -122,7 +123,7 @@ object IslandSettingsTest {
         }
         check(PreferenceConfiguration.readPreferences(activity).fps == unsupported)
         prefs.edit().putString("list_audio_config", "2").putString("frame_pacing", "latency")
-            .putBoolean("checkbox_enable_sops", false).putBoolean("checkbox_host_audio", false)
+            .putBoolean("checkbox_enable_sops", false).putBoolean("checkbox_host_audio", false).putBoolean("checkbox_mute_host_audio_on_exit", false)
             .putBoolean(FlipButtons, false).putBoolean(MouseMode, false).putString(ScrollStick, "right")
             .putBoolean(ShowVirtualController, true).putBoolean(OnlyL3R3, false).apply()
 
@@ -186,7 +187,7 @@ object IslandSettingsTest {
         host.pending.putAll(reconnectSettings + (UnlockFps to "false"))
         val before = PreferenceConfiguration.readPreferences(activity)
         check(before.fps == unsupported && before.unlockFps)
-        check(before.audioConfiguration.channelCount == 2 && !before.enableSops && !before.playHostAudio)
+        check(before.audioConfiguration.channelCount == 2 && !before.enableSops && !before.playHostAudio && !before.muteHostAudioOnExit)
         check(before.framePacing == PreferenceConfiguration.FRAME_PACING_MIN_LATENCY)
         host.reconnect(host.pending.toMap())
         val after = PreferenceConfiguration.readPreferences(activity)
@@ -194,7 +195,7 @@ object IslandSettingsTest {
         check(after.fps == lockedFps && !after.unlockFps) {
             "Explicitly disabling frame-rate unlock at $maxHz Hz kept ${after.fps} FPS, expected $lockedFps"
         }
-        check(after.audioConfiguration.channelCount == 6 && after.enableSops && after.playHostAudio)
+        check(after.audioConfiguration.channelCount == 6 && after.enableSops && after.playHostAudio && after.muteHostAudioOnExit)
         check(after.framePacing == PreferenceConfiguration.FRAME_PACING_CAP_FPS)
         host.setConnecting(0, true)
         check(host.targetFps == 144 && SuperScreenSettings.load(activity, hostId).hz == 144)

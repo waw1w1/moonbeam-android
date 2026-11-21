@@ -100,7 +100,7 @@ fun AppPanel(
         val pageScroll = rememberScrollState()
         Column(Modifier.heightIn(max = with(density) { (screenH - topSafe - 2 * margin).toDp().coerceAtLeast(52.dp) })
             .then(if (menu.page == AppPage.Details) Modifier else Modifier.verticalScroll(pageScroll)).padding(8.dp)) {
-            SettleIn(menu.page) {
+            SettleIn(menu.page, if (menu.page == AppPage.Actions) 0 else 1) {
                 val status = when {
                     running -> stringResource(R.string.ui_app_running_status)
                     app.hidden -> stringResource(R.string.ui_app_hidden_status)
