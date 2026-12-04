@@ -44,6 +44,7 @@ import com.limelight.nvstream.jni.MoonBridge;
 
 public class NvConnection {
     private boolean telemetrySupported;
+    private boolean videoRepairSupported;
     private static final String PREVIOUS_STREAM_STOPPING = "The previous stream is still stopping";
     private static final int RECONNECT_RETRY_DELAY_MS = 250;
     // The retry budget includes the host's display setup and encoder probes once /resume is accepted.
@@ -299,6 +300,7 @@ public class NvConnection {
 
         ComputerDetails details = h.getComputerDetails(serverInfo);
         context.isNvidiaServerSoftware = details.nvidiaServer;
+        videoRepairSupported = NvHTTP.supportsVideoRepair(serverInfo);
         telemetrySupported = NvHTTP.supportsTelemetry(serverInfo);
         context.supportsAudioExitPolicy = NvHTTP.supportsAudioExitPolicy(serverInfo);
         if (context.streamConfig.getMuteHostAudioOnExit() && !context.supportsAudioExitPolicy) {
@@ -540,6 +542,7 @@ public class NvConnection {
                         return;
                     }
                     videoDecoderRenderer.setTelemetryEnabled(telemetrySupported);
+                    MoonBridge.setVideoRepairEnabled(videoRepairSupported);
                     MoonBridge.setupBridge(videoDecoderRenderer, audioRenderer, connectionListener);
                     int ret = MoonBridge.startConnection(context.serverAddress.address,
                             context.serverAppVersion, context.serverGfeVersion, context.rtspSessionUrl,
