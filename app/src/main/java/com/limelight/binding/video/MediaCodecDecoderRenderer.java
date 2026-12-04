@@ -75,16 +75,19 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private volatile boolean stopping;
     private TelemetryWindow telemetry;
     private Thread reporter;
+    private boolean reportRepair;
 
     @Override
-    public void setTelemetryEnabled(boolean enabled) {
+    public void setTelemetryEnabled(boolean enabled, boolean repairEnabled) {
+        reportRepair = repairEnabled;
         telemetry = enabled ? new TelemetryWindow(SystemClock::uptimeMillis) : null;
     }
 
     private void reportTelemetry() {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
         long deadline = SystemClock.uptimeMillis();
-        telemetry.begin(deadline);
+        int sequence = 0;
+        if (telemetry != null) telemetry.begin(deadline);
         while (!stopping) {
             deadline += 1000;
             try {
@@ -93,9 +96,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 return;
             }
             if (stopping) return;
-            long rtt = MoonBridge.getEstimatedRttInfo();
-            byte[] payload = telemetry.snapshot(rtt);
-            if (!stopping) MoonBridge.sendTelemetry(payload);
+            if (telemetry != null) {
+                byte[] payload = telemetry.snapshot(MoonBridge.getEstimatedRttInfo());
+                if (!stopping) MoonBridge.sendTelemetry(payload);
+            }
+            if (reportRepair && !stopping) MoonBridge.sendRepairStats(sequence++);
             if (SystemClock.uptimeMillis() >= deadline + 1000) deadline = SystemClock.uptimeMillis();
         }
     }
@@ -1242,7 +1247,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public void start() {
         startRendererThread();
         startChoreographerThread();
-        if (telemetry != null) {
+        if (telemetry != null || reportRepair) {
             reporter = new Thread(this::reportTelemetry, "StreamTelemetry");
             reporter.start();
         }

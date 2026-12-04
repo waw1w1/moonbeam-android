@@ -1,14 +1,49 @@
 #pragma once
+#include <stdatomic.h>
 
 bool videoRepairAvailable(void);
-void sendVideoRepair(const uint8_t payload[12]);
+bool sendVideoRepair(const uint8_t payload[12]);
+
+// Only VideoRecv writes the cumulative counters. The reporter exchanges the
+// window maximum, encoded as ms+1 so zero is distinguishable from no sample.
+static struct {
+    _Atomic uint32_t fecTimeout, gapTimeout, capacityDrops, requested, recovered, maxGap;
+    uint64_t lastPacketMs;
+} repairStats;
+
+static void repairRecordReceive(uint64_t now) {
+    if (repairStats.lastPacketMs) {
+        uint32_t gap = (uint32_t)(now - repairStats.lastPacketMs) + 1;
+        uint32_t old = atomic_load(&repairStats.maxGap);
+        while (old < gap && !atomic_compare_exchange_weak(&repairStats.maxGap, &old, gap)) {}
+    }
+    repairStats.lastPacketMs = now;
+}
+
+void snapshotVideoRepair(uint32_t sequence, uint32_t fields[8]) {
+    fields[0] = BE32(1);
+    fields[1] = BE32(sequence);
+    fields[2] = BE32(atomic_load(&repairStats.fecTimeout));
+    fields[3] = BE32(atomic_load(&repairStats.gapTimeout));
+    fields[4] = BE32(atomic_load(&repairStats.capacityDrops));
+    fields[5] = BE32(atomic_load(&repairStats.requested));
+    fields[6] = BE32(atomic_load(&repairStats.recovered));
+    uint32_t gap = atomic_exchange(&repairStats.maxGap, 0);
+    fields[7] = BE32(gap - 1);
+}
+
+#define REPAIR_MAX_WAIT_MS 42
+
+static unsigned repairBudget(uint32_t rtt) {
+    return rtt >= REPAIR_MAX_WAIT_MS - 12 ? REPAIR_MAX_WAIT_MS : rtt + 12;
+}
 
 // Single owner: VideoRecv. Keep the original packet allocation and queue entry.
 // At most 16 groups and 2048 deferred datagrams (also capped at 4 MiB).
 typedef struct {
     uint32_t frame;
     uint16_t base, data, count, span;
-    uint8_t block, lastBlock, attempts, gapAttempts;
+    uint8_t block, lastBlock, attempts, gapAttempts, rtt;
     uint64_t gapRequestAt;
     uint64_t seen[16], deadline, requestAt;
     PRTPV_QUEUE_ENTRY first, last;
@@ -26,7 +61,8 @@ static struct {
 static void repairSend(uint16_t base, uint64_t mask) {
     uint8_t payload[12] = {1, 0, (uint8_t)(base >> 8), (uint8_t)base};
     for (int i = 0; i < 8; i++) payload[11 - i] = (uint8_t)(mask >> (8 * i));
-    sendVideoRepair(payload);
+    if (sendVideoRepair(payload) && mask)
+        atomic_fetch_add(&repairStats.requested, __builtin_popcountll(mask));
 }
 
 static void repairRemove(void) {
@@ -50,6 +86,13 @@ static void repairClear(void) {
 
 static void repairStart(bool enabled) {
     repairClear();
+    atomic_store(&repairStats.fecTimeout, 0);
+    atomic_store(&repairStats.gapTimeout, 0);
+    atomic_store(&repairStats.capacityDrops, 0);
+    atomic_store(&repairStats.requested, 0);
+    atomic_store(&repairStats.recovered, 0);
+    atomic_store(&repairStats.maxGap, 0);
+    repairStats.lastPacketMs = 0;
     repair.enabled = enabled;
     if (enabled) repairSend(0, 0);
 }
@@ -86,17 +129,36 @@ static uint64_t repairMask(unsigned bits) {
     return bits >= 64 ? UINT64_MAX : (UINT64_C(1) << bits) - 1;
 }
 
+static uint64_t repairRetryAt(RepairGroup* g, uint64_t now) {
+    // Prefer one RTT, but leave enough time for the second response.
+    if (g->deadline <= now + g->rtt + 3) return g->deadline;
+    uint64_t latest = g->deadline - g->rtt - 1;
+    uint64_t retry = now + (g->rtt < 3 ? 3 : g->rtt);
+    return retry < latest ? retry : latest;
+}
+
 // Feed the front group immediately, including parity. Future groups can request
 // their own repairs in parallel, but cannot displace an incomplete front group.
 static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
     while (repair.count) {
         RepairGroup* g = repair.groups;
         uint16_t base;
-        if (now < g->deadline && repairGap(q, 0, &base)) break;
         if (repairStale(q, g->frame, g->block)) {
             repairRemove();
             continue;
         }
+        if (repairGap(q, 0, &base)) {
+            if (now < g->deadline) break;
+            repairStats.gapTimeout++;
+            Limelog("Repair: whole group expired before frame %u block %u\n", g->frame, g->block);
+        }
+        else if (!q->pendingFecBlockList.count &&
+                 (g->frame != q->currentFrameNumber || g->block != q->multiFecCurrentBlockNumber)) {
+            Limelog("Repair: no bounded RTP gap for %u/%u -> %u/%u (trusted=%d, seq=%u -> %u)\n",
+                    q->currentFrameNumber, q->multiFecCurrentBlockNumber, g->frame, g->block,
+                    repair.haveNext, repair.nextSeq, g->base);
+        }
+        bool accepted = false;
         while (g->first && !repairStale(q, g->frame, g->block)) {
             PRTPV_QUEUE_ENTRY e = g->first;
             g->first = e->next;
@@ -106,10 +168,14 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
             // existing reordering mode to suppress speculative RFI until expiry.
             q->receivedOosData = true;
             q->lastOosFramePresentationTimestamp = (uint64_t)e->packet->timestamp * 1000 / PTS_DIVISOR;
-            if (RtpvAddPacket(q, e->packet, e->length, e) != RTPF_RET_QUEUED) free(e->packet);
+            accepted = RtpvAddPacket(q, e->packet, e->length, e) == RTPF_RET_QUEUED;
+            if (!accepted) free(e->packet);
         }
         if (q->pendingFecBlockList.count && !repairStale(q, g->frame, g->block)) {
             if (now < g->deadline) break;
+            repairStats.fecTimeout++;
+            Limelog("Repair: FEC expired at %u/%u, received %u of %u needed\n",
+                    g->frame, g->block, q->pendingFecBlockList.count, g->data);
             reportFinalFrameFecStatus(q);
             RtpvCleanupQueue(q);
             notifyFrameLost(q->currentFrameNumber, false);
@@ -120,9 +186,10 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
         }
         else {
             // Only a successfully completed group establishes a trusted boundary.
-            repair.haveNext = g->block == g->lastBlock ?
+            repair.haveNext = accepted && (g->block == g->lastBlock ?
                 q->currentFrameNumber == g->frame + 1 && !q->multiFecCurrentBlockNumber :
-                q->currentFrameNumber == g->frame && q->multiFecCurrentBlockNumber == g->block + 1;
+                q->currentFrameNumber == g->frame && q->multiFecCurrentBlockNumber == g->block + 1);
+            if (repair.haveNext && g->attempts && g->count >= g->data) repairStats.recovered++;
             repair.nextSeq = (uint16_t)(g->base + g->span);
         }
         repairRemove();
@@ -130,8 +197,14 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
 
     // A completed non-final block can be stranded if the next block never starts.
     if (!repair.count && q->completedFecBlockList.count) {
-        if (!repair.nextBlockDeadline) repair.nextBlockDeadline = now + 45;
+        if (!repair.nextBlockDeadline) {
+            uint32_t rtt = 24;
+            LiGetEstimatedRttInfo(&rtt, NULL);
+            repair.nextBlockDeadline = now + repairBudget(rtt);
+        }
         if (now < repair.nextBlockDeadline) return (int)(repair.nextBlockDeadline - now);
+        repairStats.gapTimeout++;
+        Limelog("Repair: no next block at %u/%u\n", q->currentFrameNumber, q->multiFecCurrentBlockNumber);
         RtpvCleanupQueue(q);
         notifyFrameLost(q->currentFrameNumber, false);
         q->currentFrameNumber++;
@@ -140,7 +213,7 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
         repair.haveNext = false;
     }
     repair.nextBlockDeadline = 0;
-    uint64_t wake = now + 45;
+    uint64_t wake = now + REPAIR_MAX_WAIT_MS;
     for (unsigned i = 0; i < repair.count; i++) {
         RepairGroup* g = &repair.groups[i];
         if (i == 0 && g->deadline < wake) wake = g->deadline;
@@ -151,7 +224,7 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
                 for (unsigned j = 0; j < gap; j += 64)
                     repairSend((uint16_t)(base + j), repairMask(gap - j));
                 g->gapAttempts++;
-                g->gapRequestAt = now + 8;
+                g->gapRequestAt = repairRetryAt(g, now);
             }
             if (g->gapAttempts < 2 && g->gapRequestAt < wake) wake = g->gapRequestAt;
         }
@@ -162,7 +235,7 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
                 if (missing) repairSend((uint16_t)(g->base + j), missing);
             }
             g->attempts++;
-            g->requestAt = now + 8;
+            g->requestAt = repairRetryAt(g, now);
         }
         if (g->attempts < 2 && g->requestAt < wake) wake = g->requestAt;
     }
@@ -172,7 +245,10 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
 static int repairAdd(PRTP_VIDEO_QUEUE q, PRTP_PACKET p, int length, PRTPV_QUEUE_ENTRY e) {
     if (!repair.enabled) return RtpvAddPacket(q, p, length, e);
     uint64_t now = PltGetMillis();
-    repairTick(q, now);
+    // Process a newly received shard before issuing any retry that just became
+    // due, but never reopen an already expired window.
+    if ((repair.count && now >= repair.groups[0].deadline) ||
+        (repair.nextBlockDeadline && now >= repair.nextBlockDeadline)) repairTick(q, now);
     if (!(p->header & FLAG_EXTENSION) || length < MAX_RTP_HEADER_SIZE + (int)sizeof(NV_VIDEO_PACKET))
         return RTPF_RET_REJECTED;
     PNV_VIDEO_PACKET nv = (PNV_VIDEO_PACKET)((char*)p + MAX_RTP_HEADER_SIZE);
@@ -190,11 +266,18 @@ static int repairAdd(PRTP_VIDEO_QUEUE q, PRTP_PACKET p, int length, PRTPV_QUEUE_
     while (i < repair.count && ((int32_t)(frame - repair.groups[i].frame) > 0 ||
            (frame == repair.groups[i].frame && block > repair.groups[i].block))) i++;
     RepairGroup* g = &repair.groups[i];
-    if (repair.held >= 2048 ||
-        (repair.held + 1) * (StreamConfig.packetSize + MAX_RTP_HEADER_SIZE + sizeof(*e)) > 4 * 1024 * 1024)
+    // Leave room for the missing front group even when later frames fill the cache.
+    unsigned reserve = i ? 1 : 0;
+    if (repair.held + reserve >= 2048 ||
+        (repair.held + 1 + reserve) * (StreamConfig.packetSize + MAX_RTP_HEADER_SIZE + sizeof(*e)) > 4 * 1024 * 1024) {
+        repairStats.capacityDrops++;
         return RTPF_RET_REJECTED;
+    }
     if (i == repair.count || frame != g->frame || block != g->block) {
-        if (repair.count == 16) return RTPF_RET_REJECTED;
+        if (repair.count + reserve >= 16) {
+            repairStats.capacityDrops++;
+            return RTPF_RET_REJECTED;
+        }
         uint16_t start;
         unsigned gap = i < repair.count ? repairGap(q, i, &start) : 0;
         if (i < repair.count && (!gap || (uint16_t)(base - start) + data + parity > gap))
@@ -205,7 +288,8 @@ static int repairAdd(PRTP_VIDEO_QUEUE q, PRTP_PACKET p, int length, PRTPV_QUEUE_
         LiGetEstimatedRttInfo(&rtt, NULL);
         *g = (RepairGroup){ .frame = frame, .block = block, .base = base, .data = data,
                             .span = data + parity, .lastBlock = lastBlock,
-                            .deadline = now + (rtt >= 24 ? 45 : rtt + 21), .requestAt = now + 3 };
+                            .rtt = rtt > REPAIR_MAX_WAIT_MS ? REPAIR_MAX_WAIT_MS : rtt,
+                            .deadline = now + repairBudget(rtt), .requestAt = now + 3 };
         if (gap) {
             // Splitting a known hole must not restart the timer or retry budget.
             g->deadline = g[1].deadline;

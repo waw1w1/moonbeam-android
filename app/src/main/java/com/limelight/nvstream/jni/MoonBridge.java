@@ -409,6 +409,7 @@ public class MoonBridge {
 
     // The RTT is in the top 32 bits, and the RTT variance is in the bottom 32 bits
     public static native void setVideoRepairEnabled(boolean enabled);
+    public static native void sendRepairStats(int sequence);
     public static native void sendTelemetry(byte[] payload);
     public static native long getEstimatedRttInfo();
 

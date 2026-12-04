@@ -541,7 +541,7 @@ public class NvConnection {
                         connectionListener.stageFailed(appName, 0, 0);
                         return;
                     }
-                    videoDecoderRenderer.setTelemetryEnabled(telemetrySupported);
+                    videoDecoderRenderer.setTelemetryEnabled(telemetrySupported, videoRepairSupported);
                     MoonBridge.setVideoRepairEnabled(videoRepairSupported);
                     MoonBridge.setupBridge(videoDecoderRenderer, audioRenderer, connectionListener);
                     int ret = MoonBridge.startConnection(context.serverAddress.address,
