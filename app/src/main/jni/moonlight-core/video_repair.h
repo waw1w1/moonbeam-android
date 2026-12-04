@@ -2,7 +2,7 @@
 #include <stdatomic.h>
 
 bool videoRepairAvailable(void);
-bool sendVideoRepair(const uint8_t payload[12]);
+bool sendVideoRepair(const uint8_t payload[12], bool retry, uint64_t deadline);
 
 // Only VideoRecv writes the cumulative counters. The reporter exchanges the
 // window maximum, encoded as ms+1 so zero is distinguishable from no sample.
@@ -58,10 +58,10 @@ static struct {
     RepairGroup groups[16];
 } repair;
 
-static void repairSend(uint16_t base, uint64_t mask) {
+static void repairSend(uint16_t base, uint64_t mask, bool retry, uint64_t deadline) {
     uint8_t payload[12] = {1, 0, (uint8_t)(base >> 8), (uint8_t)base};
     for (int i = 0; i < 8; i++) payload[11 - i] = (uint8_t)(mask >> (8 * i));
-    if (sendVideoRepair(payload) && mask)
+    if (sendVideoRepair(payload, retry, deadline) && mask)
         atomic_fetch_add(&repairStats.requested, __builtin_popcountll(mask));
 }
 
@@ -94,7 +94,7 @@ static void repairStart(bool enabled) {
     atomic_store(&repairStats.maxGap, 0);
     repairStats.lastPacketMs = 0;
     repair.enabled = enabled;
-    if (enabled) repairSend(0, 0);
+    if (enabled) repairSend(0, 0, false, PltGetMillis() + REPAIR_MAX_WAIT_MS);
 }
 
 static bool repairStale(PRTP_VIDEO_QUEUE q, uint32_t frame, unsigned block) {
@@ -222,7 +222,7 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
         if (gap && now < g->deadline && g->gapAttempts < 2) {
             if (now >= g->gapRequestAt) {
                 for (unsigned j = 0; j < gap; j += 64)
-                    repairSend((uint16_t)(base + j), repairMask(gap - j));
+                    repairSend((uint16_t)(base + j), repairMask(gap - j), g->gapAttempts != 0, g->deadline);
                 g->gapAttempts++;
                 g->gapRequestAt = repairRetryAt(g, now);
             }
@@ -232,7 +232,7 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
         if (now >= g->requestAt) {
             for (unsigned j = 0; j < g->data; j += 64) {
                 uint64_t missing = repairMask(g->data - j) & ~g->seen[j / 64];
-                if (missing) repairSend((uint16_t)(g->base + j), missing);
+                if (missing) repairSend((uint16_t)(g->base + j), missing, g->attempts != 0, g->deadline);
             }
             g->attempts++;
             g->requestAt = repairRetryAt(g, now);

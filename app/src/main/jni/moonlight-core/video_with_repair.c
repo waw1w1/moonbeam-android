@@ -54,6 +54,6 @@ int startVideoStream(void* rendererContext, int drFlags) {
 
 void stopVideoStream(void) {
     stopUpstreamVideo();
-    // The receive thread is joined. Drain the sender before control teardown.
+    // The receive thread is joined. Discard stale work and join before control teardown.
     stopRepairSender();
 }
