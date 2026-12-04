@@ -5,6 +5,7 @@
 #include "repair_receive.h"
 
 static void cleanupWithRepair(PRTP_VIDEO_QUEUE q) {
+    discardRepairBatch();
     repairClear();
     RtpvCleanupQueue(q);
 }
@@ -14,7 +15,7 @@ static void cleanupWithRepair(PRTP_VIDEO_QUEUE q) {
 #define stopVideoStream stopUpstreamVideo
 #define setNonFatalRecvTimeoutMs startRepairSocket
 #define recvUdpSocket(...) receiveWithRepair(&rtpQueue, __VA_ARGS__)
-#define RtpvAddPacket repairAdd
+#define RtpvAddPacket addWithRepairBatch
 #define RtpvCleanupQueue cleanupWithRepair
 #include "moonlight-common-c/src/VideoStream.c"
 #undef startVideoStream
@@ -27,12 +28,16 @@ int startVideoStream(void* rendererContext, int drFlags) {
         VideoCallbacks.capabilities &= ~CAPABILITY_DIRECT_SUBMIT;
     }
     int result = startUpstreamVideo(rendererContext, drFlags);
-    if (result != 0) stopRepairSender();
+    if (result != 0) {
+        discardRepairBatch();
+        stopRepairSender();
+    }
     return result;
 }
 
 void stopVideoStream(void) {
     stopUpstreamVideo();
+    discardRepairBatch();
     // The receive thread is joined. Discard stale work and join before control teardown.
     stopRepairSender();
 }

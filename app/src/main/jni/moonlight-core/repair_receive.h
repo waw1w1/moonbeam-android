@@ -7,6 +7,7 @@ static struct {
     uint64_t lastReadUs, lastKernelUs, lastExitUs, outsideUs;
     int64_t clockOffsetUs;
     uint32_t dropped;
+    unsigned bufferCost;
     bool timestamps, overflow;
 } videoRx;
 
@@ -72,7 +73,18 @@ static void recordVideoArrival(struct msghdr* msg) {
     videoRx.dropped = dropped;
 }
 
+#include "repair_batch.h"
+
 static int receiveRepairDatagram(PRTP_VIDEO_QUEUE q, SOCKET s, char* data, int size) {
+    // Charge the maximum datagram or allocated receive buffer, whichever
+    // is larger. Invalid, stale and duplicate wire packets also consume budget.
+    unsigned allocated = StreamConfig.packetSize + MAX_RTP_HEADER_SIZE + sizeof(RTPV_QUEUE_ENTRY);
+    videoRx.bufferCost = allocated > (unsigned)size ? allocated : (unsigned)size;
+    if (repairBatch.count && (repairBatch.reads >= REPAIR_BATCH_PACKETS ||
+            repairBatch.bytes + videoRx.bufferCost > REPAIR_BATCH_BYTES || batchProbeExpired())) {
+        flushRepairBatch(q);
+        return 0;
+    }
     bool polled = false;
     for (;;) {
         union {
@@ -88,12 +100,30 @@ static int receiveRepairDatagram(PRTP_VIDEO_QUEUE q, SOCKET s, char* data, int s
         int n = (int)recvmsg(s, &msg, MSG_DONTWAIT);
         if (n > 0) {
             recordVideoArrival(&msg);
+            if (repairBatch.count) {
+                repairBatch.reads++;
+                repairBatch.bytes += videoRx.bufferCost;
+                if (!videoRx.lastKernelUs || videoRx.lastKernelUs > repairBatch.cutoffWallUs ||
+                    repair.arrivalMs >= repair.passiveUntil || batchProbeExpired())
+                    flushRepairBatch(q);
+            }
+            if (msg.msg_flags & MSG_TRUNC) return 0;
             // Advance time even for datagrams later rejected by decryption or
             // an RTP header check. Never use their contents before validation.
             if ((repair.count && repair.arrivalMs >= repair.groups[0].deadline) ||
                 (repair.nextBlockDeadline && repair.arrivalMs >= repair.nextBlockDeadline))
                 repairTick(q, repair.arrivalMs);
             return n;
+        }
+        int error = errno;
+        if (repairBatch.count) {
+            // No poll and no timer on the look-ahead path.
+            flushRepairBatch(q);
+            if (n < 0 && error != EAGAIN && error != EWOULDBLOCK && error != EINTR && error != ECONNREFUSED) {
+                errno = error;
+                return -1;
+            }
+            return 0;
         }
         if (!n || errno == EINTR || errno == ECONNREFUSED) return 0;
         if (errno != EAGAIN && errno != EWOULDBLOCK) return -1;
