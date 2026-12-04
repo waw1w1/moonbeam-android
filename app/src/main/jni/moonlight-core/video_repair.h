@@ -44,6 +44,7 @@ typedef struct {
     uint32_t frame;
     uint16_t base, data, count, span;
     uint8_t block, lastBlock, attempts, gapAttempts, rtt;
+    bool requested, gapRequested;
     uint64_t gapRequestAt;
     uint64_t seen[16], deadline, requestAt;
     PRTPV_QUEUE_ENTRY first, last;
@@ -55,14 +56,17 @@ static struct {
     uint16_t nextSeq;
     unsigned count, held;
     uint64_t nextBlockDeadline;
+    uint64_t arrivalMs;
+    bool haveArrival;
     RepairGroup groups[16];
 } repair;
 
-static void repairSend(uint16_t base, uint64_t mask, bool retry, uint64_t deadline) {
+static bool repairSend(uint16_t base, uint64_t mask, bool retry, uint64_t deadline) {
     uint8_t payload[12] = {1, 0, (uint8_t)(base >> 8), (uint8_t)base};
     for (int i = 0; i < 8; i++) payload[11 - i] = (uint8_t)(mask >> (8 * i));
-    if (sendVideoRepair(payload, retry, deadline) && mask)
-        atomic_fetch_add(&repairStats.requested, __builtin_popcountll(mask));
+    if (!sendVideoRepair(payload, retry, deadline)) return false;
+    if (mask) atomic_fetch_add(&repairStats.requested, __builtin_popcountll(mask));
+    return true;
 }
 
 static void repairRemove(void) {
@@ -81,6 +85,7 @@ static void repairClear(void) {
     while (repair.count) repairRemove();
     repair.nextBlockDeadline = 0;
     repair.haveNext = false;
+    repair.haveArrival = false;
     repair.enabled = false;
 }
 
@@ -189,7 +194,7 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
             repair.haveNext = accepted && (g->block == g->lastBlock ?
                 q->currentFrameNumber == g->frame + 1 && !q->multiFecCurrentBlockNumber :
                 q->currentFrameNumber == g->frame && q->multiFecCurrentBlockNumber == g->block + 1);
-            if (repair.haveNext && g->attempts && g->count >= g->data) repairStats.recovered++;
+            if (repair.haveNext && g->requested && g->count >= g->data) repairStats.recovered++;
             repair.nextSeq = (uint16_t)(g->base + g->span);
         }
         repairRemove();
@@ -222,7 +227,7 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
         if (gap && now < g->deadline && g->gapAttempts < 2) {
             if (now >= g->gapRequestAt) {
                 for (unsigned j = 0; j < gap; j += 64)
-                    repairSend((uint16_t)(base + j), repairMask(gap - j), g->gapAttempts != 0, g->deadline);
+                    g->gapRequested |= repairSend((uint16_t)(base + j), repairMask(gap - j), g->gapAttempts != 0, g->deadline);
                 g->gapAttempts++;
                 g->gapRequestAt = repairRetryAt(g, now);
             }
@@ -230,9 +235,26 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
         }
         if (g->count >= g->data || g->attempts >= 2 || now >= g->deadline) continue;
         if (now >= g->requestAt) {
-            for (unsigned j = 0; j < g->data; j += 64) {
-                uint64_t missing = repairMask(g->data - j) & ~g->seen[j / 64];
-                if (missing) repairSend((uint16_t)(g->base + j), missing, g->attempts != 0, g->deadline);
+            // Every received parity shard counts towards reconstruction. Keep
+            // redundancy for losses on the return path, and start the retry
+            // from the other end to cover data not requested on the first pass.
+            unsigned need = g->data - g->count;
+            // Smaller margins lost recoverable groups under heavy return-path
+            // loss. Keep small masks intact and trim only large excesses.
+            unsigned budget = 3 * need + (g->attempts ? 12 : 10);
+            unsigned words = (g->data + 63) / 64;
+            for (unsigned k = 0; k < words && budget; k++) {
+                unsigned word = g->attempts ? words - 1 - k : k;
+                unsigned j = word * 64;
+                uint64_t missing = repairMask(g->data - j) & ~g->seen[word];
+                unsigned count = __builtin_popcountll(missing);
+                while (count > budget) {
+                    if (g->attempts) missing &= missing - 1;
+                    else missing ^= UINT64_C(1) << (63 - __builtin_clzll(missing));
+                    count--;
+                }
+                if (missing) g->requested |= repairSend((uint16_t)(g->base + j), missing, g->attempts != 0, g->deadline);
+                budget -= count;
             }
             g->attempts++;
             g->requestAt = repairRetryAt(g, now);
@@ -244,7 +266,9 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
 
 static int repairAdd(PRTP_VIDEO_QUEUE q, PRTP_PACKET p, int length, PRTPV_QUEUE_ENTRY e) {
     if (!repair.enabled) return RtpvAddPacket(q, p, length, e);
-    uint64_t now = PltGetMillis();
+    // Use the timestamp of this datagram, not the time decryption finished.
+    uint64_t now = repair.haveArrival ? repair.arrivalMs : PltGetMillis();
+    repair.haveArrival = false;
     // Process a newly received shard before issuing any retry that just became
     // due, but never reopen an already expired window.
     if ((repair.count && now >= repair.groups[0].deadline) ||
@@ -294,6 +318,7 @@ static int repairAdd(PRTP_VIDEO_QUEUE q, PRTP_PACKET p, int length, PRTPV_QUEUE_
             // Splitting a known hole must not restart the timer or retry budget.
             g->deadline = g[1].deadline;
             g->gapAttempts = g->attempts = g[1].gapAttempts;
+            g->gapRequested = g->requested = g[1].gapRequested;
             g->gapRequestAt = g->requestAt = g[1].gapRequestAt;
         }
         if (!i && repair.nextBlockDeadline && repair.nextBlockDeadline < g->deadline)

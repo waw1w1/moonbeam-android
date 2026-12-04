@@ -3,27 +3,7 @@
 #include "video_repair.h"
 #include "repair_sender.h"
 
-static int startRepairSocket(SOCKET s, int timeout) {
-    repairStart(repairSender.running);
-    return setNonFatalRecvTimeoutMs(s, timeout);
-}
-
-static int receiveWithRepair(PRTP_VIDEO_QUEUE q, SOCKET s, char* data, int size, bool useSelect) {
-    if (repair.enabled && (repair.count || repair.nextBlockDeadline)) {
-        int wait = repairTick(q, PltGetMillis());
-        if (repair.count || repair.nextBlockDeadline) {
-            struct pollfd fd = { .fd = s, .events = POLLIN };
-            int ready = pollSockets(&fd, 1, wait);
-            if (ready <= 0) {
-                repairTick(q, PltGetMillis());
-                return ready;
-            }
-        }
-    }
-    int received = recvUdpSocket(s, data, size, useSelect);
-    if (received > 0 && repair.enabled) repairRecordReceive(PltGetMillis());
-    return received;
-}
+#include "repair_receive.h"
 
 static void cleanupWithRepair(PRTP_VIDEO_QUEUE q) {
     repairClear();

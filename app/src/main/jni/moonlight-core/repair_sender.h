@@ -87,7 +87,7 @@ static void stopRepairSender(void) {
 }
 
 bool sendVideoRepair(const uint8_t payload[12], bool retry, uint64_t deadline) {
-    if (!atomic_load(&repairSender.running)) return false;
+    if (!atomic_load(&repairSender.running) || PltGetMillis() >= deadline) return false;
     RepairLane* lane = retry ? &repairSender.retry : &repairSender.first;
     unsigned write = atomic_load_explicit(&lane->write, memory_order_relaxed);
     uint64_t mask;
