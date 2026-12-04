@@ -2,6 +2,31 @@
 #include "moonlight-common-c/src/ControlStream.c"
 #include <jni.h>
 
+// Reserved gap between UTF-8 and gamepad channels. Keep statistics ordered
+// independently of urgent control traffic. Older peers may only offer channel 0.
+#define TELEMETRY_CHANNEL 0x07
+
+static bool telemetryHasRoom(void) {
+    unsigned pending = 0;
+    PltLockMutex(&enetMutex);
+    if (peer && peer->state == ENET_PEER_STATE_CONNECTED) {
+        uint8_t channel = peer->channelCount > TELEMETRY_CHANNEL ? TELEMETRY_CHANNEL : CTRL_CHANNEL_GENERIC;
+        ENetList* lists[] = { &peer->outgoingSendReliableCommands, &peer->sentReliableCommands,
+                              &peer->outgoingCommands };
+        for (unsigned i = 0; i < 3 && pending < 2; i++) {
+            for (ENetListIterator it = enet_list_begin(lists[i]); it != enet_list_end(lists[i]);
+                 it = enet_list_next(it)) {
+                ENetOutgoingCommand* cmd = (ENetOutgoingCommand*)it;
+                if (cmd->packet && cmd->command.header.channelID == channel &&
+                    (cmd->packet->flags & ENET_PACKET_FLAG_RELIABLE) && ++pending == 2) break;
+            }
+        }
+    }
+    else pending = 2;
+    PltUnlockMutex(&enetMutex);
+    return pending < 2;
+}
+
 JNIEXPORT void JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_sendTelemetry(JNIEnv* env, jclass clazz, jbyteArray payload) {
     jbyte bytes[56];
@@ -9,8 +34,11 @@ Java_com_limelight_nvstream_jni_MoonBridge_sendTelemetry(JNIEnv* env, jclass cla
         return;
     }
     (*env)->GetByteArrayRegion(env, payload, 0, sizeof(bytes), bytes);
-    // Best effort only. No reliable flag, ACK wait or connection failure callback.
-    sendMessageAndForget(0x5510, sizeof(bytes), bytes, CTRL_CHANNEL_GENERIC, 0, false);
+    // Only the independent reporter sends here. Never replay stale windows on
+    // congestion. Sequence numbers advance even if a sample cannot be queued.
+    if (telemetryHasRoom()) {
+        sendMessageAndForget(0x5510, sizeof(bytes), bytes, TELEMETRY_CHANNEL, ENET_PACKET_FLAG_RELIABLE, false);
+    }
 }
 
 static bool repairAdvertised;
