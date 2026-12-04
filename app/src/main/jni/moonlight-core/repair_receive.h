@@ -100,7 +100,11 @@ static int receiveRepairDatagram(PRTP_VIDEO_QUEUE q, SOCKET s, char* data, int s
 
         int wait = UDP_RECV_POLL_TIMEOUT_MS;
         if (repair.count || repair.nextBlockDeadline) {
+            bool wasPassive = repair.passiveUntil != 0;
             wait = repairTick(q, before);
+            // Return to the receive loop at the active deadline. Subsequent
+            // idle polls wake on the first datagram or the cleanup timer.
+            if (!wasPassive && repair.passiveUntil) return 0;
             if (!repair.count && !repair.nextBlockDeadline) return 0;
         }
         if (polled) return 0;

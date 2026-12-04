@@ -3,6 +3,8 @@
 
 bool videoRepairAvailable(void);
 bool sendVideoRepair(const uint8_t payload[12], bool retry, uint64_t deadline);
+bool hintVideoFrameLoss(uint32_t frame);
+void clearVideoFrameHint(void);
 
 // Only VideoRecv writes the cumulative counters. The reporter exchanges the
 // window maximum, encoded as ms+1 so zero is distinguishable from no sample.
@@ -33,6 +35,9 @@ void snapshotVideoRepair(uint32_t sequence, uint32_t fields[8]) {
 }
 
 #define REPAIR_MAX_WAIT_MS 42
+// Retain at most one frame during silence. This is a cleanup timer only;
+// the active deadline, NACK budget and RFI timing never move.
+#define REPAIR_IDLE_RETENTION_MS 90
 
 static unsigned repairBudget(uint32_t rtt) {
     return rtt >= REPAIR_MAX_WAIT_MS - 12 ? REPAIR_MAX_WAIT_MS : rtt + 12;
@@ -56,6 +61,8 @@ static struct {
     uint16_t nextSeq;
     unsigned count, held;
     uint64_t nextBlockDeadline;
+    uint64_t passiveUntil;
+    bool passiveChecked, passiveRejected;
     uint64_t arrivalMs;
     bool haveArrival;
     RepairGroup groups[16];
@@ -81,7 +88,16 @@ static void repairRemove(void) {
     memmove(repair.groups, repair.groups + 1, repair.count * sizeof(RepairGroup));
 }
 
+static void finishPassiveRepair(void) {
+    if (repair.passiveUntil) {
+        clearVideoFrameHint();
+        repair.passiveUntil = 0;
+        repair.passiveChecked = repair.passiveRejected = false;
+    }
+}
+
 static void repairClear(void) {
+    finishPassiveRepair();
     while (repair.count) repairRemove();
     repair.nextBlockDeadline = 0;
     repair.haveNext = false;
@@ -142,9 +158,30 @@ static uint64_t repairRetryAt(RepairGroup* g, uint64_t now) {
     return retry < latest ? retry : latest;
 }
 
+// Advance the depacketizer exactly as on a normal timeout. Keep the hint
+// live during notifyFrameLost() so the same RFI is not transmitted twice.
+static void discardRepairFrame(PRTP_VIDEO_QUEUE q) {
+    if (q->pendingFecBlockList.count) reportFinalFrameFecStatus(q);
+    RtpvCleanupQueue(q);
+    notifyFrameLost(q->currentFrameNumber, false);
+    finishPassiveRepair();
+    q->currentFrameNumber++;
+    q->multiFecCurrentBlockNumber = 0;
+    q->reportedLostFrame = false;
+    repair.nextBlockDeadline = 0;
+    repair.haveNext = false;
+}
+
+static void discardPassiveRepair(PRTP_VIDEO_QUEUE q) {
+    LC_ASSERT(repair.passiveUntil && repair.count <= 1);
+    discardRepairFrame(q);
+    if (repair.count) repairRemove();
+}
+
 // Feed the front group immediately, including parity. Future groups can request
 // their own repairs in parallel, but cannot displace an incomplete front group.
 static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
+    if (repair.passiveUntil && now >= repair.passiveUntil) discardPassiveRepair(q);
     while (repair.count) {
         RepairGroup* g = repair.groups;
         uint16_t base;
@@ -177,31 +214,37 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
             if (!accepted) free(e->packet);
         }
         if (q->pendingFecBlockList.count && !repairStale(q, g->frame, g->block)) {
+            if (repair.passiveUntil) return (int)(repair.passiveUntil - now);
             if (now < g->deadline) break;
             repairStats.fecTimeout++;
+            if (repair.count == 1 && !q->reportedLostFrame && g->count < g->data &&
+                now < g->deadline + REPAIR_IDLE_RETENTION_MS && hintVideoFrameLoss(g->frame)) {
+                repair.passiveUntil = g->deadline + REPAIR_IDLE_RETENTION_MS;
+                return (int)(repair.passiveUntil - now);
+            }
             Limelog("Repair: FEC expired at %u/%u, received %u of %u needed\n",
                     g->frame, g->block, q->pendingFecBlockList.count, g->data);
-            reportFinalFrameFecStatus(q);
-            RtpvCleanupQueue(q);
-            notifyFrameLost(q->currentFrameNumber, false);
-            q->currentFrameNumber++;
-            q->multiFecCurrentBlockNumber = 0;
-            q->reportedLostFrame = false;
-            repair.haveNext = false;
+            discardRepairFrame(q);
         }
         else {
             // Only a successfully completed group establishes a trusted boundary.
-            repair.haveNext = accepted && (g->block == g->lastBlock ?
+            repair.haveNext = accepted && !repair.passiveRejected && (g->block == g->lastBlock ?
                 q->currentFrameNumber == g->frame + 1 && !q->multiFecCurrentBlockNumber :
                 q->currentFrameNumber == g->frame && q->multiFecCurrentBlockNumber == g->block + 1);
             if (repair.haveNext && g->requested && g->count >= g->data) repairStats.recovered++;
             repair.nextSeq = (uint16_t)(g->base + g->span);
+            if (q->currentFrameNumber != g->frame) finishPassiveRepair();
         }
         repairRemove();
     }
 
     // A completed non-final block can be stranded if the next block never starts.
     if (!repair.count && q->completedFecBlockList.count) {
+        if (repair.passiveUntil) {
+            // A late non-final block cannot open another active wait.
+            repair.nextBlockDeadline = repair.passiveUntil;
+            return (int)(repair.passiveUntil - now);
+        }
         if (!repair.nextBlockDeadline) {
             uint32_t rtt = 24;
             LiGetEstimatedRttInfo(&rtt, NULL);
@@ -210,12 +253,7 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
         if (now < repair.nextBlockDeadline) return (int)(repair.nextBlockDeadline - now);
         repairStats.gapTimeout++;
         Limelog("Repair: no next block at %u/%u\n", q->currentFrameNumber, q->multiFecCurrentBlockNumber);
-        RtpvCleanupQueue(q);
-        notifyFrameLost(q->currentFrameNumber, false);
-        q->currentFrameNumber++;
-        q->multiFecCurrentBlockNumber = 0;
-        q->reportedLostFrame = false;
-        repair.haveNext = false;
+        discardRepairFrame(q);
     }
     repair.nextBlockDeadline = 0;
     uint64_t wake = now + REPAIR_MAX_WAIT_MS;
@@ -286,6 +324,18 @@ static int repairAdd(PRTP_VIDEO_QUEUE q, PRTP_PACKET p, int length, PRTPV_QUEUE_
         repairStale(q, frame, block) || isBefore16(p->sequenceNumber, q->nextContiguousSequenceNumber))
         return RTPF_RET_REJECTED;
 
+    if (repair.passiveUntil) {
+        if (frame != q->currentFrameNumber || block != q->multiFecCurrentBlockNumber) {
+            // Never put a newer group behind a passive one, even for one tick.
+            discardPassiveRepair(q);
+            if (repairStale(q, frame, block)) return RTPF_RET_REJECTED;
+        }
+        else if (lastBlock != q->multiFecLastBlockNumber ||
+                 (!repair.count && base != repair.nextSeq)) {
+            return RTPF_RET_REJECTED;
+        }
+    }
+
     unsigned i = 0;
     while (i < repair.count && ((int32_t)(frame - repair.groups[i].frame) > 0 ||
            (frame == repair.groups[i].frame && block > repair.groups[i].block))) i++;
@@ -323,6 +373,7 @@ static int repairAdd(PRTP_VIDEO_QUEUE q, PRTP_PACKET p, int length, PRTPV_QUEUE_
         }
         if (!i && repair.nextBlockDeadline && repair.nextBlockDeadline < g->deadline)
             g->deadline = repair.nextBlockDeadline;
+        if (repair.passiveUntil) g->deadline = now;
         if (i && !g[-1].attempts) g[-1].requestAt = now;
     }
     uint64_t bit = UINT64_C(1) << (index % 64);

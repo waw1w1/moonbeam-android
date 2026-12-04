@@ -1,6 +1,5 @@
 // Compile the upstream queue here so expiry uses its normal FEC reporting and cleanup.
-#include "moonlight-common-c/src/RtpVideoQueue.c"
-#include "video_repair.h"
+#include "repair_queue.h"
 #include "repair_sender.h"
 
 #include "repair_receive.h"
