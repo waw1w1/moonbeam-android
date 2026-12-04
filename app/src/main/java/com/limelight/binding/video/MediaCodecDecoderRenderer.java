@@ -73,6 +73,32 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private int videoFormat;
     private SurfaceHolder renderTarget;
     private volatile boolean stopping;
+    private TelemetryWindow telemetry;
+    private Thread reporter;
+
+    @Override
+    public void setTelemetryEnabled(boolean enabled) {
+        telemetry = enabled ? new TelemetryWindow(SystemClock::uptimeMillis) : null;
+    }
+
+    private void reportTelemetry() {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        long deadline = SystemClock.uptimeMillis();
+        telemetry.begin(deadline);
+        while (!stopping) {
+            deadline += 1000;
+            try {
+                Thread.sleep(Math.max(0, deadline - SystemClock.uptimeMillis()));
+            } catch (InterruptedException e) {
+                return;
+            }
+            if (stopping) return;
+            long rtt = MoonBridge.getEstimatedRttInfo();
+            byte[] payload = telemetry.snapshot(rtt);
+            if (!stopping) MoonBridge.sendTelemetry(payload);
+            if (SystemClock.uptimeMillis() >= deadline + 1000) deadline = SystemClock.uptimeMillis();
+        }
+    }
     private CrashListener crashListener;
     private boolean reportedCrash;
     private int consecutiveCrashCount;
@@ -1001,6 +1027,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
                     lastRenderedFrameTimeNanos = frameTimeNanos;
                     activeWindowVideoStats.totalFramesRendered++;
+                    if (telemetry != null) telemetry.rendered();
                     onFirstOutputSubmitted();
                 } catch (IllegalStateException ignored) {
                     try {
@@ -1084,6 +1111,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                 }
 
                                 activeWindowVideoStats.totalFramesRendered++;
+                                if (telemetry != null) telemetry.rendered();
                                 onFirstOutputSubmitted();
                             }
                             else {
@@ -1113,6 +1141,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                             long delta = SystemClock.uptimeMillis() - (presentationTimeUs / 1000);
                             if (delta >= 0 && delta < 1000) {
                                 activeWindowVideoStats.decoderTimeMs += delta;
+                                if (telemetry != null) telemetry.decoded(delta);
                                 if (!USE_FRAME_RENDER_TIME) {
                                     activeWindowVideoStats.totalTimeMs += delta;
                                 }
@@ -1213,6 +1242,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public void start() {
         startRendererThread();
         startChoreographerThread();
+        if (telemetry != null) {
+            reporter = new Thread(this::reportTelemetry, "StreamTelemetry");
+            reporter.start();
+        }
     }
 
     // !!! May be called even if setup()/start() fails !!!
@@ -1250,6 +1283,20 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public void stop() {
         // May be called already, but we'll call it now to be safe
         prepareForStop();
+
+        // Video stops before native control teardown. Drain the sender before returning.
+        if (reporter != null) {
+            reporter.interrupt();
+            boolean interrupted = false;
+            while (reporter.isAlive()) {
+                try {
+                    reporter.join();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            if (interrupted) Thread.currentThread().interrupt();
+        }
 
         // Wait for the Choreographer looper to shut down (if we have one)
         if (choreographerHandlerThread != null) {
@@ -1392,6 +1439,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             activeWindowVideoStats.framesLost += frameNumber - lastFrameNumber - 1;
             activeWindowVideoStats.totalFrames += frameNumber - lastFrameNumber - 1;
             activeWindowVideoStats.frameLossEvents++;
+            if (telemetry != null) telemetry.lost(frameNumber - lastFrameNumber - 1);
         }
 
         // Reset CSD data for each IDR frame
@@ -1684,6 +1732,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         activeWindowVideoStats.totalHostProcessingLatency += frameHostProcessingLatency;
 
         activeWindowVideoStats.totalFramesReceived++;
+        if (telemetry != null) telemetry.received();
         activeWindowVideoStats.totalFrames++;
 
         if (!FRAME_RENDER_TIME_ONLY) {

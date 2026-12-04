@@ -797,6 +797,10 @@ public class NvHTTP {
         return new String(hexChars);
     }
     
+    public static boolean supportsTelemetry(String serverInfo) throws IOException, XmlPullParserException {
+        return "1".equals(getXmlString(serverInfo, "SunshineTelemetryVersion", false));
+    }
+
     public static boolean supportsAudioExitPolicy(String serverInfo) throws IOException, XmlPullParserException {
         return "1".equals(getXmlString(serverInfo, "SunshineAudioExitVersion", false));
     }
