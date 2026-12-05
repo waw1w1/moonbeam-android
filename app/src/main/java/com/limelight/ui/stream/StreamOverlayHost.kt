@@ -1,6 +1,13 @@
 package com.limelight.ui.stream
 
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Intent
 import android.os.SystemClock
+import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
+import android.widget.Toast
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -14,6 +21,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.lifecycleScope
 import com.limelight.Game
 import com.limelight.R
+import com.limelight.StreamKeyboardService
 import com.limelight.nvstream.SuperScreenConfig
 import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.preferences.SuperScreenSettings
@@ -30,6 +38,12 @@ import kotlin.math.abs
 
 enum class StreamPhase { CONNECTING, LIVE, ERROR, LEAVING }
 enum class StreamAlert { NONE, NETWORK, DECODE, HOST }
+enum class KeyboardCaptureMode(val label: Int) {
+    NATIVE(R.string.stream_keyboard_native),
+    ACCESSIBILITY(R.string.stream_keyboard_accessibility),
+    BASIC(R.string.stream_keyboard_basic),
+    OFF(R.string.stream_keyboard_off),
+}
 
 /** Owns only the controls above the video. The video surface continues to receive normal input outside them. */
 class StreamOverlayHost private constructor(
@@ -74,6 +88,29 @@ class StreamOverlayHost private constructor(
     var panel by mutableStateOf(false)
         private set
     val phoneKeyboardAvailable get() = showPhoneKeyboard != null
+    var keyboardCaptureBeforePanel by mutableStateOf(KeyboardCaptureMode.OFF)
+    var keyboardServiceEnabled by mutableStateOf(false)
+        private set
+
+    fun refreshKeyboardService() {
+        val service = ComponentName(activity, StreamKeyboardService::class.java)
+        keyboardServiceEnabled = activity.getSystemService(AccessibilityManager::class.java)
+            ?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            ?.any { ComponentName.unflattenFromString(it.id) == service } == true
+    }
+
+    fun openKeyboardSettings() {
+        if (!panel) return
+        try {
+            activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            return
+        } catch (_: ActivityNotFoundException) {
+            // Some devices omit the accessibility settings activity.
+        } catch (_: SecurityException) {
+            // Device policy can restrict access to system settings.
+        }
+        Toast.makeText(activity, R.string.stream_keyboard_settings_error, Toast.LENGTH_LONG).show()
+    }
     internal var handingOffKeyboard by mutableStateOf(false)
         private set
     var textEditing by mutableStateOf(false)

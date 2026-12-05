@@ -479,6 +479,25 @@ private fun SuperScreenNumber(host: StreamOverlayHost, key: String, labelRes: In
 @Composable
 private fun InputPage(host: StreamOverlayHost) {
     val entries = remember(host.catalog, host.revision) { host.catalog.entries.associateBy(SettingEntry::key) }
+    val mode = host.keyboardCaptureBeforePanel
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Metric(stringResource(R.string.stream_keyboard_status), stringResource(mode.label))
+        if (mode != KeyboardCaptureMode.OFF) {
+            BasicText(stringResource(if (mode == KeyboardCaptureMode.BASIC) R.string.stream_keyboard_basic_hint
+                else R.string.stream_keyboard_paused), style = Type.Caption.onVideo(Palette.VideoSecondary))
+        }
+    }
+    IslandRow(host, "island:keyboardAccessibility", stringResource(R.string.stream_keyboard_settings),
+        detail = stringResource(if (host.keyboardServiceEnabled) R.string.stream_keyboard_enabled_hint
+            else R.string.stream_keyboard_settings_hint),
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                BasicText(stringResource(if (host.keyboardServiceEnabled) R.string.island_on else R.string.island_off),
+                    style = Type.Small.onVideo())
+                LineIcon(Icon.ChevronRight)
+            }
+        }, onClick = host::openKeyboardSettings)
     if (host.phoneKeyboardAvailable) {
         IslandRow(host, "island:phoneKeyboard", stringResource(R.string.island_phone_keyboard),
             trailing = { LineIcon(Icon.ChevronRight) }, onClick = host::openPhoneKeyboard)

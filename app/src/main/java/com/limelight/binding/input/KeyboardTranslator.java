@@ -47,7 +47,7 @@ public class KeyboardTranslator implements InputManager.InputDeviceListener {
     public static final int VK_SEMICOLON = 59;
     public static final int VK_SLASH = 47;
     public static final int VK_SPACE = 32;
-    public static final int VK_PRINTSCREEN = 154;
+    public static final int VK_PRINTSCREEN = 0x2c;
     public static final int VK_TAB = 9;
     public static final int VK_LEFT = 37;
     public static final int VK_RIGHT = 39;
@@ -206,6 +206,7 @@ public class KeyboardTranslator implements InputManager.InputDeviceListener {
                 translated = VK_BACK_SPACE;
                 break;
                 
+            case KeyEvent.KEYCODE_NUMPAD_ENTER:
             case KeyEvent.KEYCODE_ENTER:
                 translated = 0x0d;
                 break;
@@ -356,6 +357,14 @@ public class KeyboardTranslator implements InputManager.InputDeviceListener {
                 translated = 0x6E;
                 break;
 
+            case KeyEvent.KEYCODE_MEDIA_NEXT: translated = 0xb0; break;
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS: translated = 0xb1; break;
+            case KeyEvent.KEYCODE_MEDIA_STOP: translated = 0xb2; break;
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: translated = 0xb3; break;
+            case KeyEvent.KEYCODE_VOLUME_MUTE: translated = 0xad; break;
+            case KeyEvent.KEYCODE_VOLUME_DOWN: translated = 0xae; break;
+            case KeyEvent.KEYCODE_VOLUME_UP: translated = 0xaf; break;
+            case KeyEvent.KEYCODE_FORWARD: translated = 0xa7; break;
             case KeyEvent.KEYCODE_PRINT:
                 translated = 0x2A;
                 break;

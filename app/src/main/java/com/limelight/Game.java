@@ -38,6 +38,7 @@ import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamView;
 import com.limelight.ui.stream.StreamOverlayHost;
+import com.limelight.ui.stream.KeyboardCaptureMode;
 import com.limelight.ui.stream.StreamCutoutPolicy;
 import com.limelight.ui.stream.StreamTelemetry;
 import com.limelight.ui.stream.StreamTelemetryListener;
@@ -739,14 +740,28 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         }
     }
 
-    public void setMetaKeyCaptureState(boolean enabled) {
-        // Android has native keyboard capture support starting in API 36.1
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
-            WindowManager.LayoutParams windowLayoutParams = getWindow().getAttributes();
-            windowLayoutParams.setKeyboardCaptureEnabled(enabled);
-            getWindow().setAttributes(windowLayoutParams);
+    private boolean nativeKeyboardCapture;
+    private void updateKeyboardCapture() {
+        boolean active = streamResumed && grabbedInput && hasWindowFocus() && !isFinishing();
+        StreamKeyboardService.capture(this, active && !nativeKeyboardCapture);
+    }
+
+    private boolean setMetaKeyCaptureState(boolean enabled) {
+        // Android silently ignores the window flag without CAPTURE_KEYBOARD.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+                Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1 &&
+                checkSelfPermission(android.Manifest.permission.CAPTURE_KEYBOARD) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                WindowManager.LayoutParams params = getWindow().getAttributes();
+                params.setKeyboardCaptureEnabled(enabled);
+                getWindow().setAttributes(params);
+                return enabled && getWindow().getAttributes().hasKeyboardCapture();
+            } catch (SecurityException | UnsupportedOperationException | NoSuchMethodError e) {
+                LimeLog.warning("Native keyboard capture unavailable: " + e);
+            }
         }
-        else {
+        // Samsung's legacy extension handles Meta alone, not full keyboard capture.
+        if ("samsung".equalsIgnoreCase(Build.MANUFACTURER)) {
             // This uses custom APIs present on some Samsung devices to allow capture of
             // meta key events while streaming.
             try {
@@ -773,6 +788,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                 e.printStackTrace();
             }
         }
+        return false;
     }
 
     @Override
@@ -808,6 +824,12 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            updateKeyboardCapture();
+            if (panelOpen && overlay != null) overlay.refreshKeyboardService();
+        }
+        else StreamKeyboardService.capture(this, false);
+        if (!hasFocus && connected) releaseHeldKeyboard();
 
         // We can't guarantee the state of modifiers keys which may have
         // lifted while focus was not on us. Clear the modifier state.
@@ -1130,8 +1152,20 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         if (inputCaptureProvider != null) inputCaptureProvider.destroy();
     }
 
+    private boolean streamResumed;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        streamResumed = true;
+        updateKeyboardCapture();
+    }
+
     @Override
     protected void onPause() {
+        streamResumed = false;
+        StreamKeyboardService.capture(this, false);
+        if (connected) releaseHeldKeyboard();
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)
             if (controllerHandler != null) {
@@ -1349,9 +1383,21 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         threeFingerDownTime = -1;
     }
 
+    private KeyboardCaptureMode currentKeyboardCapture() {
+        if (!connected || !grabbedInput || !streamResumed || !hasWindowFocus()) {
+            return KeyboardCaptureMode.OFF;
+        }
+        if (nativeKeyboardCapture) return KeyboardCaptureMode.NATIVE;
+        return StreamKeyboardService.isFilteringFor(this)
+                ? KeyboardCaptureMode.ACCESSIBILITY : KeyboardCaptureMode.BASIC;
+    }
+
     private void setPanelOpen(boolean open) {
         if (panelOpen == open) return;
         if (open) {
+            // Opening the island releases both capture paths until the panel closes.
+            overlay.setKeyboardCaptureBeforePanel(currentKeyboardCapture());
+            overlay.refreshKeyboardService();
             panelOpen = true;
             if (connected) releaseRemoteInput();
             if (controllerHandler != null) controllerHandler.disableSensors();
@@ -1374,9 +1420,8 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         setInputGrabState(grab);
     }
 
-    private void releaseRemoteInput() {
-        hideStreamKeyboard();
-        if (conn == null || controllerHandler == null) return;
+    private void releaseHeldKeyboard() {
+        if (conn == null) return;
         for (KeyEvent key : heldKeyboardKeys.values()) {
             short translated = keyboardTranslator.translate(key.getKeyCode(), key.getDeviceId());
             if (translated != 0) {
@@ -1385,10 +1430,19 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                                 0 : MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
             }
         }
-        streamKeys.suppress(heldGamepadKeys.keySet());
         streamKeys.suppress(heldKeyboardKeys.keySet());
-        heldGamepadKeys.clear();
         heldKeyboardKeys.clear();
+        modifierFlags = 0;
+        waitingForAllModifiersUp = false;
+        specialKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+    }
+
+    private void releaseRemoteInput() {
+        hideStreamKeyboard();
+        if (conn == null || controllerHandler == null) return;
+        releaseHeldKeyboard();
+        streamKeys.suppress(heldGamepadKeys.keySet());
+        heldGamepadKeys.clear();
         usbButtonsHeldByUi.putAll(usbLastButtons);
         if (virtualController != null) {
             long now = android.os.SystemClock.uptimeMillis();
@@ -1440,9 +1494,10 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         }
 
         // Grab/ungrab system keyboard shortcuts
-        setMetaKeyCaptureState(grab);
+        nativeKeyboardCapture = setMetaKeyCaptureState(grab);
 
         grabbedInput = grab;
+        updateKeyboardCapture();
     }
 
     private final Runnable toggleGrab = new Runnable() {
@@ -1745,8 +1800,68 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     // Lint flags AndroidX's internal bridge annotation here. This overrides the public
     // Android Activity callback and delegates unhandled keys through its normal dispatcher.
     @SuppressLint("RestrictedApi")
+    private static boolean physicalKeyboard(KeyEvent event) {
+        InputDevice device = event.getDevice();
+        return event.isFromSource(InputDevice.SOURCE_KEYBOARD) && device != null && !device.isVirtual()
+                && device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+                && (event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) == 0;
+    }
+
+    private static boolean isLocalSystemKey(KeyEvent event) {
+        switch (event.getKeyCode()) {
+            case KeyEvent.KEYCODE_MEDIA_NEXT:
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+            case KeyEvent.KEYCODE_MEDIA_STOP:
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_VOLUME_MUTE:
+            case KeyEvent.KEYCODE_VOLUME_DOWN:
+            case KeyEvent.KEYCODE_VOLUME_UP:
+            case KeyEvent.KEYCODE_FORWARD:
+                return !physicalKeyboard(event);
+            default: return false;
+        }
+    }
+
+    boolean dispatchPhysicalKeyboard(KeyEvent event) {
+        if (!streamResumed || !hasWindowFocus() || !connected || !grabbedInput ||
+                streamControlsOwnInput() || showingStreamError || leaving || !physicalKeyboard(event)) return false;
+        if (event.getAction() == KeyEvent.ACTION_DOWN) return handleKeyDown(event);
+        if (event.getAction() == KeyEvent.ACTION_UP) return handleKeyUp(event);
+        return false;
+    }
+
+    // Some keyboard docks label Escape as Android Back and the logo key as Assistant.
+    private KeyEvent normalizeKeyboardKey(KeyEvent event) {
+        if (!grabbedInput || streamControlsOwnInput() || !physicalKeyboard(event)) return event;
+        int code;
+        // Linux input codes survive many vendor key-layout overrides.
+        switch (event.getScanCode()) {
+            case 1: code = KeyEvent.KEYCODE_ESCAPE; break;
+            case 125: code = KeyEvent.KEYCODE_META_LEFT; break;
+            case 126: code = KeyEvent.KEYCODE_META_RIGHT; break;
+            default: code = keyboardAlias(event.getKeyCode());
+        }
+        if (code == event.getKeyCode()) return event;
+        return new KeyEvent(event.getDownTime(), event.getEventTime(), event.getAction(), code,
+                event.getRepeatCount(), event.getMetaState(), event.getDeviceId(), event.getScanCode(),
+                event.getFlags(), event.getSource());
+    }
+
+    private static int keyboardAlias(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_BACK: return KeyEvent.KEYCODE_ESCAPE;
+            case KeyEvent.KEYCODE_HOME: return KeyEvent.KEYCODE_MOVE_HOME;
+            case KeyEvent.KEYCODE_ASSIST:
+            case KeyEvent.KEYCODE_VOICE_ASSIST:
+            case KeyEvent.KEYCODE_SEARCH:
+                return KeyEvent.KEYCODE_META_LEFT;
+            default: return keyCode;
+        }
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (dispatchPhysicalKeyboard(event)) return true;
         if ((controllerEditorOpen || (overlay != null && overlay.isPanelOpen())) && routeOverlayKey(event)) return true;
         return super.dispatchKeyEvent(event);
     }
@@ -1811,6 +1926,8 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
 
     @Override
     public boolean handleKeyDown(KeyEvent event) {
+        if (isLocalSystemKey(event)) return false;
+        event = normalizeKeyboardKey(event);
         if (StreamInputKeyState.isSystemVolumeKey(event) && (streamControlsOwnInput() || showingStreamError)) return false;
         if (routeOverlayKey(event)) return true;
         if (conn == null || !connected) return false;
@@ -1885,7 +2002,8 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
 
             conn.sendKeyboardInput(translated, KeyboardPacket.KEY_DOWN, getModifierState(event),
                     keyboardTranslator.hasNormalizedMapping(event.getKeyCode(), event.getDeviceId()) ? 0 : MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
-            heldKeyboardKeys.put(keyIdentity(event), event);
+            // AccessibilityService recycles its event after the callback.
+            heldKeyboardKeys.put(keyIdentity(event), new KeyEvent(event));
         }
 
         return true;
@@ -1898,6 +2016,8 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
 
     @Override
     public boolean handleKeyUp(KeyEvent event) {
+        if (isLocalSystemKey(event)) return false;
+        event = normalizeKeyboardKey(event);
         if (StreamInputKeyState.isSystemVolumeKey(event) && (streamControlsOwnInput() || showingStreamError)) return false;
         if (routeOverlayKey(event)) return true;
         if (conn == null || !connected) return false;

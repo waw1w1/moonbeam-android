@@ -1,0 +1,15 @@
+<resources>
+    <string name="stream_keyboard_service">Moonlight 实体键盘直通</string>
+    <string name="stream_keyboard_description">仅在串流窗口位于前台并接管输入时，将实体键盘按键和快捷键发送给远程电脑。不记录按键，不读取屏幕内容。</string>
+    <string name="stream_keyboard_settings">键盘无障碍设置</string>
+    <string name="stream_keyboard_enabled_hint">已开启，无需重复授权。原生接管不可用时自动使用。</string>
+    <string name="stream_keyboard_settings_hint">管理「Moonlight 实体键盘直通」。跳转可能中断串流。</string>
+    <string name="stream_keyboard_settings_error">请在系统设置 → 无障碍中找到「Moonlight 实体键盘直通」。</string>
+    <string name="stream_keyboard_status">实体键盘</string>
+    <string name="stream_keyboard_native">原生接管</string>
+    <string name="stream_keyboard_accessibility">无障碍接管</string>
+    <string name="stream_keyboard_basic">普通转发</string>
+    <string name="stream_keyboard_off">未接管</string>
+    <string name="stream_keyboard_paused">打开控制岛时暂停接管，收起后恢复。</string>
+    <string name="stream_keyboard_basic_hint">仅转发应用收到的按键，系统可能拦截快捷键。</string>
+</resources>
