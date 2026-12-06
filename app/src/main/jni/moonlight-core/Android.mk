@@ -59,6 +59,11 @@ LOCAL_LDLIBS := -llog
 
 LOCAL_STATIC_LIBRARIES := libopus libcrypto cpufeatures
 LOCAL_LDFLAGS += -Wl,--exclude-libs,ALL
+# Pack the large relocation table of the statically linked crypto provider.
+# Android packed relocations are supported from API 23 (our minSdk).
+ifeq ($(NDK_DEBUG),0)
+LOCAL_LDFLAGS += -Wl,--pack-dyn-relocs=android,--icf=safe
+endif
 
 LOCAL_BRANCH_PROTECTION := standard
 

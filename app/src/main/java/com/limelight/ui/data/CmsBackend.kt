@@ -13,7 +13,6 @@ import android.os.IBinder
 import com.limelight.LimeLog
 import com.limelight.R
 import com.limelight.binding.PlatformBinding
-import com.limelight.binding.crypto.AndroidCryptoProvider
 import com.limelight.computers.ComputerManagerListener
 import com.limelight.computers.ComputerManagerService
 import com.limelight.nvstream.SuperScreenConfig
@@ -58,7 +57,7 @@ import java.util.concurrent.ConcurrentHashMap
 class CmsBackend(private val activity: Activity) : LibraryBackend {
     private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val shortcuts = ShortcutHelper(activity)
-    private val covers = CoverCache(activity)
+    private val covers by lazy { CoverCache(activity) }
 
     @Volatile private var binder: ComputerManagerService.ComputerManagerBinder? = null
     private var bound = false
@@ -69,6 +68,9 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
     private val lastRaw = ConcurrentHashMap<String, String>()
     private val appStates = ConcurrentHashMap<String, MutableStateFlow<AppsState>>()
     private val pairedBefore = ConcurrentHashMap<String, Boolean>()
+    private val shortcutNames = mutableMapOf<String, String>()
+    private val listLoads = mutableMapOf<String, Job>()
+    private val requestedLists = mutableMapOf<String, String?>()
 
     private val _hosts = MutableStateFlow<List<HostUi>>(emptyList())
     override val hosts: StateFlow<List<HostUi>> = _hosts
@@ -95,7 +97,7 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
                     selected?.let { startAppPoller(it) }
                 }
                 // Generate the client certificate early to avoid discovery delays
-                AndroidCryptoProvider(activity).clientCertificate
+                PlatformBinding.getCryptoProvider(activity).clientCertificate
             }.start()
         }
 
@@ -114,7 +116,11 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
         main.launch {
             // An in-flight poll may still report the old object after deletion.
             if (frozen || binder?.getComputer(uuid) !== details) return@launch
-            computers[uuid] = details
+            val previous = computers.put(uuid, details)
+            if (previous != null && previous !== details) {
+                listLoads.remove(uuid)?.cancel()
+                requestedLists.remove(uuid)
+            }
             onHostChanged(details)
         }
     }
@@ -122,11 +128,14 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
     private fun onHostChanged(details: ComputerDetails) {
         val uuid = details.uuid
         val paired = details.pairState == PairingManager.PairState.PAIRED
-        consumeAppList(details, paired)
+        if (paired || details.runningGameId != 0 || uuid == selected) requestAppList(details)
+        if (!paired || details.state != ComputerDetails.State.ONLINE) shortcutNames.remove(uuid)
         if (details.state == ComputerDetails.State.ONLINE) {
             val previouslyPaired = pairedBefore.put(uuid, paired)
             if (paired) {
-                shortcuts.createAppViewShortcutForOnlineHost(details)
+                if (shortcutNames.put(uuid, details.name.orEmpty()) != details.name) {
+                    shortcuts.createAppViewShortcutForOnlineHost(details)
+                }
                 if (previouslyPaired != true) {
                     restoreGameShortcuts(details)
                 }
@@ -136,27 +145,19 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
             }
         }
         publishHosts()
-        if (uuid == selected) {
-            if (details.state == ComputerDetails.State.ONLINE && paired && poller == null) startAppPoller(uuid)
-            updateAppState(uuid)
+        if (uuid == selected && details.state == ComputerDetails.State.ONLINE && paired && poller == null) {
+            startAppPoller(uuid)
         }
     }
 
     private fun publishHosts() {
-        val hosts = computers.values.map { it.toUi() }.sortedBy { it.name.lowercase() }
-        val selectedHost = hosts.firstOrNull { it.uuid == selected }
-        if (selectedHost?.state == HostState.Online &&
-            _hosts.value.firstOrNull { it.uuid == selectedHost.uuid }?.state != HostState.Online
-        ) {
-            covers.retryFailures(selectedHost.uuid)
-        }
-        _hosts.value = hosts
+        _hosts.value = computers.values.map { it.toUi() }.sortedBy { it.name.lowercase() }
     }
 
     private fun ComputerDetails.toUi(): HostUi {
         val ss = SuperScreenSettings.load(activity, uuid)
         val running = runningGameId
-        val runningName = if (running != 0) appsFor(uuid)?.firstOrNull { it.appId == running }?.appName else null
+        val runningName = if (running != 0) appLists[uuid]?.firstOrNull { it.appId == running }?.appName else null
         return HostUi(
             uuid = uuid,
             name = name ?: uuid,
@@ -175,33 +176,41 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
         )
     }
 
-    /** Apps for a host: the polled list, else the on-disk cache. */
-    private fun appsFor(uuid: String): List<NvApp>? {
-        appLists[uuid]?.let { return it }
-        return try {
-            val raw = CacheHelper.readInputStreamToString(CacheHelper.openCacheFileForInput(activity.cacheDir, "applist", uuid))
-            NvHTTP.getAppListByReader(StringReader(raw)).also {
-                appLists[uuid] = it
-                lastRaw[uuid] = raw
+    // Only the latest request for a host may publish. A live list supersedes a
+    // disk read, while ordinary status polls can temporarily have no raw list.
+    private fun requestAppList(details: ComputerDetails) {
+        val uuid = details.uuid
+        val raw = details.rawAppList
+        if (raw == null && (requestedLists.containsKey(uuid) || appLists.containsKey(uuid))) return
+        if (raw != null && requestedLists[uuid] == raw) return
+        listLoads.remove(uuid)?.cancel()
+        requestedLists[uuid] = raw
+        if (raw != null && lastRaw[uuid] == raw) return
+        listLoads[uuid] = main.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val text = raw ?: CacheHelper.readInputStreamToString(
+                        CacheHelper.openCacheFileForInput(activity.cacheDir, "applist", uuid))
+                    text to NvHTTP.getAppListByReader(StringReader(text))
+                } catch (_: IOException) {
+                    null
+                } catch (_: XmlPullParserException) {
+                    null
+                }
             }
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    private fun consumeAppList(details: ComputerDetails, paired: Boolean) {
-        val raw = details.rawAppList ?: return
-        if (raw == lastRaw[details.uuid]) return
-        try {
-            val list = NvHTTP.getAppListByReader(StringReader(raw))
-            val old = appLists[details.uuid]
-            lastRaw[details.uuid] = raw
-            appLists[details.uuid] = list
-            if (paired) syncAppShortcuts(details, old, list)
-        } catch (e: XmlPullParserException) {
-            e.printStackTrace()
-        } catch (e: IOException) {
-            e.printStackTrace()
+            if (computers[uuid] !== details) return@launch
+            listLoads.remove(uuid)
+            if (result == null) {
+                if (raw != null) requestedLists.remove(uuid)
+                return@launch
+            }
+            val (text, list) = result
+            lastRaw[uuid] = text
+            val old = appLists.put(uuid, list)
+            if (pairedBefore[uuid] == true) syncAppShortcuts(details, old, list)
+            appStates[uuid]?.value = AppsState.Ready(toUi(uuid, list))
+            if (selected == uuid) watchdog?.cancel()
+            if (details.runningGameId != 0) publishHosts()
         }
     }
 
@@ -214,14 +223,20 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
     }
 
     private fun restoreGameShortcuts(details: ComputerDetails) {
-        appsFor(details.uuid)?.forEach { shortcuts.enableAppShortcut(details, it) }
+        val list = appLists[details.uuid]
+        if (list != null) list.forEach { shortcuts.enableAppShortcut(details, it) }
+        else if (details.uuid !in listLoads) {
+            // A cache file may have appeared since the last unpaired poll.
+            requestedLists.remove(details.uuid)
+            requestAppList(details)
+        }
     }
 
     override fun apps(uuid: String): StateFlow<AppsState> =
         appStates.getOrPut(uuid) { MutableStateFlow(initialAppState(uuid)) }
 
     private fun initialAppState(uuid: String): AppsState =
-        appsFor(uuid)?.let { AppsState.Ready(toUi(uuid, it)) } ?: AppsState.Loading
+        appLists[uuid]?.let { AppsState.Ready(toUi(uuid, it)) } ?: AppsState.Loading
 
     private fun hiddenIds(uuid: String): Set<Int> =
         activity.getSharedPreferences(HIDDEN_APPS, Context.MODE_PRIVATE)
@@ -233,18 +248,9 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
             .sortedBy { it.name.lowercase() }
     }
 
-    private fun updateAppState(uuid: String) {
-        val flow = apps(uuid) as MutableStateFlow
-        val list = appLists[uuid]
-        if (list != null) {
-            flow.value = AppsState.Ready(toUi(uuid, list))
-            watchdog?.cancel()
-        }
-    }
-
     override fun start() {
         foreground = true
-        covers.retryFailures()
+        shortcutNames.clear()
         startPolling()
         selected?.let { startAppPoller(it) }
     }
@@ -281,14 +287,13 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
 
     override fun selectHost(uuid: String?, userInitiated: Boolean) {
         if (uuid == selected && !userInitiated) return
-        val changed = uuid != selected
         selected = uuid
         stopAppPoller()
         if (uuid == null) return
-        if (changed) covers.retryFailures(uuid)
         apps(uuid)
         val b = binder
         val details = computers[uuid] ?: b?.getComputer(uuid)
+        computers[uuid]?.let(::requestAppList)
         if (details != null && userInitiated &&
             details.pairState == PairingManager.PairState.PAIRED
         ) {
@@ -360,8 +365,6 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
         val uniqueId = if (details.state == ComputerDetails.State.ONLINE) binder?.uniqueId else null
         return covers.load(details, NvApp(app.name, app.id, app.hdr), uniqueId)
     }
-
-    override fun retryCovers(uuid: String) = covers.retryFailures(uuid)
 
     override suspend fun pair(uuid: String, onStep: (PairStep) -> Unit) {
         val computer = computers[uuid]
@@ -481,6 +484,9 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
         covers.deleteHost(uuid)
         activity.getSharedPreferences(HIDDEN_APPS, Context.MODE_PRIVATE).edit().remove(uuid).apply()
         shortcuts.disableComputerShortcut(details, activity.getString(R.string.scut_deleted_pc))
+        listLoads.remove(uuid)?.cancel()
+        requestedLists.remove(uuid)
+        shortcutNames.remove(uuid)
         appLists.remove(uuid)
         lastRaw.remove(uuid)
         appStates.remove(uuid)
@@ -496,7 +502,7 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
         val computer = computers[uuid]
         val b = binder
         if (computer == null || b == null) return ActionResult(false, activity.getString(R.string.error_manager_not_running))
-        val appName = appsFor(uuid)?.firstOrNull { it.appId == appId }?.appName.orEmpty()
+        val appName = appLists[uuid]?.firstOrNull { it.appId == appId }?.appName.orEmpty()
         val result = withContext(Dispatchers.IO) {
             try {
                 val http = NvHTTP(ServerHelper.getCurrentAddressFromComputer(computer), computer.httpsPort,
@@ -540,7 +546,7 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
     override fun hostDetails(uuid: String): String = computers[uuid]?.toString() ?: ""
 
     override fun appDetails(uuid: String, appId: Int): String =
-        appsFor(uuid)?.firstOrNull { it.appId == appId }?.toString() ?: ""
+        appLists[uuid]?.firstOrNull { it.appId == appId }?.toString() ?: ""
 
     override fun startIntent(uuid: String, app: AppUi, startPolicy: StreamStartPolicy): Pair<Intent?, String?> {
         val computer = computers[uuid]
@@ -556,7 +562,7 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
         val set = HashSet(prefs.getStringSet(uuid, emptySet())!!)
         if (hidden) set.add(appId.toString()) else set.remove(appId.toString())
         prefs.edit().putStringSet(uuid, set).apply()
-        appsFor(uuid)?.let { (apps(uuid) as MutableStateFlow).value = AppsState.Ready(toUi(uuid, it)) }
+        appLists[uuid]?.let { appStates[uuid]?.value = AppsState.Ready(toUi(uuid, it)) }
     }
 
     override fun canPinShortcut(): Boolean =

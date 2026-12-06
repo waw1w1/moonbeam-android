@@ -224,7 +224,8 @@ object LibraryRecoveryTest {
         val id = node.viewIdResourceName?.substringAfterLast('/')
         val text = node.text?.toString()
         if (id == "add_automatically" || id == "button1" ||
-            text.equals("Add to Home screen", ignoreCase = true) ||
+            // On API 30 the dialog title has the same text as the newer action.
+            (node.isClickable && text.equals("Add to Home screen", ignoreCase = true)) ||
             text.equals("Add automatically", ignoreCase = true)
         ) {
             return node

@@ -118,42 +118,55 @@ public class VirtualControllerConfigurationLoader {
         return button;
     }
 
-    private static DigitalButton createLeftTrigger(
-            final int layer,
-            final String text,
-            final int icon,
-            final VirtualController controller,
-            final Context context) {
-        LeftTrigger button = new LeftTrigger(controller, layer, context);
-        button.setText(text);
-        button.setIcon(icon);
+    private static DigitalButton createTrigger(boolean left, VirtualController controller, Context context) {
+        int id = left ? VirtualControllerElement.EID_LT : VirtualControllerElement.EID_RT;
+        DigitalButton button = new DigitalButton(controller, id, 1, context);
+        button.setText(left ? "LT" : "RT");
+        button.setIcon(-1);
+        button.addDigitalButtonListener(new DigitalButton.DigitalButtonListener() {
+            private void set(byte value) {
+                VirtualController.ControllerInputContext input = controller.getControllerInputContext();
+                if (left) input.leftTrigger = value;
+                else input.rightTrigger = value;
+                controller.sendControllerInputContext();
+            }
+
+            @Override public void onClick() { set((byte) 0xff); }
+            @Override public void onLongClick() {}
+            @Override public void onRelease() { set((byte) 0); }
+        });
         return button;
     }
 
-    private static DigitalButton createRightTrigger(
-            final int layer,
-            final String text,
-            final int icon,
-            final VirtualController controller,
-            final Context context) {
-        RightTrigger button = new RightTrigger(controller, layer, context);
-        button.setText(text);
-        button.setIcon(icon);
-        return button;
-    }
+    private static AnalogStick createStick(boolean left, VirtualController controller, Context context) {
+        int id = left ? VirtualControllerElement.EID_LS : VirtualControllerElement.EID_RS;
+        int click = left ? ControllerPacket.LS_CLK_FLAG : ControllerPacket.RS_CLK_FLAG;
+        AnalogStick stick = new AnalogStick(controller, context, id);
+        stick.addAnalogStickListener(new AnalogStick.AnalogStickListener() {
+            @Override public void onMovement(float x, float y) {
+                VirtualController.ControllerInputContext input = controller.getControllerInputContext();
+                if (left) {
+                    input.leftStickX = (short) (x * 0x7FFE);
+                    input.leftStickY = (short) (y * 0x7FFE);
+                } else {
+                    input.rightStickX = (short) (x * 0x7FFE);
+                    input.rightStickY = (short) (y * 0x7FFE);
+                }
+                controller.sendControllerInputContext();
+            }
 
-    private static AnalogStick createLeftStick(
-            final VirtualController controller,
-            final Context context) {
-        return new LeftAnalogStick(controller, context);
+            @Override public void onClick() {}
+            @Override public void onDoubleClick() {
+                controller.getControllerInputContext().inputMap |= click;
+                controller.sendControllerInputContext();
+            }
+            @Override public void onRevoke() {
+                controller.getControllerInputContext().inputMap &= ~click;
+                controller.sendControllerInputContext();
+            }
+        });
+        return stick;
     }
-
-    private static AnalogStick createRightStick(
-            final VirtualController controller,
-            final Context context) {
-        return new RightAnalogStick(controller, context);
-    }
-
 
     private static final int TRIGGER_L_BASE_X = 1;
     private static final int TRIGGER_R_BASE_X = 92;
@@ -251,16 +264,14 @@ public class VirtualControllerConfigurationLoader {
                     screenScale(BUTTON_SIZE, height)
             );
 
-            controller.addElement(createLeftTrigger(
-                    1, "LT", -1, controller, context),
+            controller.addElement(createTrigger(true, controller, context),
                     screenScale(TRIGGER_L_BASE_X, height),
                     screenScale(TRIGGER_BASE_Y, height),
                     screenScale(TRIGGER_WIDTH, height),
                     screenScale(TRIGGER_HEIGHT, height)
             );
 
-            controller.addElement(createRightTrigger(
-                    1, "RT", -1, controller, context),
+            controller.addElement(createTrigger(false, controller, context),
                     screenScale(TRIGGER_R_BASE_X + TRIGGER_DISTANCE, height) + rightDisplacement,
                     screenScale(TRIGGER_BASE_Y, height),
                     screenScale(TRIGGER_WIDTH, height),
@@ -285,14 +296,14 @@ public class VirtualControllerConfigurationLoader {
                     screenScale(TRIGGER_HEIGHT, height)
             );
 
-            controller.addElement(createLeftStick(controller, context),
+            controller.addElement(createStick(true, controller, context),
                     screenScale(ANALOG_L_BASE_X, height),
                     screenScale(ANALOG_L_BASE_Y, height),
                     screenScale(ANALOG_SIZE, height),
                     screenScale(ANALOG_SIZE, height)
             );
 
-            controller.addElement(createRightStick(controller, context),
+            controller.addElement(createStick(false, controller, context),
                     screenScale(ANALOG_R_BASE_X, height) + rightDisplacement,
                     screenScale(ANALOG_R_BASE_Y, height),
                     screenScale(ANALOG_SIZE, height),

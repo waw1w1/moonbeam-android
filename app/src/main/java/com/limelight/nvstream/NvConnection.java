@@ -300,9 +300,9 @@ public class NvConnection {
 
         ComputerDetails details = h.getComputerDetails(serverInfo);
         context.isNvidiaServerSoftware = details.nvidiaServer;
-        videoRepairSupported = NvHTTP.supportsVideoRepair(serverInfo);
-        telemetrySupported = NvHTTP.supportsTelemetry(serverInfo);
-        context.supportsAudioExitPolicy = NvHTTP.supportsAudioExitPolicy(serverInfo);
+        videoRepairSupported = h.supportsVideoRepair(serverInfo);
+        telemetrySupported = h.supportsTelemetry(serverInfo);
+        context.supportsAudioExitPolicy = h.supportsAudioExitPolicy(serverInfo);
         if (context.streamConfig.getMuteHostAudioOnExit() && !context.supportsAudioExitPolicy) {
             context.connListener.displayTransientMessage(appContext.getString(R.string.audio_exit_unsupported));
         }
@@ -319,7 +319,7 @@ public class NvConnection {
         // May be missing for older servers
         context.serverGfeVersion = h.getGfeVersion(serverInfo);
                 
-        if (h.getPairState(serverInfo) != PairingManager.PairState.PAIRED) {
+        if (details.pairState != PairingManager.PairState.PAIRED) {
             context.connListener.displayMessage("Device not paired with computer");
             return false;
         }
@@ -338,7 +338,7 @@ public class NvConnection {
         
         // Check for a supported stream resolution
         if ((context.streamConfig.getWidth() > 4096 || context.streamConfig.getHeight() > 4096) &&
-                (h.getServerCodecModeSupport(serverInfo) & 0x200) == 0 && context.isNvidiaServerSoftware) {
+                (context.serverCodecModeSupport & 0x200) == 0 && context.isNvidiaServerSoftware) {
             context.connListener.displayMessage("Your host PC does not support streaming at resolutions above 4K.");
             return false;
         }

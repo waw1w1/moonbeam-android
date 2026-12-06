@@ -373,24 +373,6 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
             displayTransientMessage(getResources().getString(R.string.conn_metered));
         }
 
-        // Make sure Wi-Fi is fully powered up
-        WifiManager wifiMgr = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-        try {
-            highPerfWifiLock = wifiMgr.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Moonlight High Perf Lock");
-            highPerfWifiLock.setReferenceCounted(false);
-            highPerfWifiLock.acquire();
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                lowLatencyWifiLock = wifiMgr.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "Moonlight Low Latency Lock");
-                lowLatencyWifiLock.setReferenceCounted(false);
-                lowLatencyWifiLock.acquire();
-            }
-        } catch (SecurityException e) {
-            // Some Samsung Galaxy S10+/S10e devices throw a SecurityException from
-            // WifiLock.acquire() even though we have android.permission.WAKE_LOCK in our manifest.
-            e.printStackTrace();
-        }
-
         if (!prepareSession(false)) return;
 
         if (prefConfig.usbDriver) {
@@ -1141,12 +1123,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
             inputManager.unregisterInputDeviceListener(keyboardTranslator);
         }
 
-        if (lowLatencyWifiLock != null) {
-            lowLatencyWifiLock.release();
-        }
-        if (highPerfWifiLock != null) {
-            highPerfWifiLock.release();
-        }
+        releaseWifiLocks();
 
         if (usbServiceBound) {
             if (usbBinder != null) {
@@ -2242,7 +2219,11 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         }
     }
 
-    private float[] getStreamViewRelativeNormalizedXY(View view, MotionEvent event, int pointerIndex) {
+    // Pointer events run synchronously on the UI thread. JNI receives only scalars.
+    private final float[] normalizedCoords = new float[2];
+    private final float[] normalizedContactArea = new float[2];
+
+    private void normalizePointer(View view, MotionEvent event, int pointerIndex) {
         float normalizedX = event.getX(pointerIndex);
         float normalizedY = event.getY(pointerIndex);
 
@@ -2261,7 +2242,9 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         normalizedX /= streamView.getWidth();
         normalizedY /= streamView.getHeight();
 
-        return new float[] { normalizedX, normalizedY };
+        normalizedCoords[0] = normalizedX;
+        normalizedCoords[1] = normalizedY;
+        normalizeContactArea(event, pointerIndex);
     }
 
     private static float normalizeValueInRange(float value, InputDevice.MotionRange range) {
@@ -2303,15 +2286,16 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         return MoonBridge.LI_ROT_UNKNOWN;
     }
 
-    private static float[] polarToCartesian(float r, float theta) {
-        return new float[] { (float)(r * Math.cos(theta)), (float)(r * Math.sin(theta)) };
+    private float normalizedRadius(float radius, float angle) {
+        float x = (float) (radius * Math.cos(angle));
+        float y = (float) (radius * Math.sin(angle));
+        int width = streamView.getWidth(), height = streamView.getHeight();
+        x = Math.min(Math.abs(x), width) / width;
+        y = Math.min(Math.abs(y), height) / height;
+        return (float) Math.sqrt((double) x * x + (double) y * y);
     }
 
-    private static float cartesianToR(float[] point) {
-        return (float)Math.sqrt(Math.pow(point[0], 2) + Math.pow(point[1], 2));
-    }
-
-    private float[] getStreamViewNormalizedContactArea(MotionEvent event, int pointerIndex) {
+    private void normalizeContactArea(MotionEvent event, int pointerIndex) {
         float orientation;
 
         // If the orientation is unknown, we'll just assume it's at a 45 degree angle and scale it by
@@ -2340,22 +2324,8 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                 break;
         }
 
-        // The contact area major axis is parallel to the orientation, so we simply convert
-        // polar to cartesian coordinates using the orientation as theta.
-        float[] contactAreaMajorCartesian = polarToCartesian(contactAreaMajor, orientation);
-
-        // The contact area minor axis is perpendicular to the contact area major axis (and thus
-        // the orientation), so rotate the orientation angle by 90 degrees.
-        float[] contactAreaMinorCartesian = polarToCartesian(contactAreaMinor, (float)(orientation + (Math.PI / 2)));
-
-        // Normalize the contact area to the stream view size
-        contactAreaMajorCartesian[0] = Math.min(Math.abs(contactAreaMajorCartesian[0]), streamView.getWidth()) / streamView.getWidth();
-        contactAreaMinorCartesian[0] = Math.min(Math.abs(contactAreaMinorCartesian[0]), streamView.getWidth()) / streamView.getWidth();
-        contactAreaMajorCartesian[1] = Math.min(Math.abs(contactAreaMajorCartesian[1]), streamView.getHeight()) / streamView.getHeight();
-        contactAreaMinorCartesian[1] = Math.min(Math.abs(contactAreaMinorCartesian[1]), streamView.getHeight()) / streamView.getHeight();
-
-        // Convert the normalized values back into polar coordinates
-        return new float[] { cartesianToR(contactAreaMajorCartesian), cartesianToR(contactAreaMinorCartesian) };
+        normalizedContactArea[0] = normalizedRadius(contactAreaMajor, orientation);
+        normalizedContactArea[1] = normalizedRadius(contactAreaMinor, (float) (orientation + Math.PI / 2));
     }
 
     private boolean sendPenEventForPointer(View view, MotionEvent event, byte eventType, byte toolType, int pointerIndex) {
@@ -2375,8 +2345,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
             }
         }
 
-        float[] normalizedCoords = getStreamViewRelativeNormalizedXY(view, event, pointerIndex);
-        float[] normalizedContactArea = getStreamViewNormalizedContactArea(event, pointerIndex);
+        normalizePointer(view, event, pointerIndex);
         return conn.sendPenEvent(eventType, toolType, penButtons,
                 normalizedCoords[0], normalizedCoords[1],
                 getPressureOrDistance(event, pointerIndex),
@@ -2471,8 +2440,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     }
 
     private boolean sendTouchEventForPointer(View view, MotionEvent event, byte eventType, int pointerIndex) {
-        float[] normalizedCoords = getStreamViewRelativeNormalizedXY(view, event, pointerIndex);
-        float[] normalizedContactArea = getStreamViewNormalizedContactArea(event, pointerIndex);
+        normalizePointer(view, event, pointerIndex);
         return conn.sendTouchEvent(eventType, event.getPointerId(pointerIndex),
                 normalizedCoords[0], normalizedCoords[1],
                 getPressureOrDistance(event, pointerIndex),
@@ -2966,6 +2934,8 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     }
 
     private void detachSession(Runnable completion) {
+        // A same-page reconnect carries its locks over to the next attempt.
+        if (completion == null) releaseWifiLocks();
         StreamAttempt old = attempt;
         if (old == null) {
             if (completion != null) completion.run();
@@ -3233,6 +3203,33 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         }
     }
 
+    private void acquireWifiLocks() {
+        if (highPerfWifiLock != null) return;
+        // Make sure Wi-Fi is fully powered up
+        WifiManager wifiMgr = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        try {
+            highPerfWifiLock = wifiMgr.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Moonlight High Perf Lock");
+            highPerfWifiLock.setReferenceCounted(false);
+            highPerfWifiLock.acquire();
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                lowLatencyWifiLock = wifiMgr.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "Moonlight Low Latency Lock");
+                lowLatencyWifiLock.setReferenceCounted(false);
+                lowLatencyWifiLock.acquire();
+            }
+        } catch (SecurityException e) {
+            // Some Samsung Galaxy S10+/S10e devices throw a SecurityException from
+            // WifiLock.acquire() even though we have android.permission.WAKE_LOCK in our manifest.
+            e.printStackTrace();
+        }
+    }
+
+    private void releaseWifiLocks() {
+        if (lowLatencyWifiLock != null && lowLatencyWifiLock.isHeld()) lowLatencyWifiLock.release();
+        if (highPerfWifiLock != null && highPerfWifiLock.isHeld()) highPerfWifiLock.release();
+        lowLatencyWifiLock = highPerfWifiLock = null;
+    }
+
     private void startSessionIfReady() {
         StreamAttempt session = attempt;
         if (!surfaceReady || session == null || session.connection == null || session.startRequested) return;
@@ -3249,6 +3246,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
             session.startRequested = false;
             return;
         }
+        acquireWifiLocks();
         session.decoder.setRenderTarget(holder);
         Point desktopSize = getClientDesktopSize();
         try {
@@ -3377,8 +3375,6 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         @Override public void setControllerLED(short controllerNumber, byte r, byte g, byte b) {
             if (!retired && controllers != null) controllers.handleSetControllerLED(controllerNumber, r, g, b);
         }
-
-        @Override public void onPerfUpdate(String text) {}
 
         @Override public void onStreamTelemetry(StreamTelemetry telemetry) {
             dispatch(() -> overlay.updateStats(telemetry));

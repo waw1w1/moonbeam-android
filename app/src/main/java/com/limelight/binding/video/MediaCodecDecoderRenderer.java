@@ -16,7 +16,6 @@ import org.jcodec.codecs.h264.io.model.VUIParameters;
 
 import com.limelight.BuildConfig;
 import com.limelight.LimeLog;
-import com.limelight.R;
 import com.limelight.nvstream.av.video.VideoDecoderRenderer;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.PreferenceConfiguration;
@@ -109,7 +108,6 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private int consecutiveCrashCount;
     private String glRenderer;
     private boolean foreground = true;
-    private PerfOverlayListener perfListener;
     private final StreamTelemetryListener telemetryListener;
     private final AtomicBoolean firstFrameSubmitted = new AtomicBoolean();
     private final AtomicBoolean firstFrameReported = new AtomicBoolean();
@@ -314,7 +312,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public MediaCodecDecoderRenderer(Activity activity, PreferenceConfiguration prefs,
                                      CrashListener crashListener, int consecutiveCrashCount,
                                      boolean meteredData, boolean requestedHdr,
-                                     String glRenderer, PerfOverlayListener perfListener) {
+                                     String glRenderer, StreamTelemetryListener telemetryListener) {
         //dumpDecoders();
 
         this.context = activity;
@@ -323,8 +321,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         this.crashListener = crashListener;
         this.consecutiveCrashCount = consecutiveCrashCount;
         this.glRenderer = glRenderer;
-        this.perfListener = perfListener;
-        this.telemetryListener = perfListener instanceof StreamTelemetryListener ? (StreamTelemetryListener) perfListener : null;
+        this.telemetryListener = telemetryListener;
 
         this.activeWindowVideoStats = new VideoStats();
         this.lastWindowVideoStats = new VideoStats();
@@ -1458,7 +1455,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         // Flip stats windows roughly every second
         if (SystemClock.uptimeMillis() >= activeWindowVideoStats.measurementStartTimestamp + 1000) {
-            if (telemetryListener != null || prefs.enablePerfOverlay) {
+            if (telemetryListener != null) {
                 VideoStats lastTwo = new VideoStats();
                 lastTwo.add(lastWindowVideoStats);
                 lastTwo.add(activeWindowVideoStats);
@@ -1481,32 +1478,13 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                         (float) lastTwo.totalHostProcessingLatency / (10 * lastTwo.framesWithHostProcessingLatency) : Float.NaN;
                 float lossPercent = lastTwo.totalFrames > 0 ?
                         100f * lastTwo.framesLost / lastTwo.totalFrames : Float.NaN;
-                if (telemetryListener != null) telemetryListener.onStreamTelemetry(new StreamTelemetry(hostMs,
+                telemetryListener.onStreamTelemetry(new StreamTelemetry(hostMs,
                         rttInfo == -1 ? Float.NaN : (int) (rttInfo >> 32),
                         rttInfo == -1 ? Float.NaN : (int) rttInfo,
                         lastTwo.totalFramesReceived > 0 ? decodeTimeMs : Float.NaN,
                         fps.receivedFps, fps.renderedFps, lossPercent,
                         fps.renderedFps > 0 ? 1000f / fps.renderedFps : Float.NaN,
                         initialWidth, initialHeight, decoder));
-                if (prefs.enablePerfOverlay) {
-                    StringBuilder sb = new StringBuilder();
-                    sb.append(context.getString(R.string.perf_overlay_streamdetails, initialWidth + "x" + initialHeight, fps.totalFps)).append('\n');
-                    sb.append(context.getString(R.string.perf_overlay_decoder, decoder)).append('\n');
-                    sb.append(context.getString(R.string.perf_overlay_incomingfps, fps.receivedFps)).append('\n');
-                    sb.append(context.getString(R.string.perf_overlay_renderingfps, fps.renderedFps)).append('\n');
-                    sb.append(context.getString(R.string.perf_overlay_netdrops,
-                            (float)lastTwo.framesLost / lastTwo.totalFrames * 100)).append('\n');
-                    sb.append(context.getString(R.string.perf_overlay_netlatency,
-                            (int)(rttInfo >> 32), (int)rttInfo)).append('\n');
-                    if (lastTwo.framesWithHostProcessingLatency > 0) {
-                        sb.append(context.getString(R.string.perf_overlay_hostprocessinglatency,
-                                (float)lastTwo.minHostProcessingLatency / 10,
-                                (float)lastTwo.maxHostProcessingLatency / 10,
-                                (float)lastTwo.totalHostProcessingLatency / 10 / lastTwo.framesWithHostProcessingLatency)).append('\n');
-                    }
-                    sb.append(context.getString(R.string.perf_overlay_dectime, decodeTimeMs));
-                    perfListener.onPerfUpdate(sb.toString());
-                }
             }
 
             globalVideoStats.add(activeWindowVideoStats);
@@ -1795,8 +1773,14 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             throw new RendererException(this, exception);
         }
 
-        // Copy data from our buffer list into the input buffer
-        nextInputBuffer.put(decodeUnitData, 0, decodeUnitLength);
+        // A fused IDR can already have codec configuration in front of the picture.
+        int start = nextInputBuffer.position();
+        if (decodeUnitData == null) {
+            ByteBuffer direct = nextInputBuffer.isDirect() && !nextInputBuffer.isReadOnly() ? nextInputBuffer : null;
+            decodeUnitData = MoonBridge.copyPicture(direct, start, decodeUnitLength);
+        }
+        if (decodeUnitData == null) nextInputBuffer.position(start + decodeUnitLength);
+        else nextInputBuffer.put(decodeUnitData, 0, decodeUnitLength);
 
         if (!queueNextInputBuffer(timestampUs, codecFlags)) {
             return MoonBridge.DR_NEED_IDR;

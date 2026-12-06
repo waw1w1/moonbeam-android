@@ -132,8 +132,11 @@ public class ComputerManagerService extends Service {
             // due to detecting the PC via mDNS) without the saved external address. If we
             // write to the DB without doing this first, we can overwrite our existing data.
             if (existingComputer != null) {
-                existingComputer.update(details);
-                dbManager.updateComputer(existingComputer);
+                ComputerDetails merged = new ComputerDetails(existingComputer);
+                merged.update(details);
+                if (!existingComputer.samePersistentData(merged)) {
+                    dbManager.updateComputer(merged);
+                }
             }
             else {
                 try {
@@ -854,6 +857,7 @@ public class ComputerManagerService extends Service {
                 @Override
                 public void run() {
                     int emptyAppListResponses = 0;
+                    String cachedList = null;
                     do {
                         // Can't poll if it's not online or paired
                         if (computer.state != ComputerDetails.State.ONLINE ||
@@ -889,6 +893,13 @@ public class ComputerManagerService extends Service {
                                 appList = http.getAppListRaw();
                             }
 
+                            // Repeat replies have already passed the empty-list threshold.
+                            // Still republish the raw list after an intervening server-info poll.
+                            if (appList.equals(cachedList) && CacheHelper.cacheFileExists(getCacheDir(), "applist", computer.uuid)) {
+                                computer.rawAppList = cachedList;
+                                if (listener != null && thread != null) listener.notifyComputerUpdated(computer);
+                                continue;
+                            }
                             List<NvApp> list = NvHTTP.getAppListByReader(new StringReader(appList));
                             if (list.isEmpty()) {
                                 LimeLog.warning("Empty app list received from "+computer.uuid);
@@ -904,7 +915,9 @@ public class ComputerManagerService extends Service {
                                         getCacheDir(), "applist", computer.uuid)
                                 ) {
                                     CacheHelper.writeStringToOutputStream(cacheOut, appList);
+                                    cachedList = appList;
                                 } catch (IOException e) {
+                                    cachedList = null;
                                     e.printStackTrace();
                                 }
 

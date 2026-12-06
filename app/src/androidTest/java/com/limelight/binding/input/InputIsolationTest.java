@@ -16,6 +16,8 @@ import android.view.inputmethod.InputConnection;
 import androidx.activity.ComponentActivity;
 
 import com.limelight.Game;
+import com.limelight.nvstream.SuperScreenConfig;
+import com.limelight.ui.stream.StreamOverlayHost;
 import com.limelight.binding.input.driver.AbstractController;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.input.ControllerPacket;
@@ -202,6 +204,13 @@ public final class InputIsolationTest {
             Field field = ControllerHandler.class.getDeclaredField("defaultContext");
             field.setAccessible(true);
             ControllerHandler.InputDeviceContext androidPad = (ControllerHandler.InputDeviceContext) field.get(handler);
+            KeyEvent tap = key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BUTTON_A, 0);
+            check(handler.handleButtonDown(tap) && handler.handleButtonUp(KeyEvent.changeAction(tap, KeyEvent.ACTION_UP)),
+                    "synthetic controller tap handled");
+            check(host.buttons != 0, "instant release is deferred without blocking the UI thread");
+            handler.releaseInputForUi();
+            check(host.buttons == 0 && androidPad.pendingReleases.size() == 0,
+                    "opening the overlay cancels the pending tap and releases its button");
             androidPad.triggersIdleNegative = true;
             androidPad.triggerDeadzone = 0.13f;
             axis(handler, 0, 0, false);
@@ -270,6 +279,17 @@ public final class InputIsolationTest {
         view.layout(0, 0, 100, 100);
         setGameField(game, "streamView", view);
         setGameField(game, "controllerHandler", handler);
+        // Panel entry snapshots keyboard capture through the real overlay host.
+        setGameField(game, "overlay", StreamOverlayHost.attach((ComponentActivity) activity,
+                new android.widget.FrameLayout(activity), new StreamOverlayHost.Callbacks() {
+                    @Override public void requestReconnect() {}
+                    @Override public void disconnect() {}
+                    @Override public void quit() {}
+                    @Override public void setPanelOpen(boolean open) {}
+                    @Override public void applyLiveSetting(String key) {}
+                    @Override public void applySuperScreen(SuperScreenConfig config) {}
+                    @Override public void openVirtualControllerEditor() {}
+                }));
         setGameField(game, "conn", host);
         setGameField(game, "prefConfig", preferences);
         setGameField(game, "connected", true);

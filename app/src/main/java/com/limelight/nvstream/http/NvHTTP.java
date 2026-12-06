@@ -22,6 +22,7 @@ import java.security.SecureRandom;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.ListIterator;
@@ -243,50 +244,54 @@ public class NvHTTP {
         this.pm = new PairingManager(this, cryptoProvider);
     }
 
-    static String getXmlString(Reader r, String tagname, boolean throwIfMissing) throws XmlPullParserException, IOException {
-        XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
-        factory.setNamespaceAware(true);
-        XmlPullParser xpp = factory.newPullParser();
+    // Each request still goes to the host. Only reuse the parsed fields of this
+    // exact response, never the previous attempt's pairing state or capabilities.
+    private volatile ResponseFields lastServerInfo;
 
-        xpp.setInput(r);
-        int eventType = xpp.getEventType();
-        Stack<String> currentTag = new Stack<String>();
-        
-        while (eventType != XmlPullParser.END_DOCUMENT) {
-            switch (eventType) {
-            case (XmlPullParser.START_TAG):
-                if (xpp.getName().equals("root")) {
-                    verifyResponseStatus(xpp);
+    private static final class ResponseFields {
+        final String xml;
+        final HashMap<String, String> fields = new HashMap<>();
+
+        ResponseFields(String xml) throws IOException, XmlPullParserException {
+            this.xml = xml;
+            XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
+            factory.setNamespaceAware(true);
+            XmlPullParser parser = factory.newPullParser();
+            parser.setInput(new StringReader(xml));
+            parser.nextTag();
+            parser.require(XmlPullParser.START_TAG, null, "root");
+            verifyResponseStatus(parser);
+            String tag = null;
+            for (int event = parser.next(); event != XmlPullParser.END_DOCUMENT; event = parser.next()) {
+                if (event == XmlPullParser.START_TAG) {
+                    tag = parser.getDepth() == 2 ? parser.getName() : null;
+                } else if (event == XmlPullParser.TEXT && tag != null) {
+                    fields.putIfAbsent(tag, parser.getText());
+                } else if (event == XmlPullParser.END_TAG) {
+                    tag = null;
                 }
-                currentTag.push(xpp.getName());
-                break;
-            case (XmlPullParser.END_TAG):
-                currentTag.pop();
-                break;
-            case (XmlPullParser.TEXT):
-                if (currentTag.peek().equals(tagname)) {
-                    return xpp.getText();
-                }
-                break;
             }
-            eventType = xpp.next();
         }
 
-        if (throwIfMissing) {
-            // We throw an XmlPullParserException here for ease of handling in all the various callers.
-            // We could also throw an IOException, but some callers expect those in cases where the
-            // host may not be reachable. We want to distinguish unreachable hosts vs. hosts that
-            // are returning garbage XML to us, so we use XmlPullParserException instead.
-            throw new XmlPullParserException("Missing mandatory field in host response: "+tagname);
+        String get(String tag, boolean required) throws XmlPullParserException {
+            String value = fields.get(tag);
+            if (value == null && required) {
+                throw new XmlPullParserException("Missing mandatory field in host response: " + tag);
+            }
+            return value;
         }
-
-        return null;
     }
 
-    static String getXmlString(String str, String tagname, boolean throwIfMissing) throws XmlPullParserException, IOException {
-        return getXmlString(new StringReader(str), tagname, throwIfMissing);
+    private String serverField(String xml, String tag, boolean required) throws IOException, XmlPullParserException {
+        ResponseFields parsed = lastServerInfo;
+        if (parsed == null || parsed.xml != xml) lastServerInfo = parsed = new ResponseFields(xml);
+        return parsed.get(tag, required);
     }
-    
+
+    static String getXmlString(String xml, String tag, boolean required) throws XmlPullParserException, IOException {
+        return new ResponseFields(xml).get(tag, required);
+    }
+
     private static void verifyResponseStatus(XmlPullParser xpp) throws HostHttpResponseException {
         // We use Long.parseLong() because in rare cases GFE can send back a status code of
         // 0xFFFFFFFF, which will cause Integer.parseInt() to throw a NumberFormatException due
@@ -371,31 +376,32 @@ public class NvHTTP {
     public ComputerDetails getComputerDetails(String serverInfo) throws IOException, XmlPullParserException {
         ComputerDetails details = new ComputerDetails();
 
-        details.name = getXmlString(serverInfo, "hostname", false);
+        details.name = serverField(serverInfo, "hostname", false);
         if (details.name == null || details.name.isEmpty()) {
             details.name = "UNKNOWN";
         }
 
         // UUID is mandatory to determine which machine is responding
-        details.uuid = getXmlString(serverInfo, "uniqueid", true);
+        details.uuid = serverField(serverInfo, "uniqueid", true);
 
         details.httpsPort = getHttpsPort(serverInfo);
 
-        details.macAddress = getXmlString(serverInfo, "mac", false);
+        details.macAddress = serverField(serverInfo, "mac", false);
 
         // FIXME: Do we want to use the current port?
-        details.localAddress = makeTuple(getXmlString(serverInfo, "LocalIP", false), baseUrlHttp.port());
+        details.localAddress = makeTuple(serverField(serverInfo, "LocalIP", false), baseUrlHttp.port());
 
         // This is missing on on recent GFE versions, but it's present on Sunshine
         details.externalPort = getExternalPort(serverInfo);
-        details.remoteAddress = makeTuple(getXmlString(serverInfo, "ExternalIP", false), details.externalPort);
+        details.remoteAddress = makeTuple(serverField(serverInfo, "ExternalIP", false), details.externalPort);
 
         details.pairState = getPairState(serverInfo);
         details.runningGameId = getCurrentGame(serverInfo);
 
         // The MJOLNIR codename was used by GFE but never by any third-party server
-        details.nvidiaServer = getXmlString(serverInfo, "state", true).contains("MJOLNIR");
-        details.supportsSuperScreen = SuperScreenResponse.isSupported(serverInfo);
+        details.nvidiaServer = serverField(serverInfo, "state", true).contains("MJOLNIR");
+        String superScreen = serverField(serverInfo, "SunshineSuperScreenVersion", false);
+        details.supportsSuperScreen = superScreen != null && superScreen.trim().equals("1");
 
         // We could reach it so it's online
         details.state = ComputerDetails.State.ONLINE;
@@ -521,7 +527,7 @@ public class NvHTTP {
 
     public String getServerVersion(String serverInfo) throws XmlPullParserException, IOException {
         // appversion is present in all supported GFE versions
-        return getXmlString(serverInfo, "appversion", true);
+        return serverField(serverInfo, "appversion", true);
     }
 
     public PairingManager.PairState getPairState() throws IOException, XmlPullParserException {
@@ -530,74 +536,32 @@ public class NvHTTP {
 
     public PairingManager.PairState getPairState(String serverInfo) throws IOException, XmlPullParserException {
         // appversion is present in all supported GFE versions
-        return NvHTTP.getXmlString(serverInfo, "PairStatus", true).equals("1") ?
+        return serverField(serverInfo, "PairStatus", true).equals("1") ?
                 PairState.PAIRED : PairState.NOT_PAIRED;
     }
     
-    public long getMaxLumaPixelsH264(String serverInfo) throws XmlPullParserException, IOException {
-        // MaxLumaPixelsH264 wasn't present on old GFE versions
-        String str = getXmlString(serverInfo, "MaxLumaPixelsH264", false);
-        if (str != null) {
-            return Long.parseLong(str);
-        } else {
-            return 0;
-        }
-    }
-    
-    public long getMaxLumaPixelsHEVC(String serverInfo) throws XmlPullParserException, IOException {
-        // MaxLumaPixelsHEVC wasn't present on old GFE versions
-        String str = getXmlString(serverInfo, "MaxLumaPixelsHEVC", false);
-        if (str != null) {
-            return Long.parseLong(str);
-        } else {
-            return 0;
-        }
-    }
-
-    // Possible meaning of bits
-    // Bit 0: H.264 Baseline
-    // Bit 1: H.264 High
-    // ----
-    // Bit 8: HEVC Main
-    // Bit 9: HEVC Main10
-    // Bit 10: HEVC Main10 4:4:4
-    // Bit 11: ???
     public long getServerCodecModeSupport(String serverInfo) throws XmlPullParserException, IOException {
-        // ServerCodecModeSupport wasn't present on old GFE versions
-        String str = getXmlString(serverInfo, "ServerCodecModeSupport", false);
-        if (str != null) {
-            return Long.parseLong(str);
-        } else {
-            return 0;
-        }
-    }
-    
-    public String getGpuType(String serverInfo) throws XmlPullParserException, IOException {
-        // ServerCodecModeSupport wasn't present on old GFE versions
-        return getXmlString(serverInfo, "gputype", false);
+        String modes = serverField(serverInfo, "ServerCodecModeSupport", false);
+        return modes == null ? 0 : Long.parseLong(modes);
     }
 
     public String getGfeVersion(String serverInfo) throws XmlPullParserException, IOException {
         // ServerCodecModeSupport wasn't present on old GFE versions
-        return getXmlString(serverInfo, "GfeVersion", false);
+        return serverField(serverInfo, "GfeVersion", false);
     }
     
     public boolean supports4K(String serverInfo) throws XmlPullParserException, IOException {
         // Only allow 4K on GFE 3.x. GfeVersion wasn't present on very old versions of GFE.
-        String gfeVersionStr = getXmlString(serverInfo, "GfeVersion", false);
-        if (gfeVersionStr == null || gfeVersionStr.startsWith("2.")) {
-            return false;
-        }
-
-        return true;
+        String version = getGfeVersion(serverInfo);
+        return version != null && !version.startsWith("2.");
     }
 
     public int getCurrentGame(String serverInfo) throws IOException, XmlPullParserException {
         // GFE 2.8 started keeping currentgame set to the last game played. As a result, it no longer
         // has the semantics that its name would indicate. To contain the effects of this change as much
         // as possible, we'll force the current game to zero if the server isn't in a streaming session.
-        if (getXmlString(serverInfo, "state", true).endsWith("_SERVER_BUSY")) {
-            return Integer.parseInt(getXmlString(serverInfo, "currentgame", true));
+        if (serverField(serverInfo, "state", true).endsWith("_SERVER_BUSY")) {
+            return Integer.parseInt(serverField(serverInfo, "currentgame", true));
         }
         else {
             return 0;
@@ -605,28 +569,19 @@ public class NvHTTP {
     }
 
     public int getHttpsPort(String serverInfo) {
-        try {
-            return Integer.parseInt(getXmlString(serverInfo, "HttpsPort", true));
-        } catch (XmlPullParserException e) {
-            e.printStackTrace();
-            return DEFAULT_HTTPS_PORT;
-        } catch (IOException e) {
-            e.printStackTrace();
-            return DEFAULT_HTTPS_PORT;
-        }
+        return serverPort(serverInfo, "HttpsPort", DEFAULT_HTTPS_PORT);
     }
 
     public int getExternalPort(String serverInfo) {
-        // This is an extension which is not present in GFE. It is present for Sunshine to be able
-        // to support dynamic HTTP WAN ports without requiring the user to manually enter the port.
+        return serverPort(serverInfo, "ExternalPort", baseUrlHttp.port());
+    }
+
+    private int serverPort(String xml, String name, int fallback) {
         try {
-            return Integer.parseInt(getXmlString(serverInfo, "ExternalPort", true));
-        } catch (XmlPullParserException e) {
-            // Expected on non-Sunshine servers
-            return baseUrlHttp.port();
-        } catch (IOException e) {
-            e.printStackTrace();
-            return baseUrlHttp.port();
+            String value = serverField(xml, name, false);
+            return value == null ? fallback : Integer.parseInt(value);
+        } catch (XmlPullParserException | IOException e) {
+            return fallback;
         }
     }
 
@@ -797,16 +752,16 @@ public class NvHTTP {
         return new String(hexChars);
     }
     
-    public static boolean supportsVideoRepair(String serverInfo) throws IOException, XmlPullParserException {
-        return "1".equals(getXmlString(serverInfo, "SunshineVideoRepairVersion", false));
+    public boolean supportsVideoRepair(String serverInfo) throws IOException, XmlPullParserException {
+        return "1".equals(serverField(serverInfo, "SunshineVideoRepairVersion", false));
     }
 
-    public static boolean supportsTelemetry(String serverInfo) throws IOException, XmlPullParserException {
-        return "1".equals(getXmlString(serverInfo, "SunshineTelemetryVersion", false));
+    public boolean supportsTelemetry(String serverInfo) throws IOException, XmlPullParserException {
+        return "1".equals(serverField(serverInfo, "SunshineTelemetryVersion", false));
     }
 
-    public static boolean supportsAudioExitPolicy(String serverInfo) throws IOException, XmlPullParserException {
-        return "1".equals(getXmlString(serverInfo, "SunshineAudioExitVersion", false));
+    public boolean supportsAudioExitPolicy(String serverInfo) throws IOException, XmlPullParserException {
+        return "1".equals(serverField(serverInfo, "SunshineAudioExitVersion", false));
     }
 
     public boolean launchApp(ConnectionContext context, String verb, int appId, boolean enableHdr) throws IOException, XmlPullParserException {
@@ -851,10 +806,11 @@ public class NvHTTP {
             "&gcmap=" + context.streamConfig.getAttachedGamepadMask() +
             "&gcpersist="+(context.streamConfig.getPersistGamepadsAfterDisconnect() ? 1 : 0) +
             context.superScreenLaunchQuery + MoonBridge.getLaunchUrlQueryParameters(), deadlineNanos);
-        if ((verb.equals("launch") && !getXmlString(xmlStr, "gamesession", true).equals("0") ||
-                (verb.equals("resume") && !getXmlString(xmlStr, "resume", true).equals("0")))) {
+        ResponseFields reply = new ResponseFields(xmlStr);
+        if ((verb.equals("launch") && !reply.get("gamesession", true).equals("0") ||
+                (verb.equals("resume") && !reply.get("resume", true).equals("0")))) {
             // sessionUrl0 will be missing for older GFE versions
-            context.rtspSessionUrl = getXmlString(xmlStr, "sessionUrl0", false);
+            context.rtspSessionUrl = reply.get("sessionUrl0", false);
             return true;
         }
         else {

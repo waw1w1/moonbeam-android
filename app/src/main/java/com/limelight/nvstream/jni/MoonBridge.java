@@ -217,6 +217,9 @@ public class MoonBridge {
         }
     }
 
+    // During picture submission only. A non-null return is the byte[] fallback.
+    public static native byte[] copyPicture(java.nio.ByteBuffer target, int offset, int length);
+
     public static int bridgeDrSubmitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
                                                int frameNumber, int frameType, char frameHostProcessingLatency,
                                                long receiveTimeUs, long enqueueTimeUs) {

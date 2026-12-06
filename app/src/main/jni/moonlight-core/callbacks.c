@@ -38,7 +38,25 @@ static jmethodID BridgeClSetHdrModeMethod;
 static jmethodID BridgeClRumbleTriggersMethod;
 static jmethodID BridgeClSetMotionEventStateMethod;
 static jmethodID BridgeClSetControllerLEDMethod;
+// The fragment list is borrowed only for the synchronous renderer callback.
+// Thread-local scope keeps pointers out of the Java API and prevents use after return.
+static _Thread_local PLENTRY CurrentPicture;
 static jbyteArray DecodedFrameBuffer;
+static int FrameBufferCapacity;
+
+static bool ensureFrameBuffer(JNIEnv* env, int size) {
+    if (size <= FrameBufferCapacity) return true;
+    jbyteArray local = (*env)->NewByteArray(env, size);
+    if (!local) return false;
+    jbyteArray next = (*env)->NewGlobalRef(env, local);
+    (*env)->DeleteLocalRef(env, local);
+    if (!next) return false;
+    if (DecodedFrameBuffer) (*env)->DeleteGlobalRef(env, DecodedFrameBuffer);
+    DecodedFrameBuffer = next;
+    FrameBufferCapacity = size;
+    return true;
+}
+
 static jshortArray DecodedAudioBuffer;
 
 void DetachThread(void* context) {
@@ -117,10 +135,8 @@ int BridgeDrSetup(int videoFormat, int width, int height, int redrawRate, void* 
         return err;
     }
 
-    // Use a 32K frame buffer that will increase if needed
-    DecodedFrameBuffer = (*env)->NewGlobalRef(env, (*env)->NewByteArray(env, 32768));
-
-    return 0;
+    // Only codec parameter sets and non-direct input buffers need Java storage.
+    return ensureFrameBuffer(env, 32768) ? 0 : -1;
 }
 
 void BridgeDrStart(void) {
@@ -139,30 +155,50 @@ void BridgeDrCleanup(void) {
     JNIEnv* env = GetThreadEnv();
 
     (*env)->DeleteGlobalRef(env, DecodedFrameBuffer);
+    DecodedFrameBuffer = NULL;
+    FrameBufferCapacity = 0;
 
     (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeDrCleanupMethod);
+}
+
+// Return the staging array only if the codec buffer cannot be mapped.
+// No JVM array is pinned across a MediaCodec call or a wait for an input slot.
+JNIEXPORT jbyteArray JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_copyPicture(JNIEnv* env, jclass clazz,
+                                                      jobject buffer, jint offset, jint length) {
+    if (!CurrentPicture || length < 0 || offset < 0) goto invalid;
+    jbyte* dest = buffer ? (*env)->GetDirectBufferAddress(env, buffer) : NULL;
+    if (dest) {
+        if ((jlong)offset + length > (*env)->GetDirectBufferCapacity(env, buffer)) goto invalid;
+        dest += offset;
+    } else if (!ensureFrameBuffer(env, length)) {
+        return NULL; // allocation exception is pending
+    }
+    int copied = 0;
+    for (PLENTRY e = CurrentPicture; e; e = e->next) {
+        if (e->bufferType != BUFFER_TYPE_PICDATA) continue;
+        if (e->length < 0 || e->length > length - copied) goto invalid;
+        if (dest) memcpy(dest + copied, e->data, e->length);
+        else (*env)->SetByteArrayRegion(env, DecodedFrameBuffer, copied, e->length, (jbyte*)e->data);
+        copied += e->length;
+    }
+    if (copied != length) goto invalid;
+    return dest ? NULL : DecodedFrameBuffer;
+
+invalid:
+    (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/IllegalStateException"), "Invalid video input buffer");
+    return NULL;
 }
 
 int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     JNIEnv* env = GetThreadEnv();
     int ret;
+    int pictureLength = 0;
 
-    // Increase the size of our frame data buffer if our frame won't fit
-    if ((*env)->GetArrayLength(env, DecodedFrameBuffer) < decodeUnit->fullLength) {
-        (*env)->DeleteGlobalRef(env, DecodedFrameBuffer);
-        DecodedFrameBuffer = (*env)->NewGlobalRef(env, (*env)->NewByteArray(env, decodeUnit->fullLength));
-    }
-
-    PLENTRY currentEntry;
-    int offset;
-
-    currentEntry = decodeUnit->bufferList;
-    offset = 0;
-    while (currentEntry != NULL) {
-        // Submit parameter set NALUs separately from picture data
+    for (PLENTRY currentEntry = decodeUnit->bufferList; currentEntry; currentEntry = currentEntry->next) {
+        if (currentEntry->length < 0 || currentEntry->length > decodeUnit->fullLength - pictureLength) return DR_NEED_IDR;
         if (currentEntry->bufferType != BUFFER_TYPE_PICDATA) {
-            // Use the beginning of the buffer each time since this is a separate
-            // invocation of the decoder each time.
+            if (!ensureFrameBuffer(env, currentEntry->length)) return DR_NEED_IDR;
             (*env)->SetByteArrayRegion(env, DecodedFrameBuffer, 0, currentEntry->length, (jbyte*)currentEntry->data);
 
             ret = (*env)->CallStaticIntMethod(env, GlobalBridgeClass, BridgeDrSubmitDecodeUnitMethod,
@@ -179,17 +215,16 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
             }
         }
         else {
-            (*env)->SetByteArrayRegion(env, DecodedFrameBuffer, offset, currentEntry->length, (jbyte*)currentEntry->data);
-            offset += currentEntry->length;
+            pictureLength += currentEntry->length;
         }
-
-        currentEntry = currentEntry->next;
     }
 
+    CurrentPicture = decodeUnit->bufferList;
     ret = (*env)->CallStaticIntMethod(env, GlobalBridgeClass, BridgeDrSubmitDecodeUnitMethod,
-                                       DecodedFrameBuffer, offset, BUFFER_TYPE_PICDATA,
+                                       NULL, pictureLength, BUFFER_TYPE_PICDATA,
                                        decodeUnit->frameNumber, decodeUnit->frameType, (jchar)decodeUnit->frameHostProcessingLatency,
                                        (jlong)decodeUnit->receiveTimeUs, (jlong)decodeUnit->enqueueTimeUs);
+    CurrentPicture = NULL;
     if ((*env)->ExceptionCheck(env)) {
         // We will crash here
         (*JVM)->DetachCurrentThread(JVM);
@@ -349,6 +384,7 @@ void BridgeClSetHdrMode(bool enabled) {
     }
 
     (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetHdrModeMethod, enabled, hdrMetadataByteArray);
+    if (hdrMetadataByteArray) (*env)->DeleteLocalRef(env, hdrMetadataByteArray);
     if ((*env)->ExceptionCheck(env)) {
         // We will crash here
         (*JVM)->DetachCurrentThread(JVM);

@@ -123,15 +123,6 @@ class LibraryModel(
 
     var ambient: List<Color>? by mutableStateOf(null)
 
-    var coverNetworkTick by mutableIntStateOf(0)
-        private set
-
-    fun retryVisibleCovers() {
-        val host = selected ?: return
-        backend.retryCovers(host)
-        coverNetworkTick++
-    }
-
     var streamLaunch: Intent? by mutableStateOf(null)
         private set
     var returningFromStream by mutableStateOf(false)

@@ -27,6 +27,7 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.util.SparseArray;
+import android.util.SparseBooleanArray;
 import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.KeyEvent;
@@ -1279,6 +1280,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         if (originalContext.mouseEmulationActive) {
+            originalContext.scheduleMouseEmulation();
             int changedMask = inputMap ^  originalContext.mouseEmulationLastInputMap;
 
             boolean aDown = (inputMap & ControllerPacket.A_FLAG) != 0;
@@ -1831,6 +1833,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     }
 
     private void clearInput(InputDeviceContext context) {
+        context.cancelReleases();
         cancelTouchpadContacts(context);
         context.clearInputForUi();
         context.pendingExit = false;
@@ -2401,26 +2404,32 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             keyCode = handleFlipFaceButtons(keyCode);
         }
 
-        // If the button hasn't been down long enough, sleep for a bit before sending the up event
-        // This allows "instant" button presses (like OUYA's virtual menu button) to work. This
-        // path should not be triggered during normal usage.
-        int buttonDownTime = (int)(event.getEventTime() - event.getDownTime());
-        if (buttonDownTime < ControllerHandler.MINIMUM_BUTTON_DOWN_TIME_MS)
-        {
-            // Since our sleep time is so short (<= 25 ms), it shouldn't cause a problem doing this
-            // in the UI thread.
-            try {
-                Thread.sleep(ControllerHandler.MINIMUM_BUTTON_DOWN_TIME_MS - buttonDownTime);
-            } catch (InterruptedException e) {
-                e.printStackTrace();
-
-                // InterruptedException clears the thread's interrupt status. Since we can't
-                // handle that here, we will re-interrupt the thread to set the interrupt
-                // status back to true.
-                Thread.currentThread().interrupt();
-            }
+        // Some devices emit instantaneous taps. Keep the minimum pulse without
+        // sleeping on the UI thread. Unknown keys must still fall through.
+        int id = buttonId(keyCode, event);
+        boolean pressed = context.pressedButtons.get(id);
+        context.pressedButtons.delete(id);
+        long delay = MINIMUM_BUTTON_DOWN_TIME_MS - (event.getEventTime() - event.getDownTime());
+        if (pressed && delay > 0 && !event.isCanceled()) {
+            int mapped = keyCode;
+            KeyEvent up = new KeyEvent(event);
+            Runnable release = () -> {
+                context.pendingReleases.remove(id);
+                if (!stopped) releaseButton(context, mapped, up);
+            };
+            context.pendingReleases.put(id, release);
+            mainThreadHandler.postDelayed(release, Math.min(delay, MINIMUM_BUTTON_DOWN_TIME_MS));
+            return true;
         }
+        context.cancelRelease(id);
+        return releaseButton(context, keyCode, event);
+    }
 
+    private static int buttonId(int keyCode, KeyEvent event) {
+        return keyCode == KeyEvent.KEYCODE_UNKNOWN ? ~event.getScanCode() : keyCode;
+    }
+
+    private boolean releaseButton(InputDeviceContext context, int keyCode, KeyEvent event) {
         switch (keyCode) {
         case KeyEvent.KEYCODE_BUTTON_MODE:
             context.inputMap &= ~ControllerPacket.SPECIAL_BUTTON_FLAG;
@@ -2638,6 +2647,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             keyCode = handleFlipFaceButtons(keyCode);
         }
 
+        // Never let a delayed up release a subsequent press or create a
+        // spurious multi-button chord with the next down.
+        context.flushReleases();
         switch (keyCode) {
         case KeyEvent.KEYCODE_BUTTON_MODE:
             context.hasMode = true;
@@ -2841,6 +2853,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             }
         }
 
+        context.pressedButtons.put(buttonId(keyCode, event), true);
         // We don't need to send repeat key down events, but the platform
         // sends us events that claim to be repeats but they're from different
         // devices, so we just send them all and deal with some duplicates.
@@ -2966,13 +2979,26 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         public int mouseEmulationLastInputMap;
         public final int mouseEmulationReportPeriod = 50;
 
+        private boolean mouseTickPending;
+        private long nextMouseTick;
+
+        private void scheduleMouseEmulation() {
+            if (mouseEmulationActive && !mouseTickPending &&
+                    (leftStickX != 0 || leftStickY != 0 || rightStickX != 0 || rightStickY != 0)) {
+                // Resume immediately after an idle period, then keep the original 20 Hz cadence.
+                mouseTickPending = mainThreadHandler.postAtTime(mouseEmulationRunnable, nextMouseTick);
+            }
+        }
+
         public final Runnable mouseEmulationRunnable = new Runnable() {
             @Override
             public void run() {
+                mouseTickPending = false;
                 if (!mouseEmulationActive) {
                     return;
                 }
 
+                nextMouseTick = android.os.SystemClock.uptimeMillis() + mouseEmulationReportPeriod;
                 // Send mouse events from analog sticks
                 if (prefConfig.analogStickForScrolling == PreferenceConfiguration.AnalogStickForScrolling.RIGHT) {
                     sendEmulatedMouseMove(leftStickX, leftStickY);
@@ -2987,8 +3013,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                     sendEmulatedMouseMove(rightStickX, rightStickY);
                 }
 
-                // Requeue the callback
-                mainThreadHandler.postDelayed(this, mouseEmulationReportPeriod);
+                scheduleMouseEmulation();
             }
         };
 
@@ -2997,13 +3022,14 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 stopMouseEmulation();
             } else {
                 mouseEmulationActive = true;
-                mainThreadHandler.postDelayed(mouseEmulationRunnable, mouseEmulationReportPeriod);
+                scheduleMouseEmulation();
             }
             Toast.makeText(activityContext, "Mouse emulation is: " + (mouseEmulationActive ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
         }
 
         public void stopMouseEmulation() {
             mouseEmulationActive = false;
+            mouseTickPending = false;
             mainThreadHandler.removeCallbacks(mouseEmulationRunnable);
             if ((mouseEmulationLastInputMap & ControllerPacket.A_FLAG) != 0) {
                 conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT);
@@ -3022,6 +3048,33 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     }
 
     class InputDeviceContext extends GenericControllerContext {
+        final SparseBooleanArray pressedButtons = new SparseBooleanArray();
+        final SparseArray<Runnable> pendingReleases = new SparseArray<>();
+
+        void cancelRelease(int id) {
+            Runnable up = pendingReleases.get(id);
+            if (up != null) {
+                mainThreadHandler.removeCallbacks(up);
+                pendingReleases.remove(id);
+            }
+        }
+
+        void flushReleases() {
+            while (pendingReleases.size() != 0) {
+                Runnable up = pendingReleases.valueAt(0);
+                mainThreadHandler.removeCallbacks(up);
+                up.run();
+            }
+        }
+
+        void cancelReleases() {
+            pressedButtons.clear();
+            for (int i = 0; i < pendingReleases.size(); i++) {
+                mainThreadHandler.removeCallbacks(pendingReleases.valueAt(i));
+            }
+            pendingReleases.clear();
+        }
+
         public String name;
         public VibratorManager vibratorManager;
         public Vibrator vibrator;
@@ -3148,6 +3201,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         @Override
         public void destroy() {
+            cancelReleases();
             super.destroy();
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && vibratorManager != null) {

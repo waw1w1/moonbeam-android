@@ -95,7 +95,6 @@ interface LibraryBackend {
     fun selectHost(uuid: String?, userInitiated: Boolean)
 
     suspend fun loadCover(uuid: String, app: AppUi): CoverArt
-    fun retryCovers(uuid: String) {}
 
     suspend fun pair(uuid: String, onStep: (PairStep) -> Unit)
     suspend fun unpair(uuid: String): ActionResult
