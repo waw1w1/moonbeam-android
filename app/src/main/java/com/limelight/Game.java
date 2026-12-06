@@ -169,6 +169,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     private Dialog controllerEditor;
     private boolean wantsInputCapture;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final CapturedTouchpad touchpad = new CapturedTouchpad();
     private final HashMap<Long, KeyEvent> heldGamepadKeys = new HashMap<>();
     private final HashMap<Long, KeyEvent> heldKeyboardKeys = new HashMap<>();
     private final StreamInputKeyState streamKeys = new StreamInputKeyState();
@@ -822,8 +823,14 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     }
 
     @Override
+    public void onPointerCaptureChanged(boolean hasCapture) {
+        if (!hasCapture) touchpad.reset();
+    }
+
+    @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) touchpad.reset();
         if (hasFocus) {
             updateKeyboardCapture();
             if (panelOpen && overlay != null) overlay.refreshKeyboardService();
@@ -1122,6 +1129,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
 
     @Override
     protected void onDestroy() {
+        touchpad.reset();
         closeVirtualControllerEditor();
         super.onDestroy();
 
@@ -1438,6 +1446,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     }
 
     private void releaseRemoteInput() {
+        touchpad.reset();
         hideStreamKeyboard();
         if (conn == null || controllerHandler == null) return;
         releaseHeldKeyboard();
@@ -1490,6 +1499,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
             }
         }
         else {
+            touchpad.reset();
             inputCaptureProvider.disableCapture();
         }
 
@@ -1926,6 +1936,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
 
     @Override
     public boolean handleKeyDown(KeyEvent event) {
+        touchpad.stopFling();
         if (isLocalSystemKey(event)) return false;
         event = normalizeKeyboardKey(event);
         if (StreamInputKeyState.isSystemVolumeKey(event) && (streamControlsOwnInput() || showingStreamError)) return false;
@@ -2522,6 +2533,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
 
         int eventSource = event.getSource();
         int deviceSources = event.getDevice() != null ? event.getDevice().getSources() : 0;
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) touchpad.stopFling();
         if ((eventSource & InputDevice.SOURCE_CLASS_JOYSTICK) != 0) {
             if (controllerHandler.handleMotionEvent(event)) return true;
         }
@@ -2571,10 +2583,23 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                     return true;
                 }
 
+                boolean suppressMotion = false;
+                if (eventSource == InputDevice.SOURCE_TOUCHPAD &&
+                        inputCaptureProvider.eventHasRelativeMouseAxes(event)) {
+                    suppressMotion = touchpad.handle(event, conn, lastButtonState, modifierFlags);
+                }
+                else if (event.isFromSource(InputDevice.SOURCE_MOUSE) ||
+                        eventSource == InputDevice.SOURCE_MOUSE_RELATIVE) {
+                    touchpad.observeMouse(event);
+                }
+
                 // Always update the position before sending any button events. If we're
                 // dealing with a stylus without hover support, our position might be
                 // significantly different than before.
-                if (inputCaptureProvider.eventHasRelativeMouseAxes(event)) {
+                if (suppressMotion) {
+                    // Raw gesture or native wheel event. Only buttons and wheel axes apply.
+                }
+                else if (inputCaptureProvider.eventHasRelativeMouseAxes(event)) {
                     // Send the deltas straight from the motion event
                     short deltaX = (short)inputCaptureProvider.getRelativeAxisX(event);
                     short deltaY = (short)inputCaptureProvider.getRelativeAxisY(event);
