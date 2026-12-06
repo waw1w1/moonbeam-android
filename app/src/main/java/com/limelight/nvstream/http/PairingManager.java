@@ -7,6 +7,7 @@ import org.bouncycastle.crypto.params.KeyParameter;
 import org.xmlpull.v1.XmlPullParserException;
 
 import com.limelight.LimeLog;
+import com.limelight.nvstream.http.NvHTTP.ResponseFields;
 
 import java.security.cert.Certificate;
 import java.io.*;
@@ -14,6 +15,8 @@ import java.security.*;
 import java.security.cert.*;
 import java.util.Arrays;
 import java.util.Locale;
+
+import static com.limelight.nvstream.http.NvHTTP.bytesToHex;
 
 public class PairingManager {
 
@@ -40,17 +43,6 @@ public class PairingManager {
         this.pk = cryptoProvider.getClientPrivateKey();
     }
     
-    final private static char[] hexArray = "0123456789ABCDEF".toCharArray();
-    private static String bytesToHex(byte[] bytes) {
-        char[] hexChars = new char[bytes.length * 2];
-        for ( int j = 0; j < bytes.length; j++ ) {
-            int v = bytes[j] & 0xFF;
-            hexChars[j * 2] = hexArray[v >>> 4];
-            hexChars[j * 2 + 1] = hexArray[v & 0x0F];
-        }
-        return new String(hexChars);
-    }
-    
     private static byte[] hexToBytes(String s) {
         int len = s.length();
         if (len % 2 != 0) {
@@ -65,10 +57,14 @@ public class PairingManager {
         return data;
     }
     
-    private X509Certificate extractPlainCert(String text) throws XmlPullParserException, IOException
-    {
-        // Plaincert may be null if another client is already trying to pair
-        String certText = NvHTTP.getXmlString(text, "plaincert", false);
+    private ResponseFields pairingReply(String xml) throws IOException, XmlPullParserException {
+        ResponseFields reply = new ResponseFields(xml);
+        if ("1".equals(reply.get("paired", true))) return reply;
+        http.unpair();
+        return null;
+    }
+
+    private X509Certificate extractPlainCert(String certText) {
         if (certText != null) {
             byte[] certBytes = hexToBytes(certText);
 
@@ -199,15 +195,13 @@ public class PairingManager {
         
         // Send the salt and get the server cert. This doesn't have a read timeout
         // because the user must enter the PIN before the server responds
-        String getCert = http.executePairingCommand("phrase=getservercert&salt="+
+        ResponseFields getCert = pairingReply(http.executePairingCommand("phrase=getservercert&salt="+
                 bytesToHex(salt)+"&clientcert="+bytesToHex(pemCertBytes),
-                false);
-        if (!NvHTTP.getXmlString(getCert, "paired", true).equals("1")) {
-            return PairState.FAILED;
-        }
+                false));
+        if (getCert == null) return PairState.FAILED;
 
-        // Save this cert for retrieval later
-        serverCert = extractPlainCert(getCert);
+        // The certificate may be absent if another client is already pairing.
+        serverCert = extractPlainCert(getCert.get("plaincert", false));
         if (serverCert == null) {
             // Attempting to pair while another device is pairing will cause GFE
             // to give an empty cert in the response.
@@ -223,14 +217,11 @@ public class PairingManager {
         byte[] encryptedChallenge = encryptAes(randomChallenge, aesKey);
         
         // Send the encrypted challenge to the server
-        String challengeResp = http.executePairingCommand("clientchallenge="+bytesToHex(encryptedChallenge), true);
-        if (!NvHTTP.getXmlString(challengeResp, "paired", true).equals("1")) {
-            http.unpair();
-            return PairState.FAILED;
-        }
+        ResponseFields challengeResp = pairingReply(http.executePairingCommand("clientchallenge="+bytesToHex(encryptedChallenge), true));
+        if (challengeResp == null) return PairState.FAILED;
         
         // Decode the server's response and subsequent challenge
-        byte[] encServerChallengeResponse = hexToBytes(NvHTTP.getXmlString(challengeResp, "challengeresponse", true));
+        byte[] encServerChallengeResponse = hexToBytes(challengeResp.get("challengeresponse", true));
         byte[] decServerChallengeResponse = decryptAes(encServerChallengeResponse, aesKey);
         
         byte[] serverResponse = Arrays.copyOfRange(decServerChallengeResponse, 0, hashLength);
@@ -240,14 +231,11 @@ public class PairingManager {
         byte[] clientSecret = generateRandomBytes(16);
         byte[] challengeRespHash = hashAlgo.digest(concatBytes(concatBytes(serverChallenge, cert.getSignature()), clientSecret));
         byte[] challengeRespEncrypted = encryptAes(challengeRespHash, aesKey);
-        String secretResp = http.executePairingCommand("serverchallengeresp="+bytesToHex(challengeRespEncrypted), true);
-        if (!NvHTTP.getXmlString(secretResp, "paired", true).equals("1")) {
-            http.unpair();
-            return PairState.FAILED;
-        }
+        ResponseFields secretResp = pairingReply(http.executePairingCommand("serverchallengeresp="+bytesToHex(challengeRespEncrypted), true));
+        if (secretResp == null) return PairState.FAILED;
         
         // Get the server's signed secret
-        byte[] serverSecretResp = hexToBytes(NvHTTP.getXmlString(secretResp, "pairingsecret", true));
+        byte[] serverSecretResp = hexToBytes(secretResp.get("pairingsecret", true));
         byte[] serverSecret = Arrays.copyOfRange(serverSecretResp, 0, 16);
         byte[] serverSignature = Arrays.copyOfRange(serverSecretResp, 16, serverSecretResp.length);
 
@@ -272,18 +260,11 @@ public class PairingManager {
         
         // Send the server our signed secret
         byte[] clientPairingSecret = concatBytes(clientSecret, signData(clientSecret, pk));
-        String clientSecretResp = http.executePairingCommand("clientpairingsecret="+bytesToHex(clientPairingSecret), true);
-        if (!NvHTTP.getXmlString(clientSecretResp, "paired", true).equals("1")) {
-            http.unpair();
-            return PairState.FAILED;
-        }
+        String clientSecretReply = http.executePairingCommand("clientpairingsecret=" + bytesToHex(clientPairingSecret), true);
+        if (pairingReply(clientSecretReply) == null) return PairState.FAILED;
         
         // Do the initial challenge (seems necessary for us to show as paired)
-        String pairChallenge = http.executePairingChallenge();
-        if (!NvHTTP.getXmlString(pairChallenge, "paired", true).equals("1")) {
-            http.unpair();
-            return PairState.FAILED;
-        }
+        if (pairingReply(http.executePairingChallenge()) == null) return PairState.FAILED;
 
         return PairState.PAIRED;
     }

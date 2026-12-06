@@ -4,33 +4,21 @@
     <string name="title_checkbox_touchscreen_trackpad">Dokunmatik ekranı trackpad olarak kullan</string>
     <string name="category_input_settings">Girdi Ayarları</string>
     <string name="summary_language_list">Moonlight için kullanılacak olan dil</string>
-    <string name="ip_hint">Ana bilgisayarın IP adresi</string>
     <string name="title_details">Detaylar</string>
     <string name="dialog_title_osc_opacity">Saydamlığı değiştir</string>
     <string name="conn_error_title">Bağlantı Hatası</string>
-    <string name="conn_starting">Başlatılıyor</string>
     <string name="conn_error_msg">Başlatma başarısız</string>
     <string name="summary_audio_config_list">Ev-sinema sistemleri için 5.1 yada 7.1 surround sesi etkinleştir</string>
     <string name="title_checkbox_host_audio">Sesleri bilgisayarda oynat</string>
     <string name="suffix_seekbar_bitrate_mbps">Mbps</string>
     <string name="error_pc_offline">Bilgisayar çevrimdışı</string>
     <string name="unpair_success">Eşleştirme başarıyla kaldırıldı</string>
-    <string name="unpairing">Eşleştirme kaldırılıyor…</string>
     <string name="pair_fail">Eşleştirme başarısız</string>
     <string name="pair_incorrect_pin">Yanlış PIN</string>
-    <string name="pair_pairing_title">Eşleştiriliyor</string>
     <string name="pair_pc_offline">Bilgisayar çevrimdışı</string>
-    <string name="pairing">Eşleştiriliyor…</string>
     <string name="nettest_title_waiting">Ağ Bağlantısı Test Ediliyor</string>
     <string name="pcview_menu_details">Ayrıntıları Görüntüle</string>
     <string name="pcview_menu_test_network">Ağ Bağlantısını Test Et</string>
-    <string name="pcview_menu_delete_pc">PC\'yi sil</string>
-    <string name="pcview_menu_unpair_pc">Eşleşmeyi kaldır</string>
-    <string name="pcview_menu_pair_pc">PC ile eşle</string>
-    <string name="pcview_menu_app_list">Bütün Uygulamaları Göster</string>
-    <string name="pcview_menu_header_unknown">Yenileniyor</string>
-    <string name="pcview_menu_header_offline">Çevrimdışı</string>
-    <string name="pcview_menu_header_online">Çevrimiçi</string>
     <string name="scut_pc_not_found">PC bulunamadı</string>
     <string name="scut_not_paired">PC eşleştirilmedi</string>
     <string name="scut_deleted_pc">PC silindi</string>
@@ -49,11 +37,9 @@
 \n</string>
     <string name="nettest_text_blocked">Cihazınızın mevcut ağ bağlantısı Moonlight\'ı engelliyor. Bu ağa bağlıyken internet üzerinden yayın akışı çalışmayabilir.</string>
     <string name="pair_pc_ingame">Bilgisayar şu anda bir oyunda. Eşleştirmeden önce oyunu kapatmalısınız.</string>
-    <string name="pair_pairing_msg">Lütfen hedef bilgisayarda aşağıdaki PIN kodunu girin:</string>
     <string name="pair_already_in_progress">Eşleştirme zaten devam ediyor</string>
     <string name="wol_pc_online">Bilgisayar çevrimiçi</string>
     <string name="wol_no_mac">Kayıtlı bir MAC adresi olmadığından bilgisayar uyandırılamıyor</string>
-    <string name="wol_waking_pc">Bilgisayar uyandırılıyor…</string>
     <string name="wol_fail">Yerel Ağda Uyandırma paketleri gönderilemedi</string>
     <string name="wol_waking_msg">Bilgisayarınızın uyanması birkaç saniye sürebilir. Eğer uyanmazsa, Yerel Ağda Uyandırma için doğru şekilde yapılandırıldığından emin olun.</string>
     <string name="unpair_fail">Eşleşme kaldırılamadı</string>
@@ -87,34 +73,11 @@
     <string name="conn_terminated_title">Bağlantı sonlandırıldı</string>
     <string name="conn_terminated_msg">Bağlantı sonlandırıldı.</string>
     <string name="yes">Evet</string>
-    <string name="lost_connection">Bilgisayar ile bağlantı kesildi</string>
     <string name="help">Yardım</string>
-    <string name="delete_pc_msg">Bu bilgisayarı silmek istediğinizden emin misiniz\?</string>
-    <string name="slow_connection_msg">Bilgisayara yavaş bağlantı
-\nBit hızınızı düşürün</string>
-    <string name="poor_connection_msg">Bilgisayar ile zayıf bağlantı</string>
-    <string name="perf_overlay_streamdetails">Video akışı: %1$s %2$.2f FPS</string>
-    <string name="perf_overlay_decoder">Kod çözücü: %1$s</string>
-    <string name="perf_overlay_incomingfps">Ağdan gelen kare hızı: %1$.2f FPS</string>
-    <string name="perf_overlay_renderingfps">İşleme kare hızı: %1$.2f FPS</string>
-    <string name="perf_overlay_netdrops">Ağ bağlantınız tarafından düşen kare sayısı: %1$.2f%%</string>
-    <string name="perf_overlay_dectime">Ortalama kod çözme süresi: %1$.2f ms</string>
-    <string name="applist_menu_resume">Oturumu Sürdür</string>
-    <string name="applist_menu_quit">Oturumu Sonlandır</string>
-    <string name="applist_menu_quit_and_start">Mevcut Oyundan Çık ve Başlat</string>
-    <string name="applist_menu_cancel">İptal</string>
     <string name="applist_menu_details">Ayrıntıları Göster</string>
-    <string name="applist_menu_scut">Kısayol Oluştur</string>
-    <string name="applist_menu_tv_channel">Kanala Ekle</string>
-    <string name="applist_menu_hide_app">Uygulamayı Gizle</string>
-    <string name="applist_refresh_title">Uygulama Listesi</string>
     <string name="applist_quit_success">Başarıyla çıkıldı</string>
-    <string name="applist_refresh_error_msg">Uygulama listesi alınamadı</string>
-    <string name="applist_quit_app">Çıkılıyor</string>
     <string name="applist_quit_fail">Çıkılamadı</string>
     <string name="applist_quit_confirmation">Çalışan uygulamadan çıkmak istediğinizden emin misiniz\? Kaydedilmemiş tüm veriler kaybolacaktır.</string>
-    <string name="applist_details_id">Uygulama kimliği:</string>
-    <string name="msg_add_pc">Bilgisayara bağlanıyor…</string>
     <string name="addpc_success">Bilgisayar başarıyla eklendi</string>
     <string name="addpc_fail">Belirtilen bilgisayara bağlanılamıyor. Gerekli bağlantı noktalarına güvenlik duvarı üzerinden izin verildiğinden emin olun.</string>
     <string name="addpc_unknown_host">Bilgisayar adresi çözümlenemiyor. Adreste yazım hatası yapmadığınızdan emin olun.</string>
@@ -125,14 +88,9 @@
     <string name="title_fps_list">Video kare hızı</string>
     <string name="title_seekbar_bitrate">Video bit hızı</string>
     <string name="summary_checkbox_touchscreen_trackpad">Etkinleştirilirse, dokunmatik ekran bir dokunmatik fare gibi davranır. Devre dışı bırakılırsa, dokunmatik ekran doğrudan fare imlecini kontrol eder.</string>
-    <string name="conn_establishing_msg">Bağlantı başlatılıyor</string>
     <string name="conn_metered">Uyarı: Aktif ağ bağlantınız ölçülüdür!</string>
     <string name="conn_client_latency">Ortalama kare kod çözme gecikmesi:</string>
     <string name="conn_client_latency_hw">donanım kod çözücü gecikmesi:</string>
-    <string name="pcview_menu_send_wol">Yerel ağdan uyandırma isteği gönder</string>
-    <string name="applist_refresh_msg">Uygulamalar yenileniyor…</string>
-    <string name="applist_refresh_error_title">Hata</string>
-    <string name="title_add_pc">Bilgisayarı manuel olarak Ekle</string>
     <string name="title_resolution_list">Video çözünürlüğü</string>
     <string name="summary_fps_list">Daha akıcı bir video akışı için artırın. Düşük uçlu cihazlarda daha iyi performans için azaltın.</string>
     <string name="resolution_prefix_native">Yerel</string>
@@ -151,12 +109,8 @@
     <string name="message_decoding_error">Moonlight, bu cihazın video kod çözücüsüyle uyumsuzluk nedeniyle çöktü. Kilitlenmeler devam ederse akış ayarlarını değiştirmeyi deneyin.</string>
     <string name="conn_hardware_latency">Ortalama donanım kod çözme gecikmesi:</string>
     <string name="title_decoding_reset">Video Ayarlarını Sıfırla</string>
-    <string name="searching_pc">Yerel ağınızdaki ana bilgisayarlar aranıyor…
-\n
-\n Sunshine ana bilgisayarınızda çalıştığından veya GeForce Experience SHIELD ayarlarında GameStream etkinleştirildiğinden emin olun.</string>
     <string name="applist_connect_msg">Bilgisayara bağlanıyor…</string>
     <string name="no">Hayır</string>
-    <string name="perf_overlay_netlatency">Ortalama ağ gecikmesi: %1$d ms (varyans: %2$d ms)</string>
     <string name="addpc_wrong_sitelocal">Bu adres doğru görünmüyor. İnternet üzerinden akış için yönlendiricinizin genel IP adresini kullanmanız gerekir.</string>
     <string name="text_native_res_dialog">Yerel çözünürlük ve/veya FPS, akış sunucusu tarafından desteklenmeyebilir. Muhtemelen ana bilgisayar için uygun bir özel ekran kipini el ile yapılandırmanız gerekecek.
 \n
@@ -175,13 +129,11 @@
     <string name="dialog_title_reset_osc">Düzeni Sıfırla</string>
     <string name="title_language_list">Dil</string>
     <string name="category_host_settings">Ana Bilgisayar Ayarları</string>
-    <string name="pair_pairing_help">Ana bilgisayarınız Sunshine çalıştırıyorsa PIN girmek için Sunshine web kullanıcı arayüzüne gidin.</string>
     <string name="frame_conversion_error">Ana bilgisayar önemli bir video kodlama hatası bildirdi.
 \n
 \nHDR kipi devre dışı bırakmayı, akış çözünürlüğünü değiştirmeyi veya ana bilgisayarın ekran çözünürlüğünü değiştirmeyi deneyin.</string>
     <string name="summary_enable_hdr">Oyun ve PC GPU desteklediğinde HDR akışı gerçekleştirin. HDR, HEVC Main 10 kodlama desteğine sahip bir GPU gerektirir.</string>
     <string name="error_code_prefix">Hata kodu:</string>
-    <string name="perf_overlay_hostprocessinglatency">Ana makine işleme gecikmesi asg/azm/ortalama: %1$.1f/%2$.1f/%3$.1f ms</string>
     <string name="fps_suffix_fps">FPS</string>
     <string name="title_native_fps_dialog">Yerel FPS Uyarısı</string>
     <string name="title_checkbox_enable_audiofx">Sistem ekolayzır desteğini etkinleştir</string>
@@ -200,7 +152,6 @@
     <string name="title_reset_osc">Kaydedilen ekran kontrolleri düzenini temizle</string>
     <string name="dialog_text_reset_osc">Kaydedilmiş ekran kontrolleri düzeninizi silmek istediğinizden emin misiniz?</string>
     <string name="toast_reset_osc_success">Ekrandaki kontroller varsayılana sıfırlandı</string>
-    <string name="title_osc_opacity">Ekrandaki kontrollerin saydamlığını değiştir</string>
     <string name="suffix_osc_opacity">%</string>
     <string name="category_ui_settings">Arayüz Ayarları</string>
     <string name="title_checkbox_enable_pip">Resim İçinde Resim gözlemci modunu etkinleştir</string>
@@ -215,23 +166,15 @@
     <string name="title_checkbox_reduce_refresh_rate">Yenileme hızının azaltılmasına izin ver</string>
     <string name="summary_checkbox_reduce_refresh_rate">Daha düşük ekran yenileme hızları, bazı ek video gecikmeleri pahasına güç tasarrufu sağlayabilir</string>
     <string name="summary_checkbox_disable_warnings">Akış sırasında ekrandaki bağlantı uyarı mesajlarını devre dışı bırakın</string>
-    <string name="title_disable_frame_drop">Asla kare hızlarını düşürme</string>
     <string name="title_video_format">Çözücü ayarlarını değiştir</string>
     <string name="summary_video_format">Daha yeni çözücü bileşenleri, cihazınız destekliyorsa video bant genişliği gereksinimlerini azaltabilir. Ana yazılım veya GPU tarafından desteklenmiyorsa çözücü seçimleri göz ardı edilebilir.</string>
     <string name="title_enable_hdr">HDR etkinleştir (Deneysel)</string>
     <string name="title_full_range">Tam aralıklı videoyu zorla (Deneysel)</string>
     <string name="summary_full_range">Cihazınız tam kapsamlı video içeriğini düzgün şekilde görüntülemiyorsa, bu durum aydınlık ve karanlık alanlarda ayrıntı kaybına neden olacaktır.</string>
-    <string name="title_setup_guide">Kurulum rehberi</string>
     <string name="title_enable_post_stream_toast">Akıştan sonra gecikme mesajını göster</string>
-    <string name="category_help">Yardım</string>
     <string name="summary_enable_post_stream_toast">Akış sona erdikten sonra bir gecikme bilgi mesajı görüntüle</string>
-    <string name="summary_setup_guide">Oyun bilgisayarınızı akış için nasıl ayarlayacağınıza ilişkin talimatları görüntüleyin</string>
-    <string name="title_troubleshooting">Sorun giderme kılavuzu</string>
-    <string name="title_privacy_policy">Gizlilik politikası</string>
     <string name="resolution_480p">480p</string>
     <string name="resolution_1080p">1080p</string>
-    <string name="summary_troubleshooting">Yaygın akış sorunlarını teşhis etmeye ve düzeltmeye yönelik ipuçlarını görüntüle</string>
-    <string name="summary_privacy_policy">Moonlight gizlilik politikasını görüntüleyin</string>
     <string name="toast_controller_type_changed">Hareket sensörü taklidi nedeniyle oyun kumandası türü değiştirilebilir</string>
     <string name="audioconf_51surround">5.1 Surround Ses</string>
     <string name="audioconf_71surround">7.1 Surround Ses</string>
@@ -261,7 +204,6 @@
     <string name="title_checkbox_disable_warnings">Uyarı mesajlarını devre dışı bırak</string>
     <string name="resolution_prefix_native_landscape">(Manzara)</string>
     <string name="resolution_prefix_native_portrait">(Portre)</string>
-    <string name="summary_disable_frame_drop">Bazı cihazlarda mikro kekemeliği azaltabilir ancak gecikmeyi artırabilir</string>
     <string name="resolution_360p">360p</string>
     <string name="pcview_menu_eol">NVIDIA GameStream Hizmet Şartları</string>
     <string name="resolution_720p">720p</string>

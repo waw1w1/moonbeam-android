@@ -192,18 +192,8 @@ public class PreferenceConfiguration {
     }
 
     public static boolean isSquarishScreen(Display display) {
-        int width, height;
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            width = display.getMode().getPhysicalWidth();
-            height = display.getMode().getPhysicalHeight();
-        }
-        else {
-            width = display.getWidth();
-            height = display.getHeight();
-        }
-
-        return isSquarishScreen(width, height);
+        Display.Mode mode = display.getMode();
+        return isSquarishScreen(mode.getPhysicalWidth(), mode.getPhysicalHeight());
     }
 
     private static String convertFromLegacyResolutionString(String resString) {
@@ -333,11 +323,8 @@ public class PreferenceConfiguration {
                 return false;
             }
 
-            // API 21 uses LEANBACK instead of TELEVISION
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
-                if (manager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
-                    return false;
-                }
+            if (manager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
+                return false;
             }
         }
 

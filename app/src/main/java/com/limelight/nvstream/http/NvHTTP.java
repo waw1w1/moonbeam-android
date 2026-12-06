@@ -1,6 +1,5 @@
 package com.limelight.nvstream.http;
 
-import android.os.Build;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -25,9 +24,7 @@ import java.security.cert.X509Certificate;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedList;
-import java.util.ListIterator;
 import java.util.Set;
-import java.util.Stack;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -38,8 +35,6 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
-import javax.net.ssl.SSLSocket;
-import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509KeyManager;
@@ -64,7 +59,6 @@ import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 
-
 public class NvHTTP {
     private String uniqueId;
     private PairingManager pm;
@@ -81,7 +75,7 @@ public class NvHTTP {
     private HttpUrl baseUrlHttp;
 
     private int httpsPort;
-    
+
     private OkHttpClient httpClientLongConnectTimeout;
     private OkHttpClient httpClientLongConnectNoReadTimeout;
     private OkHttpClient httpClientShortConnectTimeout;
@@ -206,7 +200,7 @@ public class NvHTTP {
 
         return new HttpUrl.Builder().scheme("https").host(baseUrlHttp.host()).port(httpsPort).build();
     }
-    
+
     public NvHTTP(ComputerDetails.AddressTuple address, int httpsPort, String uniqueId, X509Certificate serverCert, LimelightCryptoProvider cryptoProvider) throws IOException {
         // Use the same UID for all Moonlight clients so we can quit games
         // started by other Moonlight clients.
@@ -248,19 +242,13 @@ public class NvHTTP {
     // exact response, never the previous attempt's pairing state or capabilities.
     private volatile ResponseFields lastServerInfo;
 
-    private static final class ResponseFields {
+    static final class ResponseFields {
         final String xml;
         final HashMap<String, String> fields = new HashMap<>();
 
         ResponseFields(String xml) throws IOException, XmlPullParserException {
             this.xml = xml;
-            XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
-            factory.setNamespaceAware(true);
-            XmlPullParser parser = factory.newPullParser();
-            parser.setInput(new StringReader(xml));
-            parser.nextTag();
-            parser.require(XmlPullParser.START_TAG, null, "root");
-            verifyResponseStatus(parser);
+            XmlPullParser parser = openResponse(new StringReader(xml));
             String tag = null;
             for (int event = parser.next(); event != XmlPullParser.END_DOCUMENT; event = parser.next()) {
                 if (event == XmlPullParser.START_TAG) {
@@ -288,16 +276,22 @@ public class NvHTTP {
         return parsed.get(tag, required);
     }
 
-    static String getXmlString(String xml, String tag, boolean required) throws XmlPullParserException, IOException {
-        return new ResponseFields(xml).get(tag, required);
-    }
+    private static XmlPullParser openResponse(Reader reader) throws IOException, XmlPullParserException {
+        XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
+        factory.setNamespaceAware(true);
+        XmlPullParser xpp = factory.newPullParser();
+        xpp.setInput(reader);
+        xpp.nextTag();
+        xpp.require(XmlPullParser.START_TAG, null, "root");
 
-    private static void verifyResponseStatus(XmlPullParser xpp) throws HostHttpResponseException {
-        // We use Long.parseLong() because in rare cases GFE can send back a status code of
-        // 0xFFFFFFFF, which will cause Integer.parseInt() to throw a NumberFormatException due
-        // to exceeding Integer.MAX_VALUE. We'll get the desired error code of -1 by just casting
-        // the resulting long into an int.
-        int statusCode = (int)Long.parseLong(xpp.getAttributeValue(XmlPullParser.NO_NAMESPACE, "status_code"));
+        // GFE sometimes serializes -1 as unsigned 4294967295.
+        String code = xpp.getAttributeValue(XmlPullParser.NO_NAMESPACE, "status_code");
+        int statusCode;
+        try {
+            statusCode = (int) Long.parseLong(code);
+        } catch (NumberFormatException e) {
+            throw new XmlPullParserException("Invalid host response status: " + code, xpp, e);
+        }
         if (statusCode != 200) {
             String statusMsg = xpp.getAttributeValue(XmlPullParser.NO_NAMESPACE, "status_message");
             if (statusCode == -1 && "Invalid".equals(statusMsg)) {
@@ -308,8 +302,9 @@ public class NvHTTP {
             }
             throw new HostHttpResponseException(statusCode, statusMsg);
         }
+        return xpp;
     }
-    
+
     public String getServerInfo(boolean likelyOnline) throws IOException, XmlPullParserException {
         return getServerInfo(likelyOnline, 0);
     }
@@ -319,7 +314,7 @@ public class NvHTTP {
 
         // If we believe the PC is online, give it a little extra time to respond
         OkHttpClient client = likelyOnline ? httpClientLongConnectTimeout : httpClientShortConnectTimeout;
-        
+
         //
         // TODO: Shield Hub uses HTTP for this and is able to get an accurate PairStatus with HTTP.
         // For some reason, we always see PairStatus is 0 over HTTP and only 1 over HTTPS. It looks
@@ -408,7 +403,7 @@ public class NvHTTP {
 
         return details;
     }
-    
+
     public ComputerDetails getComputerDetails(boolean likelyOnline) throws IOException, XmlPullParserException {
         return getComputerDetails(getServerInfo(likelyOnline));
     }
@@ -457,16 +452,16 @@ public class NvHTTP {
         Response response = call.execute();
 
         ResponseBody body = response.body();
-        
+
         if (response.isSuccessful()) {
             return body;
         }
-        
+
         // Unsuccessful, so close the response body
         if (body != null) {
             body.close();
         }
-        
+
         if (response.code() == 404) {
             throw new FileNotFoundException(call.request().url().toString());
         }
@@ -506,7 +501,7 @@ public class NvHTTP {
                 LimeLog.warning(getCompleteUrl(baseUrl, path, query)+" -> "+e.getMessage());
                 e.printStackTrace();
             }
-            
+
             throw e;
         } finally {
             synchronized (pendingTextRequests) {
@@ -539,7 +534,7 @@ public class NvHTTP {
         return serverField(serverInfo, "PairStatus", true).equals("1") ?
                 PairState.PAIRED : PairState.NOT_PAIRED;
     }
-    
+
     public long getServerCodecModeSupport(String serverInfo) throws XmlPullParserException, IOException {
         String modes = serverField(serverInfo, "ServerCodecModeSupport", false);
         return modes == null ? 0 : Long.parseLong(modes);
@@ -549,7 +544,7 @@ public class NvHTTP {
         // ServerCodecModeSupport wasn't present on old GFE versions
         return serverField(serverInfo, "GfeVersion", false);
     }
-    
+
     public boolean supports4K(String serverInfo) throws XmlPullParserException, IOException {
         // Only allow 4K on GFE 3.x. GfeVersion wasn't present on very old versions of GFE.
         String version = getGfeVersion(serverInfo);
@@ -586,28 +581,10 @@ public class NvHTTP {
     }
 
     /**
-     * Get an app by ID
-     * @param appId The ID of the app
-     * @see #getAppByName(String) for alternative.
-     * @return app details, or null if no app with that ID exists
-     */
-    public NvApp getAppById(int appId) throws IOException, XmlPullParserException {
-        LinkedList<NvApp> appList = getAppList();
-        for (NvApp appFromList : appList) {
-            if (appFromList.getAppId() == appId) {
-                return appFromList;
-            }
-        }
-        return null;
-    }
-
-    /**
      * Get an app by name
      * NOTE: It is perfectly valid for multiple apps to have the same name,
      * this function will only return the first one it finds.
-     * Consider using getAppById instead.
      * @param appName The name of the app
-     * @see #getAppById(int) for alternative.
      * @return app details, or null if no app with that name exists
      */
     public NvApp getAppByName(String appName) throws IOException, XmlPullParserException {
@@ -623,73 +600,45 @@ public class NvHTTP {
     public PairingManager getPairingManager() {
         return pm;
     }
-    
-    public static LinkedList<NvApp> getAppListByReader(Reader r) throws XmlPullParserException, IOException {
-        XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
-        factory.setNamespaceAware(true);
-        XmlPullParser xpp = factory.newPullParser();
 
-        xpp.setInput(r);
-        int eventType = xpp.getEventType();
-        LinkedList<NvApp> appList = new LinkedList<NvApp>();
-        Stack<String> currentTag = new Stack<String>();
-        boolean rootTerminated = false;
-
-        while (eventType != XmlPullParser.END_DOCUMENT) {
-            switch (eventType) {
-            case (XmlPullParser.START_TAG):
-                if (xpp.getName().equals("root")) {
-                    verifyResponseStatus(xpp);
+    public static LinkedList<NvApp> getAppListByReader(Reader reader) throws XmlPullParserException, IOException {
+        XmlPullParser xml = openResponse(reader);
+        LinkedList<NvApp> apps = new LinkedList<>();
+        NvApp app = null;
+        int appDepth = 0;
+        String field = null;
+        boolean rootClosed = false;
+        for (int event = xml.next(); event != XmlPullParser.END_DOCUMENT; event = xml.next()) {
+            if (event == XmlPullParser.START_TAG) {
+                if ("App".equals(xml.getName()) && app == null) {
+                    app = new NvApp();
+                    appDepth = xml.getDepth();
                 }
-                currentTag.push(xpp.getName());
-                if (xpp.getName().equals("App")) {
-                    appList.addLast(new NvApp());
+                field = xml.getDepth() == appDepth + 1 ? xml.getName() : null;
+            } else if (event == XmlPullParser.TEXT && app != null && field != null) {
+                switch (field) {
+                    case "AppTitle" -> app.setAppName(xml.getText());
+                    case "ID" -> app.setAppId(xml.getText());
+                    case "IsHdrSupported" -> app.setHdrSupported("1".equals(xml.getText()));
                 }
-                break;
-            case (XmlPullParser.END_TAG):
-                currentTag.pop();
-                if (xpp.getName().equals("root")) {
-                    rootTerminated = true;
+            } else if (event == XmlPullParser.END_TAG) {
+                field = null;
+                if (app != null && xml.getDepth() == appDepth) {
+                    if (app.isInitialized()) apps.add(app);
+                    else LimeLog.warning("GFE returned incomplete app: " + app.getAppName());
+                    app = null;
                 }
-                break;
-            case (XmlPullParser.TEXT):
-                NvApp app = appList.getLast();
-                if (currentTag.peek().equals("AppTitle")) {
-                    app.setAppName(xpp.getText());
-                } else if (currentTag.peek().equals("ID")) {
-                    app.setAppId(xpp.getText());
-                } else if (currentTag.peek().equals("IsHdrSupported")) {
-                    app.setHdrSupported(xpp.getText().equals("1"));
-                }
-                break;
-            }
-            eventType = xpp.next();
-        }
-        
-        // Throw a malformed XML exception if we've not seen the root tag ended
-        if (!rootTerminated) {
-            throw new XmlPullParserException("Malformed XML: Root tag was not terminated");
-        }
-        
-        // Ensure that all apps in the list are initialized
-        ListIterator<NvApp> i = appList.listIterator();
-        while (i.hasNext()) {
-            NvApp app = i.next();
-            
-            // Remove uninitialized apps
-            if (!app.isInitialized()) {
-                LimeLog.warning("GFE returned incomplete app: "+app.getAppId()+" "+app.getAppName());
-                i.remove();
+                if (xml.getDepth() == 1) rootClosed = true;
             }
         }
-        
-        return appList;
+        if (!rootClosed) throw new XmlPullParserException("Malformed XML: Root tag was not terminated");
+        return apps;
     }
-    
+
     public String getAppListRaw() throws IOException {
         return openHttpConnectionToString(httpClientLongConnectTimeout, getHttpsUrl(true), "applist");
     }
-    
+
     public LinkedList<NvApp> getAppList() throws HostHttpResponseException, IOException, XmlPullParserException {
         if (verbose) {
             // Use the raw function so the app list is printed
@@ -715,16 +664,16 @@ public class NvHTTP {
     public void unpair() throws IOException {
         openHttpConnectionToString(httpClientLongConnectTimeout, baseUrlHttp, "unpair");
     }
-    
+
     public InputStream getBoxArt(NvApp app) throws IOException {
         ResponseBody resp = openHttpConnection(httpClientLongConnectTimeout, getHttpsUrl(true), "appasset", "appid=" + app.getAppId() + "&AssetType=2&AssetIdx=0");
         return resp.byteStream();
     }
-    
+
     public int getServerMajorVersion(String serverInfo) throws XmlPullParserException, IOException {
         return getServerAppVersionQuad(serverInfo)[0];
     }
-    
+
     public int[] getServerAppVersionQuad(String serverInfo) throws XmlPullParserException, IOException {
         String serverVersion = getServerVersion(serverInfo);
         if (serverVersion == null) {
@@ -742,7 +691,7 @@ public class NvHTTP {
     }
 
     final private static char[] hexArray = "0123456789ABCDEF".toCharArray();
-    private static String bytesToHex(byte[] bytes) {
+    static String bytesToHex(byte[] bytes) {
         char[] hexChars = new char[bytes.length * 2];
         for ( int j = 0; j < bytes.length; j++ ) {
             int v = bytes[j] & 0xFF;
@@ -751,7 +700,7 @@ public class NvHTTP {
         }
         return new String(hexChars);
     }
-    
+
     public boolean supportsVideoRepair(String serverInfo) throws IOException, XmlPullParserException {
         return "1".equals(serverField(serverInfo, "SunshineVideoRepairVersion", false));
     }
@@ -817,7 +766,7 @@ public class NvHTTP {
             return false;
         }
     }
-    
+
     public void setSuperScreen(String query) throws IOException, XmlPullParserException {
         String xml = openHttpConnectionToString(httpClientLongConnectTimeout, getHttpsUrl(true), "superscreen", query);
         SuperScreenResponse.checkStatus(xml);
@@ -829,7 +778,7 @@ public class NvHTTP {
 
     private boolean quitApp(OkHttpClient client) throws IOException, XmlPullParserException {
         String xmlStr = openHttpConnectionToString(client, getHttpsUrl(true), "cancel");
-        if (getXmlString(xmlStr, "cancel", true).equals("0")) {
+        if (new ResponseFields(xmlStr).get("cancel", true).equals("0")) {
             return false;
         }
 

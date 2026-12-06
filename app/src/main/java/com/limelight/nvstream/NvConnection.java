@@ -7,7 +7,6 @@ import android.net.IpPrefix;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
-import android.net.NetworkInfo;
 import android.net.RouteInfo;
 import android.os.Build;
 
@@ -19,8 +18,6 @@ import java.nio.ByteBuffer;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
-import java.util.Timer;
-import java.util.TimerTask;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
@@ -101,7 +98,7 @@ public class NvConnection {
 
         this.isMonkey = ActivityManager.isUserAMonkey();
     }
-    
+
     private static SecretKey generateRiAesKey() {
         try {
             KeyGenerator keyGen = KeyGenerator.getInstance("AES");
@@ -115,7 +112,7 @@ public class NvConnection {
             throw new RuntimeException(e);
         }
     }
-    
+
     private static int generateRiKeyId() {
         return new SecureRandom().nextInt();
     }
@@ -160,91 +157,73 @@ public class NvConnection {
 
     private int detectServerConnectionType() {
         ConnectivityManager connMgr = (ConnectivityManager) appContext.getSystemService(Context.CONNECTIVITY_SERVICE);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            Network activeNetwork = connMgr.getActiveNetwork();
-            if (activeNetwork != null) {
-                NetworkCapabilities netCaps = connMgr.getNetworkCapabilities(activeNetwork);
-                if (netCaps != null) {
-                    if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
-                            !netCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
-                        // VPNs are treated as remote connections
-                        return StreamConfiguration.STREAM_CFG_REMOTE;
-                    }
-                    else if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
-                        // Cellular is always treated as remote to avoid any possible
-                        // issues with 464XLAT or similar technologies.
-                        return StreamConfiguration.STREAM_CFG_REMOTE;
-                    }
+        Network activeNetwork = connMgr.getActiveNetwork();
+        if (activeNetwork != null) {
+            NetworkCapabilities netCaps = connMgr.getNetworkCapabilities(activeNetwork);
+            if (netCaps != null) {
+                if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                        !netCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
+                    // VPNs are treated as remote connections
+                    return StreamConfiguration.STREAM_CFG_REMOTE;
                 }
-
-                // Check if the server address is on-link
-                LinkProperties linkProperties = connMgr.getLinkProperties(activeNetwork);
-                if (linkProperties != null) {
-                    InetAddress serverAddress;
-                    try {
-                        serverAddress = resolveServerAddress();
-                    } catch (IOException e) {
-                        e.printStackTrace();
-
-                        // We can't decide without being able to resolve the server address
-                        return StreamConfiguration.STREAM_CFG_AUTO;
-                    }
-
-                    // If the address is in the NAT64 prefix, always treat it as remote
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        IpPrefix nat64Prefix = linkProperties.getNat64Prefix();
-                        if (nat64Prefix != null && nat64Prefix.contains(serverAddress)) {
-                            return StreamConfiguration.STREAM_CFG_REMOTE;
-                        }
-                    }
-
-                    for (RouteInfo route : linkProperties.getRoutes()) {
-                        // Skip non-unicast routes (which are all we get prior to Android 13)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && route.getType() != RouteInfo.RTN_UNICAST) {
-                            continue;
-                        }
-
-                        // Find the first route that matches this address
-                        if (route.matches(serverAddress)) {
-                            // If there's no gateway, this is an on-link destination
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                // We want to use hasGateway() because getGateway() doesn't adhere
-                                // to documented behavior of returning null for on-link addresses.
-                                if (!route.hasGateway()) {
-                                    return StreamConfiguration.STREAM_CFG_LOCAL;
-                                }
-                            }
-                            else {
-                                // getGateway() is documented to return null for on-link destinations,
-                                // but it actually returns the unspecified address (0.0.0.0 or ::).
-                                InetAddress gateway = route.getGateway();
-                                if (gateway == null || gateway.isAnyLocalAddress()) {
-                                    return StreamConfiguration.STREAM_CFG_LOCAL;
-                                }
-                            }
-
-                            // We _should_ stop after the first matching route, but for some reason
-                            // Android doesn't always report IPv6 routes in descending order of
-                            // specificity and metric. To handle that case, we enumerate all matching
-                            // routes, assuming that an on-link route will always be preferred.
-                        }
-                    }
+                else if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                    // Cellular is always treated as remote to avoid any possible
+                    // issues with 464XLAT or similar technologies.
+                    return StreamConfiguration.STREAM_CFG_REMOTE;
                 }
             }
-        }
-        else {
-            NetworkInfo activeNetworkInfo = connMgr.getActiveNetworkInfo();
-            if (activeNetworkInfo != null) {
-                switch (activeNetworkInfo.getType()) {
-                    case ConnectivityManager.TYPE_VPN:
-                    case ConnectivityManager.TYPE_MOBILE:
-                    case ConnectivityManager.TYPE_MOBILE_DUN:
-                    case ConnectivityManager.TYPE_MOBILE_HIPRI:
-                    case ConnectivityManager.TYPE_MOBILE_MMS:
-                    case ConnectivityManager.TYPE_MOBILE_SUPL:
-                    case ConnectivityManager.TYPE_WIMAX:
-                        // VPNs and cellular connections are always remote connections
+
+            // Check if the server address is on-link
+            LinkProperties linkProperties = connMgr.getLinkProperties(activeNetwork);
+            if (linkProperties != null) {
+                InetAddress serverAddress;
+                try {
+                    serverAddress = resolveServerAddress();
+                } catch (IOException e) {
+                    e.printStackTrace();
+
+                    // We can't decide without being able to resolve the server address
+                    return StreamConfiguration.STREAM_CFG_AUTO;
+                }
+
+                // If the address is in the NAT64 prefix, always treat it as remote
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    IpPrefix nat64Prefix = linkProperties.getNat64Prefix();
+                    if (nat64Prefix != null && nat64Prefix.contains(serverAddress)) {
                         return StreamConfiguration.STREAM_CFG_REMOTE;
+                    }
+                }
+
+                for (RouteInfo route : linkProperties.getRoutes()) {
+                    // Skip non-unicast routes (which are all we get prior to Android 13)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && route.getType() != RouteInfo.RTN_UNICAST) {
+                        continue;
+                    }
+
+                    // Find the first route that matches this address
+                    if (route.matches(serverAddress)) {
+                        // If there's no gateway, this is an on-link destination
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            // We want to use hasGateway() because getGateway() doesn't adhere
+                            // to documented behavior of returning null for on-link addresses.
+                            if (!route.hasGateway()) {
+                                return StreamConfiguration.STREAM_CFG_LOCAL;
+                            }
+                        }
+                        else {
+                            // getGateway() is documented to return null for on-link destinations,
+                            // but it actually returns the unspecified address (0.0.0.0 or ::).
+                            InetAddress gateway = route.getGateway();
+                            if (gateway == null || gateway.isAnyLocalAddress()) {
+                                return StreamConfiguration.STREAM_CFG_LOCAL;
+                            }
+                        }
+
+                        // We _should_ stop after the first matching route, but for some reason
+                        // Android doesn't always report IPv6 routes in descending order of
+                        // specificity and metric. To handle that case, we enumerate all matching
+                        // routes, assuming that an on-link route will always be preferred.
+                    }
                 }
             }
         }
@@ -252,7 +231,7 @@ public class NvConnection {
         // If we can't determine the connection type, let moonlight-common-c decide.
         return StreamConfiguration.STREAM_CFG_AUTO;
     }
-    
+
     private boolean startApp(NvConnectionListener listener) throws XmlPullParserException, IOException
     {
         int remote = context.streamConfig.getRemote();
@@ -291,7 +270,7 @@ public class NvConnection {
         }
 
         String serverInfo = h.getServerInfo(true);
-        
+
         context.serverAppVersion = h.getServerVersion(serverInfo);
         if (context.serverAppVersion == null) {
             context.connListener.displayMessage("Server version malformed");
@@ -318,7 +297,7 @@ public class NvConnection {
 
         // May be missing for older servers
         context.serverGfeVersion = h.getGfeVersion(serverInfo);
-                
+
         if (details.pairState != PairingManager.PairState.PAIRED) {
             context.connListener.displayMessage("Device not paired with computer");
             return false;
@@ -331,11 +310,11 @@ public class NvConnection {
             context.connListener.displayTransientMessage("Your PC GPU does not support streaming HDR. The stream will be SDR.");
             context.negotiatedHdr = false;
         }
-        
+
         //
         // Decide on negotiated stream parameters now
         //
-        
+
         // Check for a supported stream resolution
         if ((context.streamConfig.getWidth() > 4096 || context.streamConfig.getHeight() > 4096) &&
                 (context.serverCodecModeSupport & 0x200) == 0 && context.isNvidiaServerSoftware) {
@@ -350,7 +329,7 @@ public class NvConnection {
         else if (context.streamConfig.getHeight() >= 2160 && !h.supports4K(serverInfo)) {
             // Client wants 4K but the server can't do it
             context.connListener.displayTransientMessage("You must update GeForce Experience to stream in 4K. The stream will be 1080p.");
-            
+
             // Lower resolution to 1080p
             context.negotiatedWidth = 1920;
             context.negotiatedHeight = 1080;
@@ -476,7 +455,7 @@ public class NvConnection {
 
         return launchNotRunningApp(h, context, context.streamConfig.getApp().getAppId());
     }
-    
+
     private boolean launchNotRunningApp(NvHTTP h, ConnectionContext context, int appId)
             throws IOException, XmlPullParserException {
         if (isStartCancelled()) return false;
@@ -485,9 +464,9 @@ public class NvConnection {
             context.connListener.displayMessage("Failed to launch application");
             return false;
         }
-        
+
         LimeLog.info("Launched new game session");
-        
+
         return true;
     }
 
@@ -568,7 +547,7 @@ public class NvConnection {
             }
         }).start();
     }
-    
+
     public void sendMouseMove(final short deltaX, final short deltaY)
     {
         if (!isMonkey) {
@@ -596,14 +575,14 @@ public class NvConnection {
             MoonBridge.sendMouseButton(MouseButtonPacket.PRESS_EVENT, mouseButton);
         }
     }
-    
+
     public void sendMouseButtonUp(final byte mouseButton)
     {
         if (!isMonkey) {
             MoonBridge.sendMouseButton(MouseButtonPacket.RELEASE_EVENT, mouseButton);
         }
     }
-    
+
     public void sendControllerInput(final short controllerNumber,
             final short activeGamepadMask, final int buttonFlags,
             final byte leftTrigger, final byte rightTrigger,
@@ -621,7 +600,7 @@ public class NvConnection {
             MoonBridge.sendKeyboardInput(keyMap, keyDirection, modifier, flags);
         }
     }
-    
+
     public void sendMouseScroll(final byte scrollClicks) {
         if (!isMonkey) {
             MoonBridge.sendMouseHighResScroll((short)(scrollClicks * 120)); // WHEEL_DELTA

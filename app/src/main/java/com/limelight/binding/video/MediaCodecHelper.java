@@ -23,10 +23,9 @@ import android.media.MediaFormat;
 import android.os.Build;
 
 import com.limelight.LimeLog;
-import com.limelight.preferences.PreferenceConfiguration;
 
 public class MediaCodecHelper {
-    
+
     private static final List<String> preferredDecoders;
 
     private static final List<String> blacklistedDecoderPrefixes;
@@ -83,7 +82,7 @@ public class MediaCodecHelper {
     static {
         preferredDecoders = new LinkedList<>();
     }
-    
+
     static {
         blacklistedDecoderPrefixes = new LinkedList<>();
 
@@ -107,7 +106,7 @@ public class MediaCodecHelper {
         blacklistedDecoderPrefixes.add("OMX.qcom.video.decoder.hevcswvdec");
         blacklistedDecoderPrefixes.add("OMX.SEC.hevc.sw.dec");
     }
-    
+
     static {
         // If a decoder qualifies for reference frame invalidation,
         // these entries will be ignored for those decoders.
@@ -428,7 +427,7 @@ public class MediaCodecHelper {
                 }
             }
         }
-        
+
         return false;
     }
 
@@ -487,8 +486,7 @@ public class MediaCodecHelper {
         //
         // NB: Even on Android 10, this optimization still provides significant
         // performance gains on Pixel 2.
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-                isDecoderInList(qualcommDecoderPrefixes, decoderName) &&
+        return isDecoderInList(qualcommDecoderPrefixes, decoderName) &&
                 !isAdreno620;
     }
 
@@ -534,7 +532,7 @@ public class MediaCodecHelper {
                 videoFormat.setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE);
                 setNewOption = true;
             }
-            else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            else {
                 videoFormat.setInteger(MediaFormat.KEY_PRIORITY, 0);
                 setNewOption = true;
             }
@@ -594,42 +592,18 @@ public class MediaCodecHelper {
         return setNewOption;
     }
 
-    public static boolean decoderSupportsFusedIdrFrame(MediaCodecInfo decoderInfo, String mimeType) {
-        // If adaptive playback is supported, we can submit new CSD together with a keyframe
+    public static boolean hasAdaptivePlaybackFeature(MediaCodecInfo decoder, String mime) {
         try {
-            if (decoderInfo.getCapabilitiesForType(mimeType).
-                    isFeatureSupported(CodecCapabilities.FEATURE_AdaptivePlayback)) {
-                LimeLog.info("Decoder supports fused IDR frames (FEATURE_AdaptivePlayback)");
-                return true;
-            }
+            return decoder.getCapabilitiesForType(mime).isFeatureSupported(CodecCapabilities.FEATURE_AdaptivePlayback);
         } catch (Exception e) {
-            // Tolerate buggy codecs
+            // Tolerate buggy codec implementations.
             e.printStackTrace();
-        }
-
-        return false;
-    }
-
-    public static boolean decoderSupportsAdaptivePlayback(MediaCodecInfo decoderInfo, String mimeType) {
-        if (isDecoderInList(blacklistedAdaptivePlaybackPrefixes, decoderInfo.getName())) {
-            LimeLog.info("Decoder blacklisted for adaptive playback");
             return false;
         }
+    }
 
-        try {
-            if (decoderInfo.getCapabilitiesForType(mimeType).
-                    isFeatureSupported(CodecCapabilities.FEATURE_AdaptivePlayback))
-            {
-                // This will make getCapabilities() return that adaptive playback is supported
-                LimeLog.info("Adaptive playback supported (FEATURE_AdaptivePlayback)");
-                return true;
-            }
-        } catch (Exception e) {
-            // Tolerate buggy codecs
-            e.printStackTrace();
-        }
-
-        return false;
+    public static boolean allowsAdaptivePlayback(String decoderName) {
+        return !isDecoderInList(blacklistedAdaptivePlaybackPrefixes, decoderName);
     }
 
     public static boolean decoderNeedsConstrainedHighProfile(String decoderName) {
@@ -639,7 +613,7 @@ public class MediaCodecHelper {
     public static boolean decoderCanDirectSubmit(String decoderName) {
         return isDecoderInList(directSubmitPrefixes, decoderName) && !isExynos4Device();
     }
-    
+
     public static boolean decoderNeedsSpsBitstreamRestrictions(String decoderName) {
         return isDecoderInList(spsFixupBitstreamFixupDecoderPrefixes, decoderName);
     }
@@ -777,29 +751,7 @@ public class MediaCodecHelper {
 
         return infoList;
     }
-    
-    @SuppressWarnings("RedundantThrows")
-    public static String dumpDecoders() throws Exception {
-        String str = "";
-        for (MediaCodecInfo codecInfo : getMediaCodecList()) {
-            // Skip encoders
-            if (codecInfo.isEncoder()) {
-                continue;
-            }
-            
-            str += "Decoder: "+codecInfo.getName()+"\n";
-            for (String type : codecInfo.getSupportedTypes()) {
-                str += "\t"+type+"\n";
-                CodecCapabilities caps = codecInfo.getCapabilitiesForType(type);
-                
-                for (CodecProfileLevel profile : caps.profileLevels) {
-                    str += "\t\t"+profile.profile+" "+profile.level+"\n";
-                }
-            }
-        }
-        return str;
-    }
-    
+
     private static MediaCodecInfo findPreferredDecoder() {
         // This is a different algorithm than the other findXXXDecoder functions,
         // because we want to evaluate the decoders in our list's order
@@ -808,14 +760,14 @@ public class MediaCodecHelper {
         if (!initialized) {
             throw new IllegalStateException("MediaCodecHelper must be initialized before use");
         }
-        
+
         for (String preferredDecoder : preferredDecoders) {
             for (MediaCodecInfo codecInfo : getMediaCodecList()) {
                 // Skip encoders
                 if (codecInfo.isEncoder()) {
                     continue;
                 }
-                
+
                 // Check for preferred decoders
                 if (preferredDecoder.equalsIgnoreCase(codecInfo.getName())) {
                     LimeLog.info("Preferred decoder choice is "+codecInfo.getName());
@@ -823,7 +775,7 @@ public class MediaCodecHelper {
                 }
             }
         }
-        
+
         return null;
     }
 
@@ -844,7 +796,7 @@ public class MediaCodecHelper {
 
         return false;
     }
-    
+
     public static MediaCodecInfo findFirstDecoder(String mimeType) {
         for (MediaCodecInfo codecInfo : getMediaCodecList()) {
             // Skip encoders
@@ -858,7 +810,7 @@ public class MediaCodecHelper {
                     continue;
                 }
             }
-            
+
             // Find a decoder that supports the specified video format
             for (String mime : codecInfo.getSupportedTypes()) {
                 if (mime.equalsIgnoreCase(mimeType)) {
@@ -872,17 +824,17 @@ public class MediaCodecHelper {
                 }
             }
         }
-        
+
         return null;
     }
-    
+
     public static MediaCodecInfo findProbableSafeDecoder(String mimeType, int requiredProfile) {
         // First look for a preferred decoder by name
         MediaCodecInfo info = findPreferredDecoder();
         if (info != null) {
             return info;
         }
-        
+
         // Now look for decoders we know are safe
         try {
             // If this function completes, it will determine if the decoder is safe
@@ -955,10 +907,10 @@ public class MediaCodecHelper {
                 }
             }
         }
-        
+
         return null;
     }
-    
+
     public static String readCpuinfo() throws Exception {
         StringBuilder cpuInfo = new StringBuilder();
         try (final BufferedReader br = new BufferedReader(new FileReader(new File("/proc/cpuinfo")))) {
@@ -972,22 +924,22 @@ public class MediaCodecHelper {
             return cpuInfo.toString();
         }
     }
-    
+
     private static boolean stringContainsIgnoreCase(String string, String substring) {
         return string.toLowerCase(Locale.ENGLISH).contains(substring.toLowerCase(Locale.ENGLISH));
     }
-    
+
     public static boolean isExynos4Device() {
         try {
             // Try reading CPU info too look for 
             String cpuInfo = readCpuinfo();
-            
+
             // SMDK4xxx is Exynos 4 
             if (stringContainsIgnoreCase(cpuInfo, "SMDK4")) {
                 LimeLog.info("Found SMDK4 in /proc/cpuinfo");
                 return true;
             }
-            
+
             // If we see "Exynos 4" also we'll count it
             if (stringContainsIgnoreCase(cpuInfo, "Exynos 4")) {
                 LimeLog.info("Found Exynos 4 in /proc/cpuinfo");
@@ -996,7 +948,7 @@ public class MediaCodecHelper {
         } catch (Exception e) {
             e.printStackTrace();
         }
-        
+
         try {
             File systemDir = new File("/sys/devices/system");
             File[] files = systemDir.listFiles();
@@ -1011,7 +963,7 @@ public class MediaCodecHelper {
         } catch (Exception e) {
             e.printStackTrace();
         }
-        
+
         return false;
     }
 }

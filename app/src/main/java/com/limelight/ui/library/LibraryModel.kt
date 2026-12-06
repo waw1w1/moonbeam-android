@@ -9,7 +9,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import com.limelight.R
 import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.ui.data.AppUi
@@ -120,8 +119,6 @@ class LibraryModel(
         pendingSearchKeys.clear()
         clearFocusTick++
     }
-
-    var ambient: List<Color>? by mutableStateOf(null)
 
     var streamLaunch: Intent? by mutableStateOf(null)
         private set

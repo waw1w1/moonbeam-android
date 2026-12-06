@@ -80,7 +80,6 @@ class StreamOverlayHost private constructor(
     var revision by mutableIntStateOf(0)
         private set
     private var hasSuperScreen by mutableStateOf(false)
-    val superScreenAvailable get() = hasSuperScreen
     val configuredSuperScreen: SuperScreenConfig? get() {
         if (!hasSuperScreen) return null
         return hostId?.let { SuperScreenSettings.load(activity, it) }

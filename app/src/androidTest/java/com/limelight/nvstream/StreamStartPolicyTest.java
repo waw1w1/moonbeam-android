@@ -26,6 +26,7 @@ public final class StreamStartPolicyTest {
 
     public static void run(Context context) throws Exception {
         verifyFreshServerFields(context);
+        verifyAppList();
         verifyStart(context, "Normal start while idle", StreamStartPolicy.START_OR_RESUME,
                 false, OTHER_APP, true, "serverinfo", "launch:100");
         verifyStart(context, "Normal start with another app", StreamStartPolicy.START_OR_RESUME,
@@ -77,6 +78,22 @@ public final class StreamStartPolicyTest {
                     if (!expected.equals(host.audioExitQuery)) throw new AssertionError("Wrong exit audio policy: " + host.audioExitQuery);
                 }
             }
+        }
+    }
+
+    private static void verifyAppList() throws Exception {
+        String xml = "<root status_code=\"200\">\n <App><AppTitle>Desk &amp; TV</AppTitle><ID>7</ID>" +
+                "<IsHdrSupported>1</IsHdrSupported></App><App><AppTitle>Missing ID</AppTitle></App>" +
+                "<App><ID>8</ID><AppTitle>Desktop</AppTitle></App></root>";
+        List<NvApp> apps = NvHTTP.getAppListByReader(new java.io.StringReader(xml));
+        if (apps.size() != 2 || apps.get(0).getAppId() != 7 || !apps.get(0).isHdrSupported() ||
+                !"Desk & TV".equals(apps.get(0).getAppName()) || apps.get(1).getAppId() != 8 ||
+                apps.get(1).isHdrSupported()) throw new AssertionError("App fields or order changed");
+        try {
+            NvHTTP.getAppListByReader(new java.io.StringReader(xml.replace("</root>", "")));
+            throw new AssertionError("Truncated app list accepted");
+        } catch (org.xmlpull.v1.XmlPullParserException expected) {
+            // A partial response must not replace the cached list.
         }
     }
 

@@ -43,7 +43,6 @@ class CoverCache(private val context: Context) {
     private val failures = LruCache<Key, Long>(512)
     private val cacheLock = Any()
     private val hostGenerations = HashMap<String, Any>()
-    private var retryGeneration = 0
     // Requests for the same art share the disk file. Disjoint keys can still load in parallel.
     private val locks = Array(64) { Mutex() }
 
@@ -51,15 +50,6 @@ class CoverCache(private val context: Context) {
     private val diskIo = Dispatchers.IO.limitedParallelism(3)
     @OptIn(ExperimentalCoroutinesApi::class)
     private val netIo = Dispatchers.IO.limitedParallelism(3)
-
-    fun retryFailures(host: String? = null) = synchronized(cacheLock) {
-        retryGeneration++
-        if (host == null) {
-            failures.evictAll()
-        } else {
-            failures.snapshot().keys.filter { it.host == host }.forEach { failures.remove(it) }
-        }
-    }
 
     fun deleteHost(host: String) = synchronized(cacheLock) {
         hostGenerations.remove(host)
@@ -76,11 +66,10 @@ class CoverCache(private val context: Context) {
             hostGenerations.getOrPut(key.host) { Any() }
         }
         return locks[(key.hashCode() and Int.MAX_VALUE) % locks.size].withLock {
-            val generation = synchronized(cacheLock) {
+            synchronized(cacheLock) {
                 if (hostGenerations[key.host] !== hostGeneration) return@withLock Missing
                 memory.get(key)?.let { return@withLock it }
                 if ((failures.get(key) ?: 0L) > SystemClock.elapsedRealtime()) return@withLock Missing
-                retryGeneration
             }
             val fromDisk = withContext(diskIo) {
                 disk.loadBitmapFromCache(tuple, 1)?.let(::wrap)
@@ -127,9 +116,7 @@ class CoverCache(private val context: Context) {
                     memory.put(key, fromNetwork)
                     return@synchronized fromNetwork
                 }
-                if (retryGeneration == generation) {
-                    failures.put(key, SystemClock.elapsedRealtime() + RETRY_AFTER_MS)
-                }
+                failures.put(key, SystemClock.elapsedRealtime() + RETRY_AFTER_MS)
                 Missing
             }
         }

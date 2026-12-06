@@ -73,12 +73,6 @@ fun PanelHeader(
     }
 }
 
-/** Section title inside a panel (e.g.「即时生效」). */
-@Composable
-fun PanelSection(text: String) {
-    BasicText(text, style = Type.style(15.sp, FontWeight.Bold), modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 2.dp))
-}
-
 /** Free text inside a panel, such as host details or a test result. */
 @Composable
 fun PanelText(text: String, hub: FocusHub, scope: String, mono: Boolean = false, maxHeight: Dp = 360.dp) {

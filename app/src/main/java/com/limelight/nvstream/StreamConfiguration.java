@@ -9,7 +9,7 @@ public class StreamConfiguration {
     public static final int STREAM_CFG_LOCAL = 0;
     public static final int STREAM_CFG_REMOTE = 1;
     public static final int STREAM_CFG_AUTO = 2;
-    
+
     private NvApp app;
     private int width, height;
     private int refreshRate;
@@ -17,7 +17,6 @@ public class StreamConfiguration {
     private int clientRefreshRateX100;
     private int bitrate;
     private boolean sops;
-    private boolean enableAdaptiveResolution;
     private boolean playLocalAudio;
     private boolean muteHostAudioOnExit;
     private int maxPacketSize;
@@ -32,23 +31,23 @@ public class StreamConfiguration {
 
     public static class Builder {
         private StreamConfiguration config = new StreamConfiguration();
-        
+
         public StreamConfiguration.Builder setApp(NvApp app) {
             config.app = app;
             return this;
         }
-        
+
         public StreamConfiguration.Builder setRemoteConfiguration(int remote) {
             config.remote = remote;
             return this;
         }
-        
+
         public StreamConfiguration.Builder setResolution(int width, int height) {
             config.width = width;
             config.height = height;
             return this;
         }
-        
+
         public StreamConfiguration.Builder setRefreshRate(int refreshRate) {
             config.refreshRate = refreshRate;
             return this;
@@ -58,27 +57,22 @@ public class StreamConfiguration {
             config.launchRefreshRate = refreshRate;
             return this;
         }
-        
+
         public StreamConfiguration.Builder setBitrate(int bitrate) {
             config.bitrate = bitrate;
             return this;
         }
-        
+
         public StreamConfiguration.Builder setEnableSops(boolean enable) {
             config.sops = enable;
             return this;
         }
-        
-        public StreamConfiguration.Builder enableAdaptiveResolution(boolean enable) {
-            config.enableAdaptiveResolution = enable;
-            return this;
-        }
-        
+
         public StreamConfiguration.Builder enableLocalAudioPlayback(boolean enable) {
             config.playLocalAudio = enable;
             return this;
         }
-        
+
         public StreamConfiguration.Builder setMuteHostAudioOnExit(boolean mute) {
             config.muteHostAudioOnExit = mute;
             return this;
@@ -91,16 +85,6 @@ public class StreamConfiguration {
 
         public StreamConfiguration.Builder setAttachedGamepadMask(int attachedGamepadMask) {
             config.attachedGamepadMask = attachedGamepadMask;
-            return this;
-        }
-
-        public StreamConfiguration.Builder setAttachedGamepadMaskByCount(int gamepadCount) {
-            config.attachedGamepadMask = 0;
-            for (int i = 0; i < 4; i++) {
-                if (gamepadCount > i) {
-                    config.attachedGamepadMask |= 1 << i;
-                }
-            }
             return this;
         }
 
@@ -118,7 +102,7 @@ public class StreamConfiguration {
             config.audioConfiguration = audioConfig;
             return this;
         }
-        
+
         public StreamConfiguration.Builder setSupportedVideoFormats(int supportedVideoFormats) {
             config.supportedVideoFormats = supportedVideoFormats;
             return this;
@@ -138,7 +122,7 @@ public class StreamConfiguration {
             return config;
         }
     }
-    
+
     private StreamConfiguration() {
         // Set default attributes
         this.app = new NvApp("Steam");
@@ -150,20 +134,19 @@ public class StreamConfiguration {
         this.maxPacketSize = 1024;
         this.remote = STREAM_CFG_AUTO;
         this.sops = true;
-        this.enableAdaptiveResolution = false;
         this.audioConfiguration = MoonBridge.AUDIO_CONFIGURATION_STEREO;
         this.supportedVideoFormats = MoonBridge.VIDEO_FORMAT_H264;
         this.attachedGamepadMask = 0;
     }
-    
+
     public int getWidth() {
         return width;
     }
-    
+
     public int getHeight() {
         return height;
     }
-    
+
     public int getRefreshRate() {
         return refreshRate;
     }
@@ -171,11 +154,11 @@ public class StreamConfiguration {
     public int getLaunchRefreshRate() {
         return launchRefreshRate;
     }
-    
+
     public int getBitrate() {
         return bitrate;
     }
-    
+
     public int getMaxPacketSize() {
         return maxPacketSize;
     }
@@ -183,15 +166,11 @@ public class StreamConfiguration {
     public NvApp getApp() {
         return app;
     }
-    
+
     public boolean getSops() {
         return sops;
     }
-    
-    public boolean getAdaptiveResolutionEnabled() {
-        return enableAdaptiveResolution;
-    }
-    
+
     public boolean getMuteHostAudioOnExit() {
         return muteHostAudioOnExit;
     }
@@ -199,7 +178,7 @@ public class StreamConfiguration {
     public boolean getPlayLocalAudio() {
         return playLocalAudio;
     }
-    
+
     public int getRemote() {
         return remote;
     }
@@ -207,7 +186,7 @@ public class StreamConfiguration {
     public MoonBridge.AudioConfiguration getAudioConfiguration() {
         return audioConfiguration;
     }
-    
+
     public int getSupportedVideoFormats() {
         return supportedVideoFormats;
     }

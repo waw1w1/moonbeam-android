@@ -52,7 +52,6 @@ object Palette {
     val VideoSecondary = Color(0xFFD4E4F3)
     val VideoWarning = Color(0xFFFFC27D)
     val VideoDanger = Color(0xFFFFAAA2)
-    val Scrim = Color(8, 9, 13)
 
     val OfflineAmbient = listOf(Color(0xFFFBFCFF), Color(0xFF95BBE3), Color(0xFFB4ABDF), Color(0xFF9BD7D0))
 }
@@ -63,11 +62,9 @@ object Dimens {
     val Margin = 40.dp
     val ToolButtonW = 52.dp
     val ToolButtonH = 48.dp
-    val IconSize = 22.dp
     val HostListWidth = 372.dp
     val HostRowHeight = 64.dp
     val CoverW = 200.dp
-    val CoverH = 300.dp
     val CoverRadius = 20.dp
     val CoverRowGap = 30.dp
     val WallTop = 116.dp
@@ -76,9 +73,6 @@ object Dimens {
     val LensCoverPad = 8.dp
     val LensCoverRadius = 29.dp
     val LensSoftPad = 4.dp
-    val PillHeight = 52.dp
-    val RowMinHeight = 52.dp
-    val MinTouch = 48.dp
 }
 
 /** Spring parameters from the prototype (mass 1). */
@@ -88,11 +82,9 @@ object Springs {
     val LensSize = SpringParam(420f, 0.88f)
     val HostOpen = SpringParam(230f, 0.73f)
     val OrbPosition = SpringParam(280f, 0.63f)
-    val OrbOpen = SpringParam(210f, 0.76f)
     val OrbAlert = SpringParam(240f, 0.77f)
     val OrbShow = SpringParam(260f, 0.62f)
     val IslandHeight = SpringParam(260f, 0.84f)
-    val CoverFill = SpringParam(150f, 1.0f)
     /** CSS `cubic-bezier(.2,1.3,.35,1)` over 0.5s, used for the cover lift. */
     val CoverLift = SpringParam(300f, 0.62f)
 }
