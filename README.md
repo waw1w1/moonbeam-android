@@ -1,6 +1,6 @@
 <div align="center">
   <p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
-  <img src="https://raw.githubusercontent.com/waw1w1/moonlight-android/v12.2.27/store-assets/moonbeam.png" width="112" alt="Moonbeam">
+  <img src="store-assets/moonbeam.png" width="112" alt="Moonbeam">
   <h1>Moonbeam Android</h1>
   <p><strong>Play PC games and use your Windows desktop on your Android phone, tablet, or TV.</strong></p>
   <p>
@@ -9,11 +9,11 @@
     <a href="LICENSE.txt"><img src="https://img.shields.io/badge/License-GPLv3-F5B625" alt="GPLv3"></a>
   </p>
   <p>
-    <a href="https://github.com/waw1w1/moonlight-android/releases/latest"><strong>Download Moonbeam</strong></a> ·
+    <a href="https://github.com/waw1w1/moonbeam-android/releases/latest"><strong>Download Moonbeam</strong></a> ·
     <a href="https://github.com/waw1w1/sunbeam/releases">Download Sunbeam</a> ·
     <a href="#quick-start">Quick start</a> ·
     <a href="#host-compatibility">Host compatibility</a> ·
-    <a href="https://github.com/waw1w1/moonlight-android/issues">Report an issue</a>
+    <a href="https://github.com/waw1w1/moonbeam-android/issues">Report an issue</a>
   </p>
 </div>
 
@@ -22,7 +22,7 @@ Moonbeam is an independently maintained fork of [Moonlight Android](https://gith
 ## Quick start
 
 1. **Set up Sunbeam on your PC.** Choose a Windows x64 installer (`.exe`) with the virtual display and HID drivers from [Sunbeam releases](https://github.com/waw1w1/sunbeam/releases). On that PC, open the [Sunbeam web interface](https://localhost:47990) and create an account.
-2. **Install Moonbeam on Android.** Download the file ending in `-nonRoot.apk` from the [latest release](https://github.com/waw1w1/moonlight-android/releases/latest). Choose `-root.apk` only if your device is rooted and you need privileged input access.
+2. **Install Moonbeam on Android.** Download the file ending in `-nonRoot.apk` from the [latest release](https://github.com/waw1w1/moonbeam-android/releases/latest). Choose `-root.apk` only if your device is rooted and you need privileged input access.
 3. **Find your PC.** Connect both devices to the same local network for pairing. Select your PC in Moonbeam or enter its local IP address if it doesn’t appear.
 4. **Pair and stream.** On Sunbeam’s **PIN** page, enter the code displayed in Moonbeam. Return to Moonbeam and select **Connect to desktop**.
 
@@ -63,7 +63,7 @@ Compatible NVIDIA GameStream hosts also support basic streaming. If your host la
 
 ## Building
 
-1. To reproduce a release, check out its [tag](https://github.com/waw1w1/moonlight-android/releases). Run `git submodule update --init --recursive` at the project root, including after updating an existing checkout.
+1. To reproduce a release, check out its [tag](https://github.com/waw1w1/moonbeam-android/releases). Run `git submodule update --init --recursive` at the project root, including after updating an existing checkout.
 2. Configure the Android SDK in Android Studio or set `ANDROID_HOME`. Install the SDK and NDK versions specified in `app/build.gradle`.
 3. Run `./gradlew :app:assembleNonRootRelease` for a universal non-Root APK or use `:app:assembleRootRelease` for Root. On Windows, replace `./gradlew` with `gradlew.bat`.
 
@@ -81,7 +81,7 @@ Thanks to the original authors and contributors of [Moonlight Android](https://g
 Moonlight is the work of students at [Case Western](http://case.edu) and was
 started as a project at [MHacks](http://mhacks.org).
 
-Both variants use the moonlight-common-c PSA backend with [Mbed TLS 3.6.8](https://github.com/Mbed-TLS/mbedtls/tree/mbedtls-3.6.8) (Apache-2.0 OR GPL-2.0-or-later). See [stream_crypto_config.h](https://github.com/waw1w1/moonlight-android/blob/v12.2.27/app/src/main/jni/moonlight-core/stream_crypto_config.h).
+Both variants use the moonlight-common-c PSA backend with [Mbed TLS 3.6.8](https://github.com/Mbed-TLS/mbedtls/tree/mbedtls-3.6.8) (Apache-2.0 OR GPL-2.0-or-later). See [stream_crypto_config.h](app/src/main/jni/moonlight-core/stream_crypto_config.h).
 
 ## License
 
