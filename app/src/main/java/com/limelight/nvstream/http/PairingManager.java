@@ -7,6 +7,7 @@ import org.bouncycastle.crypto.params.KeyParameter;
 import org.xmlpull.v1.XmlPullParserException;
 
 import com.limelight.LimeLog;
+import com.limelight.nvstream.http.NvHTTP.ResponseFields;
 
 import java.security.cert.Certificate;
 import java.io.*;
@@ -14,6 +15,8 @@ import java.security.*;
 import java.security.cert.*;
 import java.util.Arrays;
 import java.util.Locale;
+
+import static com.limelight.nvstream.http.NvHTTP.bytesToHex;
 
 public class PairingManager {
 
@@ -40,17 +43,6 @@ public class PairingManager {
         this.pk = cryptoProvider.getClientPrivateKey();
     }
     
-    final private static char[] hexArray = "0123456789ABCDEF".toCharArray();
-    private static String bytesToHex(byte[] bytes) {
-        char[] hexChars = new char[bytes.length * 2];
-        for ( int j = 0; j < bytes.length; j++ ) {
-            int v = bytes[j] & 0xFF;
-            hexChars[j * 2] = hexArray[v >>> 4];
-            hexChars[j * 2 + 1] = hexArray[v & 0x0F];
-        }
-        return new String(hexChars);
-    }
-    
     private static byte[] hexToBytes(String s) {
         int len = s.length();
         if (len % 2 != 0) {
@@ -65,10 +57,14 @@ public class PairingManager {
         return data;
     }
     
-    private X509Certificate extractPlainCert(String text) throws XmlPullParserException, IOException
-    {
-        // Plaincert may be null if another client is already trying to pair
-        String certText = NvHTTP.getXmlString(text, "plaincert", false);
+    private ResponseFields pairingReply(String xml) throws IOException, XmlPullParserException {
+        ResponseFields reply = new ResponseFields(xml);
+        if ("1".equals(reply.get("paired", true))) return reply;
+        http.unpair();
+        return null;
+    }
+
+    private X509Certificate extractPlainCert(String certText) {
         if (certText != null) {
             byte[] certBytes = hexToBytes(certText);
 
@@ -160,9 +156,6 @@ public class PairingManager {
         return performBlockCipher(aesEngine, plaintextData);
     }
     
-    private static byte[] generateAesKey(PairingHashAlgorithm hashAlgo, byte[] keyData) {
-        return Arrays.copyOf(hashAlgo.hashData(keyData), 16);
-    }
     
     private static byte[] concatBytes(byte[] a, byte[] b) {
         byte[] c = new byte[a.length + b.length];
@@ -183,36 +176,32 @@ public class PairingManager {
     }
     
     public PairState pair(String serverInfo, String pin) throws IOException, XmlPullParserException {
-        PairingHashAlgorithm hashAlgo;
-
         int serverMajorVersion = http.getServerMajorVersion(serverInfo);
         LimeLog.info("Pairing with server generation: "+serverMajorVersion);
-        if (serverMajorVersion >= 7) {
-            // Gen 7+ uses SHA-256 hashing
-            hashAlgo = new Sha256PairingHash();
+        // The protocol switched from SHA-1 to SHA-256 in generation 7.
+        MessageDigest hashAlgo;
+        try {
+            hashAlgo = MessageDigest.getInstance(serverMajorVersion >= 7 ? "SHA-256" : "SHA-1");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
-        else {
-            // Prior to Gen 7, SHA-1 is used
-            hashAlgo = new Sha1PairingHash();
-        }
-        
+        int hashLength = serverMajorVersion >= 7 ? 32 : 20;
+
         // Generate a salt for hashing the PIN
         byte[] salt = generateRandomBytes(16);
 
         // Combine the salt and pin, then create an AES key from them
-        byte[] aesKey = generateAesKey(hashAlgo, saltPin(salt, pin));
+        byte[] aesKey = Arrays.copyOf(hashAlgo.digest(saltPin(salt, pin)), 16);
         
         // Send the salt and get the server cert. This doesn't have a read timeout
         // because the user must enter the PIN before the server responds
-        String getCert = http.executePairingCommand("phrase=getservercert&salt="+
+        ResponseFields getCert = pairingReply(http.executePairingCommand("phrase=getservercert&salt="+
                 bytesToHex(salt)+"&clientcert="+bytesToHex(pemCertBytes),
-                false);
-        if (!NvHTTP.getXmlString(getCert, "paired", true).equals("1")) {
-            return PairState.FAILED;
-        }
+                false));
+        if (getCert == null) return PairState.FAILED;
 
-        // Save this cert for retrieval later
-        serverCert = extractPlainCert(getCert);
+        // The certificate may be absent if another client is already pairing.
+        serverCert = extractPlainCert(getCert.get("plaincert", false));
         if (serverCert == null) {
             // Attempting to pair while another device is pairing will cause GFE
             // to give an empty cert in the response.
@@ -228,31 +217,25 @@ public class PairingManager {
         byte[] encryptedChallenge = encryptAes(randomChallenge, aesKey);
         
         // Send the encrypted challenge to the server
-        String challengeResp = http.executePairingCommand("clientchallenge="+bytesToHex(encryptedChallenge), true);
-        if (!NvHTTP.getXmlString(challengeResp, "paired", true).equals("1")) {
-            http.unpair();
-            return PairState.FAILED;
-        }
+        ResponseFields challengeResp = pairingReply(http.executePairingCommand("clientchallenge="+bytesToHex(encryptedChallenge), true));
+        if (challengeResp == null) return PairState.FAILED;
         
         // Decode the server's response and subsequent challenge
-        byte[] encServerChallengeResponse = hexToBytes(NvHTTP.getXmlString(challengeResp, "challengeresponse", true));
+        byte[] encServerChallengeResponse = hexToBytes(challengeResp.get("challengeresponse", true));
         byte[] decServerChallengeResponse = decryptAes(encServerChallengeResponse, aesKey);
         
-        byte[] serverResponse = Arrays.copyOfRange(decServerChallengeResponse, 0, hashAlgo.getHashLength());
-        byte[] serverChallenge = Arrays.copyOfRange(decServerChallengeResponse, hashAlgo.getHashLength(), hashAlgo.getHashLength() + 16);
+        byte[] serverResponse = Arrays.copyOfRange(decServerChallengeResponse, 0, hashLength);
+        byte[] serverChallenge = Arrays.copyOfRange(decServerChallengeResponse, hashLength, hashLength + 16);
         
         // Using another 16 bytes secret, compute a challenge response hash using the secret, our cert sig, and the challenge
         byte[] clientSecret = generateRandomBytes(16);
-        byte[] challengeRespHash = hashAlgo.hashData(concatBytes(concatBytes(serverChallenge, cert.getSignature()), clientSecret));
+        byte[] challengeRespHash = hashAlgo.digest(concatBytes(concatBytes(serverChallenge, cert.getSignature()), clientSecret));
         byte[] challengeRespEncrypted = encryptAes(challengeRespHash, aesKey);
-        String secretResp = http.executePairingCommand("serverchallengeresp="+bytesToHex(challengeRespEncrypted), true);
-        if (!NvHTTP.getXmlString(secretResp, "paired", true).equals("1")) {
-            http.unpair();
-            return PairState.FAILED;
-        }
+        ResponseFields secretResp = pairingReply(http.executePairingCommand("serverchallengeresp="+bytesToHex(challengeRespEncrypted), true));
+        if (secretResp == null) return PairState.FAILED;
         
         // Get the server's signed secret
-        byte[] serverSecretResp = hexToBytes(NvHTTP.getXmlString(secretResp, "pairingsecret", true));
+        byte[] serverSecretResp = hexToBytes(secretResp.get("pairingsecret", true));
         byte[] serverSecret = Arrays.copyOfRange(serverSecretResp, 0, 16);
         byte[] serverSignature = Arrays.copyOfRange(serverSecretResp, 16, serverSecretResp.length);
 
@@ -266,7 +249,7 @@ public class PairingManager {
         }
         
         // Ensure the server challenge matched what we expected (aka the PIN was correct)
-        byte[] serverChallengeRespHash = hashAlgo.hashData(concatBytes(concatBytes(randomChallenge, serverCert.getSignature()), serverSecret));
+        byte[] serverChallengeRespHash = hashAlgo.digest(concatBytes(concatBytes(randomChallenge, serverCert.getSignature()), serverSecret));
         if (!Arrays.equals(serverChallengeRespHash, serverResponse)) {
             // Cancel the pairing process
             http.unpair();
@@ -277,58 +260,12 @@ public class PairingManager {
         
         // Send the server our signed secret
         byte[] clientPairingSecret = concatBytes(clientSecret, signData(clientSecret, pk));
-        String clientSecretResp = http.executePairingCommand("clientpairingsecret="+bytesToHex(clientPairingSecret), true);
-        if (!NvHTTP.getXmlString(clientSecretResp, "paired", true).equals("1")) {
-            http.unpair();
-            return PairState.FAILED;
-        }
+        String clientSecretReply = http.executePairingCommand("clientpairingsecret=" + bytesToHex(clientPairingSecret), true);
+        if (pairingReply(clientSecretReply) == null) return PairState.FAILED;
         
         // Do the initial challenge (seems necessary for us to show as paired)
-        String pairChallenge = http.executePairingChallenge();
-        if (!NvHTTP.getXmlString(pairChallenge, "paired", true).equals("1")) {
-            http.unpair();
-            return PairState.FAILED;
-        }
+        if (pairingReply(http.executePairingChallenge()) == null) return PairState.FAILED;
 
         return PairState.PAIRED;
-    }
-    
-    private interface PairingHashAlgorithm {
-        int getHashLength();
-        byte[] hashData(byte[] data);
-    }
-    
-    private static class Sha1PairingHash implements PairingHashAlgorithm {
-        public int getHashLength() {
-            return 20;
-        }
-        
-        public byte[] hashData(byte[] data) {
-            try {
-                MessageDigest md = MessageDigest.getInstance("SHA-1");
-                return md.digest(data);
-            }
-            catch (NoSuchAlgorithmException e) {
-                e.printStackTrace();
-                throw new RuntimeException(e);
-            }
-        }
-    }
-    
-    private static class Sha256PairingHash implements PairingHashAlgorithm {
-        public int getHashLength() {
-            return 32;
-        }
-        
-        public byte[] hashData(byte[] data) {
-            try {
-                MessageDigest md = MessageDigest.getInstance("SHA-256");
-                return md.digest(data);
-            }
-            catch (NoSuchAlgorithmException e) {
-                e.printStackTrace();
-                throw new RuntimeException(e);
-            }
-        }
     }
 }

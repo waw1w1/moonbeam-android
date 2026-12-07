@@ -12,7 +12,7 @@ LOCAL_SRC_FILES := moonlight-common-c/src/AudioStream.c \
                    moonlight-common-c/src/ByteBuffer.c \
                    moonlight-common-c/src/Connection.c \
                    moonlight-common-c/src/ConnectionTester.c \
-                   moonlight-common-c/src/ControlStream.c \
+                   control_with_telemetry.c \
                    moonlight-common-c/src/FakeCallbacks.c \
                    moonlight-common-c/src/InputStream.c \
                    moonlight-common-c/src/LinkedBlockingQueue.c \
@@ -21,13 +21,12 @@ LOCAL_SRC_FILES := moonlight-common-c/src/AudioStream.c \
                    moonlight-common-c/src/PlatformCrypto.c \
                    moonlight-common-c/src/PlatformSockets.c \
                    moonlight-common-c/src/RtpAudioQueue.c \
-                   moonlight-common-c/src/RtpVideoQueue.c \
                    moonlight-common-c/src/RtspConnection.c \
                    moonlight-common-c/src/RtspParser.c \
                    moonlight-common-c/src/SdpGenerator.c \
                    moonlight-common-c/src/SimpleStun.c \
-                   moonlight-common-c/src/VideoDepacketizer.c \
-                   moonlight-common-c/src/VideoStream.c \
+                   depacketizer_with_repair.c \
+                   video_with_repair.c \
                    moonlight-common-c/nanors/deps/obl/oblas_common.c \
                    moonlight-common-c/nanors/deps/obl/oblas_lite.c \
                    moonlight-common-c/nanors/rs.c \
@@ -60,6 +59,11 @@ LOCAL_LDLIBS := -llog
 
 LOCAL_STATIC_LIBRARIES := libopus libcrypto cpufeatures
 LOCAL_LDFLAGS += -Wl,--exclude-libs,ALL
+# Pack the large relocation table of the statically linked crypto provider.
+# Android packed relocations are supported from API 23 (our minSdk).
+ifeq ($(NDK_DEBUG),0)
+LOCAL_LDFLAGS += -Wl,--pack-dyn-relocs=android,--icf=safe
+endif
 
 LOCAL_BRANCH_PROTECTION := standard
 

@@ -50,39 +50,8 @@ public class RelativeTouchContext implements TouchContext {
         }
     };
 
-    // Indexed by MouseButtonPacket.BUTTON_XXX - 1
-    private final Runnable[] buttonUpRunnables = new Runnable[] {
-            new Runnable() {
-                @Override
-                public void run() {
-                    conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT);
-                }
-            },
-            new Runnable() {
-                @Override
-                public void run() {
-                    conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_MIDDLE);
-                }
-            },
-            new Runnable() {
-                @Override
-                public void run() {
-                    conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_RIGHT);
-                }
-            },
-            new Runnable() {
-                @Override
-                public void run() {
-                    conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_X1);
-                }
-            },
-            new Runnable() {
-                @Override
-                public void run() {
-                    conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_X2);
-                }
-            }
-    };
+    private boolean tapReleasePending;
+    private final Runnable releaseTap = this::releaseTapButton;
 
     private static final int TAP_MOVEMENT_THRESHOLD = 20;
     private static final int TAP_DISTANCE_THRESHOLD = 25;
@@ -193,10 +162,15 @@ public class RelativeTouchContext implements TouchContext {
 
             // Release the mouse button in 100ms to allow for apps that use polling
             // to detect mouse button presses.
-            Runnable buttonUpRunnable = buttonUpRunnables[buttonIndex - 1];
-            handler.removeCallbacks(buttonUpRunnable);
-            handler.postDelayed(buttonUpRunnable, 100);
+            tapReleasePending = true;
+            handler.removeCallbacks(releaseTap);
+            handler.postDelayed(releaseTap, 100);
         }
+    }
+
+    private void releaseTapButton() {
+        tapReleasePending = false;
+        conn.sendMouseButtonUp(getMouseButtonIndex());
     }
 
     private void startDragTimer() {
@@ -308,10 +282,15 @@ public class RelativeTouchContext implements TouchContext {
 
         // Cancel the drag timer
         cancelDragTimer();
+        if (tapReleasePending) {
+            handler.removeCallbacks(releaseTap);
+            releaseTapButton();
+        }
 
         // If it was a confirmed drag, we'll need to raise the button now
         if (confirmedDrag) {
             conn.sendMouseButtonUp(getMouseButtonIndex());
+            confirmedDrag = false;
         }
     }
 

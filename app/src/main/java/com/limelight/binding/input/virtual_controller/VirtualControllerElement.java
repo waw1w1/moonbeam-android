@@ -4,11 +4,13 @@
 
 package com.limelight.binding.input.virtual_controller;
 
-import android.app.AlertDialog;
+import android.animation.ValueAnimator;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
+import android.view.animation.OvershootInterpolator;
 import android.util.DisplayMetrics;
 import android.view.MotionEvent;
 import android.view.View;
@@ -18,7 +20,6 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 public abstract class VirtualControllerElement extends View {
-    protected static boolean _PRINT_DEBUG_INFORMATION = false;
 
     public static final int EID_DPAD = 1;
     public static final int EID_LT = 2;
@@ -42,8 +43,12 @@ public abstract class VirtualControllerElement extends View {
 
     private final Paint paint = new Paint();
 
-    private int normalColor = 0xF0888888;
-    protected int pressedColor = 0xF00000FF;
+    private final Paint glassPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final ValueAnimator pressAnimator = new ValueAnimator();
+    private float visualScale = 1f;
+
+    private int normalColor = 0xF0D9E8F4;
+    protected int pressedColor = 0xF06FADDA;
     private int configMoveColor = 0xF0FF0000;
     private int configResizeColor = 0xF0FF00FF;
     private int configSelectedColor = 0xF000FF00;
@@ -67,6 +72,12 @@ public abstract class VirtualControllerElement extends View {
 
         this.virtualController = controller;
         this.elementId = elementId;
+        pressAnimator.setDuration(210);
+        pressAnimator.setInterpolator(new OvershootInterpolator(1.5f));
+        pressAnimator.addUpdateListener(animation -> {
+            visualScale = (float) animation.getAnimatedValue();
+            invalidate();
+        });
     }
 
     protected void moveElement(int pressed_x, int pressed_y, int x, int y) {
@@ -96,8 +107,24 @@ public abstract class VirtualControllerElement extends View {
     }
 
     @Override
+    protected void onSizeChanged(int w, int h, int oldWidth, int oldHeight) {
+        super.onSizeChanged(w, h, oldWidth, oldHeight);
+        if (w > 0 && h > 0) {
+            glassPaint.setShader(new LinearGradient(0, 0, w * 0.25f, h,
+                    new int[]{0x99FFFFFF, 0x24EAF6FF, 0x30426079, 0x78F4FDFF},
+                    new float[]{0f, 0.28f, 0.78f, 1f}, Shader.TileMode.CLAMP));
+        }
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
+        int saved = canvas.save();
+        canvas.scale(visualScale, visualScale, getWidth() / 2f, getHeight() / 2f);
+        float inset = getDefaultStrokeWidth();
+        glassPaint.setAlpha(normalColor >>> 24);
+        canvas.drawOval(inset, inset, getWidth() - inset, getHeight() - inset, glassPaint);
         onElementDraw(canvas);
+        canvas.restoreToCount(saved);
 
         if (currentMode != Mode.Normal) {
             paint.setColor(configSelectedColor);
@@ -111,38 +138,6 @@ public abstract class VirtualControllerElement extends View {
 
         super.onDraw(canvas);
     }
-
-    /*
-    protected void actionShowNormalColorChooser() {
-        AmbilWarnaDialog colorDialog = new AmbilWarnaDialog(getContext(), normalColor, true, new AmbilWarnaDialog.OnAmbilWarnaListener() {
-            @Override
-            public void onCancel(AmbilWarnaDialog dialog)
-            {}
-
-            @Override
-            public void onOk(AmbilWarnaDialog dialog, int color) {
-                normalColor = color;
-                invalidate();
-            }
-        });
-        colorDialog.show();
-    }
-
-    protected void actionShowPressedColorChooser() {
-        AmbilWarnaDialog colorDialog = new AmbilWarnaDialog(getContext(), normalColor, true, new AmbilWarnaDialog.OnAmbilWarnaListener() {
-            @Override
-            public void onCancel(AmbilWarnaDialog dialog) {
-            }
-
-            @Override
-            public void onOk(AmbilWarnaDialog dialog, int color) {
-                pressedColor = color;
-                invalidate();
-            }
-        });
-        colorDialog.show();
-    }
-    */
 
     protected void actionEnableMove() {
         currentMode = Mode.Move;
@@ -171,57 +166,6 @@ public abstract class VirtualControllerElement extends View {
         return (int)(screen.heightPixels*0.004f);
     }
 
-    protected void showConfigurationDialog() {
-        AlertDialog.Builder alertBuilder = new AlertDialog.Builder(getContext());
-
-        alertBuilder.setTitle("Configuration");
-
-        CharSequence functions[] = new CharSequence[]{
-                "Move",
-                "Resize",
-            /*election
-            "Set n
-            Disable color sormal color",
-            "Set pressed color",
-            */
-                "Cancel"
-        };
-
-        alertBuilder.setItems(functions, new DialogInterface.OnClickListener() {
-
-            @Override
-            public void onClick(DialogInterface dialog, int which) {
-                switch (which) {
-                    case 0: { // move
-                        actionEnableMove();
-                        break;
-                    }
-                    case 1: { // resize
-                        actionEnableResize();
-                        break;
-                    }
-                /*
-                case 2: { // set default color
-                    actionShowNormalColorChooser();
-                    break;
-                }
-                case 3: { // set pressed color
-                    actionShowPressedColorChooser();
-                    break;
-                }
-                */
-                    default: { // cancel
-                        actionCancel();
-                        break;
-                    }
-                }
-            }
-        });
-        AlertDialog alert = alertBuilder.create();
-        // show menu
-        alert.show();
-    }
-
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         // Ignore secondary touches on controls
@@ -234,7 +178,15 @@ public abstract class VirtualControllerElement extends View {
         }
 
         if (virtualController.getControllerMode() == VirtualController.ControllerMode.Active) {
-            return onElementTouchEvent(event);
+            boolean handled = onElementTouchEvent(event);
+            int action = event.getActionMasked();
+            if ((handled && action == MotionEvent.ACTION_DOWN) || action == MotionEvent.ACTION_UP ||
+                    action == MotionEvent.ACTION_CANCEL) {
+                pressAnimator.cancel();
+                pressAnimator.setFloatValues(visualScale, action == MotionEvent.ACTION_DOWN ? 0.965f : 1f);
+                pressAnimator.start();
+            }
+            return handled;
         }
 
         switch (event.getActionMasked()) {
@@ -290,20 +242,6 @@ public abstract class VirtualControllerElement extends View {
 
     abstract public boolean onElementTouchEvent(MotionEvent event);
 
-    protected static final void _DBG(String text) {
-        if (_PRINT_DEBUG_INFORMATION) {
-            System.out.println(text);
-        }
-    }
-
-    public void setColors(int normalColor, int pressedColor) {
-        this.normalColor = normalColor;
-        this.pressedColor = pressedColor;
-
-        invalidate();
-    }
-
-
     public void setOpacity(int opacity) {
         int hexOpacity = opacity * 255 / 100;
         this.normalColor = (hexOpacity << 24) | (normalColor & 0x00FFFFFF);
@@ -319,7 +257,6 @@ public abstract class VirtualControllerElement extends View {
     protected final int getCorrectWidth() {
         return getWidth() > getHeight() ? getHeight() : getWidth();
     }
-
 
     public JSONObject getConfiguration() throws JSONException {
         JSONObject configuration = new JSONObject();

@@ -66,19 +66,33 @@ public class ComputerDatabaseManager {
                 COMPUTER_TABLE_NAME, COMPUTER_UUID_COLUMN_NAME, COMPUTER_NAME_COLUMN_NAME,
                 ADDRESSES_COLUMN_NAME, MAC_ADDRESS_COLUMN_NAME, SERVER_CERT_COLUMN_NAME));
 
-        // Move all computers from the old DB (if any) to the new one
-        List<ComputerDetails> oldComputers = LegacyDatabaseReader.migrateAllComputers(c);
-        for (ComputerDetails computer : oldComputers) {
-            updateComputer(computer);
+        // Preserve migration order: newer legacy schemas win for a repeated UUID.
+        migrate(c, "computers.db", 1);
+        migrate(c, "computers2.db", 2);
+        migrate(c, "computers3.db", 3);
+    }
+
+    private void migrate(Context context, String name, int version) {
+        if (!context.getDatabasePath(name).isFile()) return;
+        try (SQLiteDatabase old = SQLiteDatabase.openDatabase(context.getDatabasePath(name).getPath(),
+                null, SQLiteDatabase.OPEN_READONLY);
+             Cursor rows = old.rawQuery("SELECT * FROM " + COMPUTER_TABLE_NAME, null)) {
+            computerDb.beginTransaction();
+            try {
+                while (rows.moveToNext()) {
+                    ComputerDetails host = LegacyDatabaseReader.read(rows, version);
+                    if (host != null && !updateComputer(host)) return;
+                }
+                computerDb.setTransactionSuccessful();
+            } finally {
+                computerDb.endTransaction();
+            }
+        } catch (SQLiteException e) {
+            LimeLog.warning("DB: Failed to migrate " + name + ": " + e.getMessage());
+            return;
         }
-        oldComputers = LegacyDatabaseReader2.migrateAllComputers(c);
-        for (ComputerDetails computer : oldComputers) {
-            updateComputer(computer);
-        }
-        oldComputers = LegacyDatabaseReader3.migrateAllComputers(c);
-        for (ComputerDetails computer : oldComputers) {
-            updateComputer(computer);
-        }
+        // Never discard the source before the write transaction has committed.
+        context.deleteDatabase(name);
     }
 
     public void deleteComputer(ComputerDetails details) {
@@ -151,33 +165,24 @@ public class ComputerDatabaseManager {
             details.ipv6Address = tupleFromJson(addresses, AddressFields.IPv6);
         } catch (JSONException e) {
             throw new RuntimeException(e);
-         }
-
-        // External port is persisted in the remote address field
-        if (details.remoteAddress != null) {
-            details.externalPort = details.remoteAddress.port;
-        }
-        else {
-            details.externalPort = NvHTTP.DEFAULT_HTTP_PORT;
         }
 
+        details.externalPort = details.remoteAddress == null ? NvHTTP.DEFAULT_HTTP_PORT : details.remoteAddress.port;
         details.macAddress = c.getString(3);
-
-        try {
-            byte[] derCertData = c.getBlob(4);
-
-            if (derCertData != null) {
-                details.serverCert = (X509Certificate) CertificateFactory.getInstance("X.509")
-                        .generateCertificate(new ByteArrayInputStream(derCertData));
-            }
-        } catch (CertificateException e) {
-            e.printStackTrace();
-        }
-
-        // This signifies we don't have dynamic state (like pair state)
-        details.state = ComputerDetails.State.UNKNOWN;
-
+        details.serverCert = readCertificate(c, 4);
         return details;
+    }
+
+    static X509Certificate readCertificate(Cursor row, int column) {
+        byte[] data = row.getBlob(column);
+        if (data == null) return null;
+        try {
+            return (X509Certificate) CertificateFactory.getInstance("X.509")
+                    .generateCertificate(new ByteArrayInputStream(data));
+        } catch (CertificateException e) {
+            LimeLog.warning("DB: Invalid saved host certificate");
+            return null;
+        }
     }
 
     public List<ComputerDetails> getAllComputers() {
@@ -190,46 +195,19 @@ public class ComputerDatabaseManager {
         }
     }
 
-    /**
-     * Get a computer by name
-     * NOTE: It is perfectly valid for multiple computers to have the same name,
-     * this function will only return the first one it finds.
-     * Consider using getComputerByUUID instead.
-     * @param name The name of the computer
-     * @see ComputerDatabaseManager#getComputerByUUID(String) for alternative.
-     * @return The computer details, or null if no computer with that name exists
-     */
+    // Old launcher shortcuts can still specify the host name instead of a UUID.
     public ComputerDetails getComputerByName(String name) {
-        try (final Cursor c = computerDb.query(
-                COMPUTER_TABLE_NAME, null, COMPUTER_NAME_COLUMN_NAME+"=?",
-                new String[]{ name }, null, null, null)
-        ) {
-            if (!c.moveToFirst()) {
-                // No matching computer
-                return null;
-            }
-
-            return getComputerFromCursor(c);
-        }
+        return findComputer(COMPUTER_NAME_COLUMN_NAME, name);
     }
 
-    /**
-     * Get a computer by UUID
-     * @param uuid The UUID of the computer
-     * @see ComputerDatabaseManager#getComputerByName(String) for alternative.
-     * @return The computer details, or null if no computer with that UUID exists
-     */
     public ComputerDetails getComputerByUUID(String uuid) {
-        try (final Cursor c = computerDb.query(
-                COMPUTER_TABLE_NAME, null, COMPUTER_UUID_COLUMN_NAME+"=?",
-                new String[]{ uuid }, null, null, null)
-        ) {
-            if (!c.moveToFirst()) {
-                // No matching computer
-                return null;
-            }
+        return findComputer(COMPUTER_UUID_COLUMN_NAME, uuid);
+    }
 
-            return getComputerFromCursor(c);
+    private ComputerDetails findComputer(String column, String value) {
+        try (Cursor c = computerDb.query(COMPUTER_TABLE_NAME, null, column + "=?",
+                new String[]{ value }, null, null, null)) {
+            return c.moveToFirst() ? getComputerFromCursor(c) : null;
         }
     }
 }

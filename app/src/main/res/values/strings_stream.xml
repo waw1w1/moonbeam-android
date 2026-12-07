@@ -1,0 +1,16 @@
+<resources>
+    <string name="stream_open">Open stream controls</string>
+    <string name="stream_connecting">Connecting to %1$s</string>
+    <string name="stream_reconnecting">Reconnecting to %1$s</string>
+    <string name="stream_reconnected">Connected with the new settings</string>
+    <string name="stream_handshake">Handshake</string>
+    <string name="stream_video">Video</string>
+    <string name="stream_audio">Audio</string>
+    <string name="stream_input">Input</string>
+    <string name="stream_retry">Try again</string>
+    <string name="stream_return">Back to library</string>
+    <string name="stream_host">Host</string>
+    <string name="stream_network">Network</string>
+    <string name="stream_decoder">Decode</string>
+    <string name="stream_pinned_format">%1$s FPS · %2$s ms · %3$s%% loss</string>
+</resources>

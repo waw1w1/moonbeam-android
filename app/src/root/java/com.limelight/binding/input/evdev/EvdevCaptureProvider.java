@@ -184,7 +184,7 @@ public class EvdevCaptureProvider extends InputCaptureProvider {
                                 // it via keyboard, but we're not going to disconnect
                                 // if we can't
                                 short keyCode = EvdevTranslator.translateEvdevKeyCode(event.code);
-                                if (keyCode != 0) {
+                                if (keyCode != 0 && event.value != 2) {
                                     listener.keyboardEvent(event.value != 0, keyCode);
                                 }
                                 break;

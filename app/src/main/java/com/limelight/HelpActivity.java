@@ -1,6 +1,7 @@
 package com.limelight;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.graphics.Bitmap;
 import android.os.Build;
 import android.os.Bundle;
@@ -9,11 +10,11 @@ import android.webkit.WebViewClient;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
-import com.limelight.utils.SpinnerDialog;
+import com.limelight.ui.glass.GlassDialogs;
 
 public class HelpActivity extends Activity {
 
-    private SpinnerDialog loadingDialog;
+    private Dialog loadingDialog;
     private WebView webView;
 
     private boolean backCallbackRegistered;
@@ -54,9 +55,8 @@ public class HelpActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 if (loadingDialog == null) {
-                    loadingDialog = SpinnerDialog.displayDialog(HelpActivity.this,
-                            getResources().getString(R.string.help_loading_title),
-                            getResources().getString(R.string.help_loading_msg), false);
+                    loadingDialog = GlassDialogs.loading(HelpActivity.this,
+                            getText(R.string.help_loading_title), getText(R.string.help_loading_msg), null);
                 }
 
                 refreshBackDispatchState();
@@ -64,10 +64,7 @@ public class HelpActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (loadingDialog != null) {
-                    loadingDialog.dismiss();
-                    loadingDialog = null;
-                }
+                dismissLoadingDialog();
 
                 refreshBackDispatchState();
             }
@@ -92,6 +89,7 @@ public class HelpActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        dismissLoadingDialog();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (backCallbackRegistered) {
                 getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(onBackInvokedCallback);
@@ -99,6 +97,13 @@ public class HelpActivity extends Activity {
         }
 
         super.onDestroy();
+    }
+
+    private void dismissLoadingDialog() {
+        if (loadingDialog != null) {
+            loadingDialog.dismiss();
+            loadingDialog = null;
+        }
     }
 
     @Override

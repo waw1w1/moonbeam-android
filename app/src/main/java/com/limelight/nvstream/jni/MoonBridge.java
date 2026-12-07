@@ -217,6 +217,9 @@ public class MoonBridge {
         }
     }
 
+    // During picture submission only. A non-null return is the byte[] fallback.
+    public static native byte[] copyPicture(java.nio.ByteBuffer target, int offset, int length);
+
     public static int bridgeDrSubmitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
                                                int frameNumber, int frameType, char frameHostProcessingLatency,
                                                long receiveTimeUs, long enqueueTimeUs) {
@@ -408,6 +411,9 @@ public class MoonBridge {
     public static native String stringifyPortFlags(int portFlags, String separator);
 
     // The RTT is in the top 32 bits, and the RTT variance is in the bottom 32 bits
+    public static native void setVideoRepairEnabled(boolean enabled);
+    public static native void sendRepairStats(int sequence);
+    public static native void sendTelemetry(byte[] payload);
     public static native long getEstimatedRttInfo();
 
     public static native String getLaunchUrlQueryParameters();

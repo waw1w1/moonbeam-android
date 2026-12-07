@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_stream_shortcuts">Stream controls</string>
+    <string name="settings_keyboard_shortcut">Keyboard shortcut</string>
+    <string name="settings_controller_shortcut">Controller shortcut</string>
+    <string name="settings_stream_shortcut_summary">Open the control panel during streaming</string>
+    <string name="settings_hdr_firmware">Update the firmware on your NVIDIA SHIELD Android TV to enable HDR</string>
+    <string name="settings_group_video">Video</string>
+    <string name="settings_group_audio">Audio</string>
+    <string name="settings_group_controls">Controls</string>
+    <string name="settings_group_controllers">Controller</string>
+    <string name="settings_group_host">Host</string>
+    <string name="settings_group_interface">Interface and advanced</string>
+    <string name="settings_video_format">Display and video format</string>
+    <string name="settings_stretch_summary">Fill the screen even when the stream and the device have different aspect ratios</string>
+    <string name="settings_search">Search settings</string>
+    <string name="settings_clear_search">Clear search</string>
+    <string name="settings_results">Search results</string>
+    <string name="settings_no_results">No matching settings</string>
+    <string name="settings_timing_live">Adjustable live from stream controls</string>
+    <string name="settings_timing_local">Applies in the app</string>
+    <string name="settings_timing_connect">Applies on next connection</string>
+    <string name="settings_bitrate_usage">About %1$s GB per hour at this bitrate</string>
+    <string name="settings_reset">Reset</string>
+    <string name="title_mute_host_audio_on_exit">Mute the PC when streaming ends</string>
+    <string name="summary_mute_host_audio_on_exit">Restore the original audio output, then mute it after the last stream ends. Requires a compatible Sunshine host.</string>
+    <string name="audio_exit_unsupported">This host does not support muting the PC after streaming.</string>
+</resources>

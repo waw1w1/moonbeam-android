@@ -1,0 +1,18 @@
+<resources>
+    <string name="super_screen">Super Screen</string>
+    <string name="super_screen_enable">Enable Super Screen</string>
+    <string name="super_screen_mode">Desktop size</string>
+    <string name="super_screen_width">Width (px)</string>
+    <string name="super_screen_height">Height (px)</string>
+    <string name="super_screen_hz">Refresh rate (Hz)</string>
+    <string name="super_screen_invalid">Enter a whole number between 1 and %1$d</string>
+    <string name="super_screen_unsupported">Stream stopped. This host no longer reports Super Screen support. Check its display driver or turn off Super Screen in the PC menu.</string>
+    <string name="super_screen_failure">Super Screen request failed: %1$s</string>
+    <string name="super_screen_applied">Super Screen settings applied</string>
+    <string name="super_screen_reconnect_fps">Desktop updated. Reconnect to stream at a target of %1$d FPS.</string>
+    <string-array name="super_screen_modes">
+        <item>Host display</item>
+        <item>Client display</item>
+        <item>Custom</item>
+    </string-array>
+</resources>

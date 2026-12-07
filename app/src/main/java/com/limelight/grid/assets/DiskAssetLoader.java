@@ -11,6 +11,7 @@ import com.limelight.LimeLog;
 import com.limelight.utils.CacheHelper;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -30,10 +31,6 @@ public class DiskAssetLoader {
         this.cacheDir = context.getCacheDir();
         this.isLowRamDevice =
                 ((ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE)).isLowRamDevice();
-    }
-
-    public boolean checkCacheExists(CachedAppAssetLoader.LoaderTuple tuple) {
-        return CacheHelper.cacheFileExists(cacheDir, "boxart", tuple.computer.uuid, tuple.app.getAppId() + ".png");
     }
 
     // https://developer.android.com/topic/performance/graphics/load-bitmap.html
@@ -58,7 +55,7 @@ public class DiskAssetLoader {
         return inSampleSize;
     }
 
-    public ScaledBitmap loadBitmapFromCache(CachedAppAssetLoader.LoaderTuple tuple, int sampleSize) {
+    public ScaledBitmap loadBitmapFromCache(LoaderTuple tuple, int sampleSize) {
         File file = getFile(tuple.computer.uuid, tuple.app.getAppId());
 
         // Don't bother with anything if it doesn't exist
@@ -147,20 +144,20 @@ public class DiskAssetLoader {
         }
     }
 
-    public void populateCacheWithStream(CachedAppAssetLoader.LoaderTuple tuple, InputStream input) {
-        boolean success = false;
-        try (final OutputStream out = CacheHelper.openCacheFileForOutput(
-                cacheDir, "boxart", tuple.computer.uuid, tuple.app.getAppId() + ".png")
-        ) {
+    public File stageCacheWithStream(InputStream input) throws IOException {
+        File staged = File.createTempFile("boxart-", ".tmp", cacheDir);
+        try (OutputStream out = new FileOutputStream(staged)) {
             CacheHelper.writeInputStreamToOutputStream(input, out, MAX_ASSET_SIZE);
-            success = true;
-        } catch (IOException e) {
-            e.printStackTrace();
-        } finally {
-            if (!success) {
-                LimeLog.warning("Unable to populate cache with tuple: "+tuple);
-                CacheHelper.deleteCacheFile(cacheDir, "boxart", tuple.computer.uuid, tuple.app.getAppId() + ".png");
-            }
+        } catch (IOException | RuntimeException e) {
+            staged.delete();
+            throw e;
         }
+        return staged;
+    }
+
+    public boolean commitStagedAsset(LoaderTuple tuple, File staged) {
+        File destination = CacheHelper.openPath(true, cacheDir, "boxart",
+                tuple.computer.uuid, tuple.app.getAppId() + ".png");
+        return staged.renameTo(destination);
     }
 }

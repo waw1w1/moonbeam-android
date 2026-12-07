@@ -23,6 +23,8 @@ You can follow development on our [Discord server](https://moonlight-stream.org/
 * Run ‘git submodule update --init --recursive’ from within moonlight-android/
 * In moonlight-android/, create a file called ‘local.properties’. Add an ‘ndk.dir=’ property to the local.properties file and set it equal to your NDK directory.
 * Build the APK using Android Studio or gradle
+* `./gradlew :app:assembleNonRootRelease -PsplitApks` builds the universal APK plus standalone ARM64, ARMv7, x86 and x86_64 APKs. Use `:app:assembleRootRelease` for the separate Root channel. Sign updates with the previous key for the same channel.
+* Non-root release APKs compress native libraries for download. Add `-PdirectLoadLibs` to keep them uncompressed for direct loading. Root always extracts its input helper.
 
 ## Authors
 

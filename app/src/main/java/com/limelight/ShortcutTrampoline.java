@@ -1,6 +1,7 @@
 package com.limelight;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.app.Service;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -11,15 +12,15 @@ import android.os.IBinder;
 import com.limelight.computers.ComputerDatabaseManager;
 import com.limelight.computers.ComputerManagerListener;
 import com.limelight.computers.ComputerManagerService;
+import com.limelight.nvstream.StreamStartPolicy;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.wol.WakeOnLanSender;
 import com.limelight.utils.CacheHelper;
-import com.limelight.utils.Dialog;
+import com.limelight.ui.glass.GlassDialogs;
 import com.limelight.utils.ServerHelper;
-import com.limelight.utils.SpinnerDialog;
 import com.limelight.utils.UiHelper;
 
 import org.xmlpull.v1.XmlPullParserException;
@@ -37,56 +38,49 @@ public class ShortcutTrampoline extends Activity {
 
     private int wakeHostTries = 10;
     private ComputerDetails computer;
-    private SpinnerDialog blockingLoadSpinner;
+    private Dialog currentDialog;
+    private boolean serviceBound;
+    private Thread serviceThread;
 
-    private ComputerManagerService.ComputerManagerBinder managerBinder;
+    private volatile ComputerManagerService.ComputerManagerBinder managerBinder;
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         public void onServiceConnected(ComponentName className, IBinder binder) {
+            if (!serviceBound || isFinishing() || isDestroyed()) return;
             final ComputerManagerService.ComputerManagerBinder localBinder =
                     ((ComputerManagerService.ComputerManagerBinder)binder);
+            managerBinder = localBinder;
 
             // Wait in a separate thread to avoid stalling the UI
-            new Thread() {
+            serviceThread = new Thread("Shortcut host lookup") {
                 @Override
                 public void run() {
                     // Wait for the binder to be ready
                     localBinder.waitForReady();
-
-                    // Now make the binder visible
-                    managerBinder = localBinder;
+                    if (Thread.currentThread().isInterrupted() || managerBinder != localBinder) return;
 
                     // Get the computer object
-                    computer = managerBinder.getComputer(uuidString);
+                    computer = localBinder.getComputer(uuidString);
 
                     if (computer == null) {
-                        Dialog.displayDialog(ShortcutTrampoline.this,
-                                getResources().getString(R.string.conn_error_title),
-                                getResources().getString(R.string.scut_pc_not_found),
-                                true);
-
-                        if (blockingLoadSpinner != null) {
-                            blockingLoadSpinner.dismiss();
-                            blockingLoadSpinner = null;
-                        }
-
-                        if (managerBinder != null) {
-                            unbindService(serviceConnection);
-                            managerBinder = null;
-                        }
-
+                        runOnUiThread(() -> {
+                            if (managerBinder != localBinder || isFinishing() || isDestroyed()) return;
+                            releaseService();
+                            showError(R.string.scut_pc_not_found);
+                        });
                         return;
                     }
 
                     // Force CMS to repoll this machine
-                    managerBinder.invalidateStateForComputer(computer.uuid);
+                    localBinder.invalidateStateForComputer(computer.uuid);
 
                     // Start polling
-                    managerBinder.startPolling(new ComputerManagerListener() {
+                    if (managerBinder != localBinder) return;
+                    localBinder.startPolling(new ComputerManagerListener() {
                         @Override
                         public void notifyComputerUpdated(final ComputerDetails details) {
                             // Don't care about other computers
-                            if (!details.uuid.equalsIgnoreCase(uuidString)) {
+                            if (managerBinder != localBinder || !details.uuid.equalsIgnoreCase(uuidString)) {
                                 return;
                             }
 
@@ -98,7 +92,7 @@ public class ShortcutTrampoline extends Activity {
 
                                     // If we sent at least one WoL packet, reset the computer state
                                     // to force ComputerManager to poll it again.
-                                    managerBinder.invalidateStateForComputer(computer.uuid);
+                                    if (managerBinder == localBinder) localBinder.invalidateStateForComputer(computer.uuid);
                                     return;
                                 } catch (IOException e) {
                                     // If we got an exception, we couldn't send a single WoL packet,
@@ -111,25 +105,17 @@ public class ShortcutTrampoline extends Activity {
                                 runOnUiThread(new Runnable() {
                                     @Override
                                     public void run() {
-                                        // Stop showing the spinner
-                                        if (blockingLoadSpinner != null) {
-                                            blockingLoadSpinner.dismiss();
-                                            blockingLoadSpinner = null;
-                                        }
-
-                                        // If the managerBinder was destroyed before this callback,
-                                        // just finish the activity.
-                                        if (managerBinder == null) {
-                                            finish();
-                                            return;
-                                        }
+                                        if (managerBinder != localBinder || isFinishing() || isDestroyed()) return;
+                                        dismissDialog();
 
                                         if (details.state == ComputerDetails.State.ONLINE && details.pairState == PairingManager.PairState.PAIRED) {
                                             
                                             // Launch game if provided app ID, otherwise launch app view
+                                            int runningAppId = details.runningGameId;
                                             if (app != null) {
-                                                if (details.runningGameId == 0 || details.runningGameId == app.getAppId()) {
-                                                    intentStack.add(ServerHelper.createStartIntent(ShortcutTrampoline.this, app, details, managerBinder));
+                                                if (runningAppId == 0 || runningAppId == app.getAppId()) {
+                                                    intentStack.add(ServerHelper.createStartIntent(ShortcutTrampoline.this,
+                                                            app, details, managerBinder));
 
                                                     // Close this activity
                                                     finish();
@@ -139,12 +125,14 @@ public class ShortcutTrampoline extends Activity {
                                                 } else {
                                                     // Create the start intent immediately, so we can safely unbind the managerBinder
                                                     // below before we return.
-                                                    final Intent startIntent = ServerHelper.createStartIntent(ShortcutTrampoline.this, app, details, managerBinder);
+                                                    final Intent startIntent = ServerHelper.createStartIntent(ShortcutTrampoline.this,
+                                                            app, details, managerBinder);
 
-                                                    UiHelper.displayQuitConfirmationDialog(ShortcutTrampoline.this, new Runnable() {
+                                                    currentDialog = GlassDialogs.confirmQuit(ShortcutTrampoline.this, new Runnable() {
                                                         @Override
                                                         public void run() {
-                                                            intentStack.add(startIntent);
+                                                            intentStack.add(ServerHelper.setStartPolicy(startIntent,
+                                                                    StreamStartPolicy.replace(runningAppId)));
 
                                                             // Close this activity
                                                             finish();
@@ -164,22 +152,18 @@ public class ShortcutTrampoline extends Activity {
                                                 // Close this activity
                                                 finish();
 
-                                                // Add the PC view at the back (and clear the task)
-                                                Intent i;
-                                                i = new Intent(ShortcutTrampoline.this, PcView.class);
-                                                i.setAction(Intent.ACTION_MAIN);
+                                                // The library (AppView is an alias of it) opens on this PC,
+                                                // at the back of a fresh task
+                                                Intent i = new Intent(getIntent());
+                                                i.setClassName(ShortcutTrampoline.this, AppView.ALIAS_CLASS);
                                                 i.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK);
                                                 intentStack.add(i);
 
-                                                // Take this intent's data and create an intent to start the app view
-                                                i = new Intent(getIntent());
-                                                i.setClass(ShortcutTrampoline.this, AppView.class);
-                                                intentStack.add(i);
-
                                                 // If a game is running, we'll make the stream the top level activity
-                                                if (details.runningGameId != 0) {
+                                                if (runningAppId != 0) {
                                                     intentStack.add(ServerHelper.createStartIntent(ShortcutTrampoline.this,
-                                                            new NvApp(null, details.runningGameId, false), details, managerBinder));
+                                                            new NvApp(null, runningAppId, false), details, managerBinder,
+                                                            StreamStartPolicy.RESUME_ONLY));
                                                 }
 
                                                 // Now start the activities
@@ -189,46 +173,35 @@ public class ShortcutTrampoline extends Activity {
                                         }
                                         else if (details.state == ComputerDetails.State.OFFLINE) {
                                             // Computer offline - display an error dialog
-                                            Dialog.displayDialog(ShortcutTrampoline.this,
-                                                    getResources().getString(R.string.conn_error_title),
-                                                    getResources().getString(R.string.error_pc_offline),
-                                                    true);
+                                            showError(R.string.error_pc_offline);
                                         } else if (details.pairState != PairingManager.PairState.PAIRED) {
                                             // Computer not paired - display an error dialog
-                                            Dialog.displayDialog(ShortcutTrampoline.this,
-                                                    getResources().getString(R.string.conn_error_title),
-                                                    getResources().getString(R.string.scut_not_paired),
-                                                    true);
+                                            showError(R.string.scut_not_paired);
                                         }
 
                                         // We don't want any more callbacks from now on, so go ahead
                                         // and unbind from the service
-                                        if (managerBinder != null) {
-                                            managerBinder.stopPolling();
-                                            unbindService(serviceConnection);
-                                            managerBinder = null;
-                                        }
+                                        releaseService();
                                     }
                                 });
                             }
                         }
                     });
                 }
-            }.start();
+            };
+            serviceThread.start();
         }
 
         public void onServiceDisconnected(ComponentName className) {
-            managerBinder = null;
+            releaseService();
+            showError(R.string.error_pc_offline);
         }
     };
 
     protected boolean validateInput(String uuidString, String appIdString, String nameString) {
         // Validate PC UUID/Name
         if (uuidString == null && nameString == null) {
-            Dialog.displayDialog(ShortcutTrampoline.this,
-                    getResources().getString(R.string.conn_error_title),
-                    getResources().getString(R.string.scut_invalid_uuid),
-                    true);
+            showError(R.string.scut_invalid_uuid);
             return false;
         }
 
@@ -236,19 +209,13 @@ public class ShortcutTrampoline extends Activity {
             try {
                 UUID.fromString(uuidString);
             } catch (IllegalArgumentException ex) {
-                Dialog.displayDialog(ShortcutTrampoline.this,
-                        getResources().getString(R.string.conn_error_title),
-                        getResources().getString(R.string.scut_invalid_uuid),
-                        true);
+                showError(R.string.scut_invalid_uuid);
                 return false;
             }
         } else {
             // UUID is null, so fallback to Name
             if (nameString == null || nameString.isEmpty()) {
-                Dialog.displayDialog(ShortcutTrampoline.this,
-                        getResources().getString(R.string.conn_error_title),
-                        getResources().getString(R.string.scut_invalid_uuid),
-                        true);
+                showError(R.string.scut_invalid_uuid);
                 return false;
             }
         }
@@ -258,10 +225,7 @@ public class ShortcutTrampoline extends Activity {
             try {
                 Integer.parseInt(appIdString);
             } catch (NumberFormatException ex) {
-                Dialog.displayDialog(ShortcutTrampoline.this,
-                        getResources().getString(R.string.conn_error_title),
-                        getResources().getString(R.string.scut_invalid_app_id),
-                        true);
+                showError(R.string.scut_invalid_app_id);
                 return false;
             }
         }
@@ -295,10 +259,7 @@ public class ShortcutTrampoline extends Activity {
             _computer = dbManager.getComputerByName(nameString);
 
             if (_computer == null) {
-                Dialog.displayDialog(ShortcutTrampoline.this,
-                        getResources().getString(R.string.conn_error_title),
-                        getResources().getString(R.string.scut_pc_not_found),
-                        true);
+                showError(R.string.scut_pc_not_found);
                 return;
             }
 
@@ -320,10 +281,7 @@ public class ShortcutTrampoline extends Activity {
                 String rawAppList = CacheHelper.readInputStreamToString(CacheHelper.openCacheFileForInput(getCacheDir(), "applist", uuidString));
 
                 if (rawAppList.isEmpty()) {
-                    Dialog.displayDialog(ShortcutTrampoline.this,
-                            getResources().getString(R.string.conn_error_title),
-                            getResources().getString(R.string.scut_invalid_app_id),
-                            true);
+                    showError(R.string.scut_invalid_app_id);
                     return;
                 }
                 List<NvApp> applist = NvHTTP.getAppListByReader(new StringReader(rawAppList));
@@ -335,10 +293,7 @@ public class ShortcutTrampoline extends Activity {
                     }
                 }
                 if (appId < 0) {
-                    Dialog.displayDialog(ShortcutTrampoline.this,
-                            getResources().getString(R.string.conn_error_title),
-                            getResources().getString(R.string.scut_invalid_app_id),
-                            true);
+                    showError(R.string.scut_invalid_app_id);
                     return;
                 }
                 setIntent(new Intent(getIntent()).putExtra(Game.EXTRA_APP_ID, appId));
@@ -347,39 +302,50 @@ public class ShortcutTrampoline extends Activity {
                         appId,
                         getIntent().getBooleanExtra(Game.EXTRA_APP_HDR, false));
             } catch (IOException | XmlPullParserException e) {
-                Dialog.displayDialog(ShortcutTrampoline.this,
-                        getResources().getString(R.string.conn_error_title),
-                        getResources().getString(R.string.scut_invalid_app_id),
-                        true);
+                showError(R.string.scut_invalid_app_id);
                 return;
             }
         }
 
         // Bind to the computer manager service
-        bindService(new Intent(this, ComputerManagerService.class), serviceConnection,
+        currentDialog = GlassDialogs.loading(this, getText(R.string.conn_establishing_title),
+                getText(R.string.applist_connect_msg), this::finish);
+        serviceBound = bindService(new Intent(this, ComputerManagerService.class), serviceConnection,
                 Service.BIND_AUTO_CREATE);
+        if (!serviceBound) showError(R.string.scut_pc_not_found);
+    }
 
-        blockingLoadSpinner = SpinnerDialog.displayDialog(this, getResources().getString(R.string.conn_establishing_title),
-                getResources().getString(R.string.applist_connect_msg), true);
+    private void showError(int message) {
+        dismissDialog();
+        currentDialog = GlassDialogs.message(this, getText(R.string.conn_error_title), getText(message), this::finish, null);
+    }
+
+    private void dismissDialog() {
+        if (currentDialog != null) {
+            currentDialog.dismiss();
+            currentDialog = null;
+        }
+    }
+
+    private void releaseService() {
+        ComputerManagerService.ComputerManagerBinder binder = managerBinder;
+        managerBinder = null;
+        if (serviceThread != null) {
+            serviceThread.interrupt();
+            serviceThread = null;
+        }
+        if (binder != null) binder.stopPolling();
+        if (serviceBound) {
+            unbindService(serviceConnection);
+            serviceBound = false;
+        }
     }
 
     @Override
     protected void onStop() {
         super.onStop();
-
-        if (blockingLoadSpinner != null) {
-            blockingLoadSpinner.dismiss();
-            blockingLoadSpinner = null;
-        }
-
-        Dialog.closeDialogs();
-
-        if (managerBinder != null) {
-            managerBinder.stopPolling();
-            unbindService(serviceConnection);
-            managerBinder = null;
-        }
-
+        dismissDialog();
+        releaseService();
         finish();
     }
 }

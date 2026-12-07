@@ -22,11 +22,13 @@ import android.os.CombinedVibration;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.util.SparseArray;
+import android.util.SparseLongArray;
 import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.KeyEvent;
@@ -52,7 +54,10 @@ import org.cgutman.shieldcontrollerextensions.SceConnectionType;
 import org.cgutman.shieldcontrollerextensions.SceManager;
 
 import java.lang.reflect.InvocationTargetException;
+import java.util.ArrayDeque;
 import java.util.Map;
+
+import static com.limelight.binding.input.ControllerAxisGate.*;
 
 public class ControllerHandler implements InputManager.InputDeviceListener, UsbDriverListener {
 
@@ -106,8 +111,6 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             // FIXME: Paddles?
     );
 
-    private final Vector2d inputVector = new Vector2d();
-
     private final SparseArray<InputDeviceContext> inputDeviceContexts = new SparseArray<>();
     private final SparseArray<UsbDeviceContext> usbDeviceContexts = new SparseArray<>();
 
@@ -126,8 +129,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private final Handler backgroundThreadHandler;
     private boolean hasGameController;
     private boolean stopped = false;
+    private volatile boolean sensorsEnabled = true;
 
     private final PreferenceConfiguration prefConfig;
+    private enum LocalRumble { NONE, VIRTUAL_CONTROLLER, FALLBACK }
+    private LocalRumble localRumble = LocalRumble.NONE;
+    private short localRumbleLowMotor, localRumbleHighMotor;
     private short currentControllers, initialControllers;
 
     public ControllerHandler(Activity activityContext, NvConnection conn, GameGestures gestures, PreferenceConfiguration prefConfig) {
@@ -135,7 +142,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         this.conn = conn;
         this.gestures = gestures;
         this.prefConfig = prefConfig;
-		
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             this.deviceVibratorManager = (VibratorManager) activityContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
             this.deviceVibrator = (Vibrator) this.deviceVibratorManager.getDefaultVibrator();
@@ -144,7 +151,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             this.deviceVibratorManager = null;
             this.deviceVibrator = (Vibrator) activityContext.getSystemService(Context.VIBRATOR_SERVICE);
         }
-		
+
         this.deviceSensorManager = (SensorManager) activityContext.getSystemService(Context.SENSOR_SERVICE);
         this.inputManager = (InputManager) activityContext.getSystemService(Context.INPUT_SERVICE);
         this.mainThreadHandler = new Handler(Looper.getMainLooper());
@@ -239,6 +246,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         InputDeviceContext context = inputDeviceContexts.get(deviceId);
         if (context != null) {
             LimeLog.info("Removed controller: "+context.name+" ("+deviceId+")");
+            cancelTouchpadContacts(context);
             releaseControllerNumber(context);
             context.destroy();
             inputDeviceContexts.remove(deviceId);
@@ -289,6 +297,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             deviceContext.destroy();
         }
 
+        defaultContext.destroy();
         deviceVibrator.cancel();
     }
 
@@ -301,7 +310,18 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         backgroundHandlerThread.quit();
     }
 
+    public void stopMouseEmulation() {
+        defaultContext.stopMouseEmulation();
+        for (int i = 0; i < inputDeviceContexts.size(); i++) {
+            inputDeviceContexts.valueAt(i).stopMouseEmulation();
+        }
+        for (int i = 0; i < usbDeviceContexts.size(); i++) {
+            usbDeviceContexts.valueAt(i).stopMouseEmulation();
+        }
+    }
+
     public void disableSensors() {
+        sensorsEnabled = false;
         for (int i = 0; i < inputDeviceContexts.size(); i++) {
             InputDeviceContext deviceContext = inputDeviceContexts.valueAt(i);
             deviceContext.disableSensors();
@@ -313,6 +333,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             return;
         }
 
+        sensorsEnabled = true;
         for (int i = 0; i < inputDeviceContexts.size(); i++) {
             InputDeviceContext deviceContext = inputDeviceContexts.valueAt(i);
             deviceContext.enableSensors();
@@ -1218,48 +1239,30 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         short rightStickX = 0;
         short rightStickY = 0;
 
-        // In order to properly handle controllers that are split into multiple devices,
-        // we must aggregate all controllers with the same controller number into a single
-        // device before we send it.
-        for (int i = 0; i < inputDeviceContexts.size(); i++) {
-            GenericControllerContext context = inputDeviceContexts.valueAt(i);
-            if (context.assignedControllerNumber &&
-                    context.controllerNumber == controllerNumber &&
-                    context.mouseEmulationActive == originalContext.mouseEmulationActive) {
-                inputMap |= context.inputMap;
-                leftTrigger |= maxByMagnitude(leftTrigger, context.leftTrigger);
-                rightTrigger |= maxByMagnitude(rightTrigger, context.rightTrigger);
-                leftStickX |= maxByMagnitude(leftStickX, context.leftStickX);
-                leftStickY |= maxByMagnitude(leftStickY, context.leftStickY);
-                rightStickX |= maxByMagnitude(rightStickX, context.rightStickX);
-                rightStickY |= maxByMagnitude(rightStickY, context.rightStickY);
-            }
-        }
-        for (int i = 0; i < usbDeviceContexts.size(); i++) {
-            GenericControllerContext context = usbDeviceContexts.valueAt(i);
-            if (context.assignedControllerNumber &&
-                    context.controllerNumber == controllerNumber &&
-                    context.mouseEmulationActive == originalContext.mouseEmulationActive) {
-                inputMap |= context.inputMap;
-                leftTrigger |= maxByMagnitude(leftTrigger, context.leftTrigger);
-                rightTrigger |= maxByMagnitude(rightTrigger, context.rightTrigger);
-                leftStickX |= maxByMagnitude(leftStickX, context.leftStickX);
-                leftStickY |= maxByMagnitude(leftStickY, context.leftStickY);
-                rightStickX |= maxByMagnitude(rightStickX, context.rightStickX);
-                rightStickY |= maxByMagnitude(rightStickY, context.rightStickY);
-            }
-        }
-        if (defaultContext.controllerNumber == controllerNumber) {
-            inputMap |= defaultContext.inputMap;
-            leftTrigger |= maxByMagnitude(leftTrigger, defaultContext.leftTrigger);
-            rightTrigger |= maxByMagnitude(rightTrigger, defaultContext.rightTrigger);
-            leftStickX |= maxByMagnitude(leftStickX, defaultContext.leftStickX);
-            leftStickY |= maxByMagnitude(leftStickY, defaultContext.leftStickY);
-            rightStickX |= maxByMagnitude(rightStickX, defaultContext.rightStickX);
-            rightStickY |= maxByMagnitude(rightStickY, defaultContext.rightStickY);
+        // Preserve the original merge order for split devices. The default
+        // context also supplies the on-screen pad, independent of mouse mode.
+        int androidCount = inputDeviceContexts.size();
+        int total = androidCount + usbDeviceContexts.size();
+        for (int i = 0; i <= total; i++) {
+            GenericControllerContext part;
+            if (i == total) part = defaultContext;
+            else if (i < androidCount) part = inputDeviceContexts.valueAt(i);
+            else part = usbDeviceContexts.valueAt(i - androidCount);
+
+            if (part.controllerNumber != controllerNumber) continue;
+            if (i != total && (!part.assignedControllerNumber ||
+                    part.mouseEmulationActive != originalContext.mouseEmulationActive)) continue;
+            inputMap |= part.inputMap;
+            leftTrigger |= maxByMagnitude(leftTrigger, part.leftTrigger);
+            rightTrigger |= maxByMagnitude(rightTrigger, part.rightTrigger);
+            leftStickX |= maxByMagnitude(leftStickX, part.leftStickX);
+            leftStickY |= maxByMagnitude(leftStickY, part.leftStickY);
+            rightStickX |= maxByMagnitude(rightStickX, part.rightStickX);
+            rightStickY |= maxByMagnitude(rightStickY, part.rightStickY);
         }
 
         if (originalContext.mouseEmulationActive) {
+            originalContext.scheduleMouseEmulation();
             int changedMask = inputMap ^  originalContext.mouseEmulationLastInputMap;
 
             boolean aDown = (inputMap & ControllerPacket.A_FLAG) != 0;
@@ -1316,8 +1319,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
     }
 
-    private final int REMAP_IGNORE = -1;
-    private final int REMAP_CONSUME = -2;
+    private static final int REMAP_IGNORE = -1;
+    private static final int REMAP_CONSUME = -2;
 
     // Return a valid keycode, -2 to consume, or -1 to not consume the event
     // Device MAY BE NULL
@@ -1573,92 +1576,62 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
     }
 
-    private Vector2d populateCachedVector(float x, float y) {
-        // Reinitialize our cached Vector2d object
-        inputVector.initialize(x, y);
-        return inputVector;
+    private int filterAxes(GenericControllerContext context, float lsX, float lsY, float rsX,
+                           float rsY, float lt, float rt, float hatX, float hatY, boolean uiOwnsInput) {
+        int active = 0;
+        if (lsX * lsX + lsY * lsY > context.leftStickDeadzoneRadius * context.leftStickDeadzoneRadius) {
+            active |= LEFT_STICK;
+        }
+        if (rsX * rsX + rsY * rsY > context.rightStickDeadzoneRadius * context.rightStickDeadzoneRadius) {
+            active |= RIGHT_STICK;
+        }
+        if (lt > context.triggerDeadzone) active |= LEFT_TRIGGER;
+        if (rt > context.triggerDeadzone) active |= RIGHT_TRIGGER;
+        if (Math.abs(hatX) > 0.5f) active |= HAT_X;
+        if (Math.abs(hatY) > 0.5f) active |= HAT_Y;
+        return context.axisGate.filter(active, uiOwnsInput);
     }
 
-    private void handleDeadZone(Vector2d stickVector, float deadzoneRadius) {
-        if (stickVector.getMagnitude() <= deadzoneRadius) {
-            // Deadzone
-            stickVector.initialize(0, 0);
-        }
-
-        // We're not normalizing here because we let the computer handle the deadzones.
-        // Normalizing can make the deadzones larger than they should be after the computer also
-        // evaluates the deadzone.
+    private void setSticks(GenericControllerContext context, int active, float lsX, float lsY,
+                           float rsX, float rsY) {
+        context.leftStickX = (active & LEFT_STICK) != 0 ? (short) (lsX * 0x7FFE) : 0;
+        context.leftStickY = (active & LEFT_STICK) != 0 ? (short) (-lsY * 0x7FFE) : 0;
+        context.rightStickX = (active & RIGHT_STICK) != 0 ? (short) (rsX * 0x7FFE) : 0;
+        context.rightStickY = (active & RIGHT_STICK) != 0 ? (short) (-rsY * 0x7FFE) : 0;
     }
 
     private void handleAxisSet(InputDeviceContext context, float lsX, float lsY, float rsX,
-                               float rsY, float lt, float rt, float hatX, float hatY) {
+                               float rsY, float lt, float rt, float hatX, float hatY, boolean uiOwnsInput) {
+        context.leftTriggerAxisUsed |= lt != 0;
+        context.rightTriggerAxisUsed |= rt != 0;
+        lt = normalizeTrigger(lt, context.triggersIdleNegative, context.leftTriggerAxisUsed);
+        rt = normalizeTrigger(rt, context.triggersIdleNegative, context.rightTriggerAxisUsed);
+        int active = filterAxes(context, lsX, lsY, rsX, rsY, lt, rt, hatX, hatY, uiOwnsInput);
+        if (uiOwnsInput) return;
 
-        if (context.leftStickXAxis != -1 && context.leftStickYAxis != -1) {
-            Vector2d leftStickVector = populateCachedVector(lsX, lsY);
-
-            handleDeadZone(leftStickVector, context.leftStickDeadzoneRadius);
-
-            context.leftStickX = (short) (leftStickVector.getX() * 0x7FFE);
-            context.leftStickY = (short) (-leftStickVector.getY() * 0x7FFE);
-        }
-
-        if (context.rightStickXAxis != -1 && context.rightStickYAxis != -1) {
-            Vector2d rightStickVector = populateCachedVector(rsX, rsY);
-
-            handleDeadZone(rightStickVector, context.rightStickDeadzoneRadius);
-
-            context.rightStickX = (short) (rightStickVector.getX() * 0x7FFE);
-            context.rightStickY = (short) (-rightStickVector.getY() * 0x7FFE);
-        }
-
+        setSticks(context, active, lsX, lsY, rsX, rsY);
         if (context.leftTriggerAxis != -1 && context.rightTriggerAxis != -1) {
-            // Android sends an initial 0 value for trigger axes even if the trigger
-            // should be negative when idle. After the first touch, the axes will go back
-            // to normal behavior, so ignore triggersIdleNegative for each trigger until
-            // first touch.
-            if (lt != 0) {
-                context.leftTriggerAxisUsed = true;
-            }
-            if (rt != 0) {
-                context.rightTriggerAxisUsed = true;
-            }
-            if (context.triggersIdleNegative) {
-                if (context.leftTriggerAxisUsed) {
-                    lt = (lt + 1) / 2;
-                }
-                if (context.rightTriggerAxisUsed) {
-                    rt = (rt + 1) / 2;
-                }
-            }
-
-            if (lt <= context.triggerDeadzone) {
-                lt = 0;
-            }
-            if (rt <= context.triggerDeadzone) {
-                rt = 0;
-            }
-
-            context.leftTrigger = (byte)(lt * 0xFF);
-            context.rightTrigger = (byte)(rt * 0xFF);
+            context.leftTrigger = (active & LEFT_TRIGGER) != 0 ? (byte) (lt * 0xFF) : 0;
+            context.rightTrigger = (active & RIGHT_TRIGGER) != 0 ? (byte) (rt * 0xFF) : 0;
         }
 
         if (context.hatXAxis != -1 && context.hatYAxis != -1) {
             context.inputMap &= ~(ControllerPacket.LEFT_FLAG | ControllerPacket.RIGHT_FLAG);
-            if (hatX < -0.5) {
+            if ((active & HAT_X) != 0 && hatX < 0) {
                 context.inputMap |= ControllerPacket.LEFT_FLAG;
                 context.hatXAxisUsed = true;
             }
-            else if (hatX > 0.5) {
+            else if ((active & HAT_X) != 0) {
                 context.inputMap |= ControllerPacket.RIGHT_FLAG;
                 context.hatXAxisUsed = true;
             }
 
             context.inputMap &= ~(ControllerPacket.UP_FLAG | ControllerPacket.DOWN_FLAG);
-            if (hatY < -0.5) {
+            if ((active & HAT_Y) != 0 && hatY < 0) {
                 context.inputMap |= ControllerPacket.UP_FLAG;
                 context.hatYAxisUsed = true;
             }
-            else if (hatY > 0.5) {
+            else if ((active & HAT_Y) != 0) {
                 context.inputMap |= ControllerPacket.DOWN_FLAG;
                 context.hatYAxisUsed = true;
             }
@@ -1756,7 +1729,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 break;
 
             case MotionEvent.ACTION_BUTTON_PRESS:
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && event.getActionButton() == MotionEvent.BUTTON_PRIMARY) {
+                if (event.getActionButton() == MotionEvent.BUTTON_PRIMARY) {
                     context.inputMap |= ControllerPacket.TOUCHPAD_FLAG;
                     sendControllerInputPacket(context);
                     return !prefConfig.gamepadTouchpadAsMouse; // Report as unhandled event to trigger mouse handling
@@ -1764,7 +1737,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 return false;
 
             case MotionEvent.ACTION_BUTTON_RELEASE:
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && event.getActionButton() == MotionEvent.BUTTON_PRIMARY) {
+                if (event.getActionButton() == MotionEvent.BUTTON_PRIMARY) {
                     context.inputMap &= ~ControllerPacket.TOUCHPAD_FLAG;
                     sendControllerInputPacket(context);
                     return !prefConfig.gamepadTouchpadAsMouse; // Report as unhandled event to trigger mouse handling
@@ -1785,32 +1758,85 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         // If we don't have X and Y ranges, we can't process this event
-        if (context.touchpadXRange == null || context.touchpadYRange == null) {
+        if (context.touchpadXRange == null || context.touchpadYRange == null || context.touchpadUnsupported) {
             return false;
         }
 
         if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
-            // Move events may impact all active pointers
             for (int i = 0; i < event.getPointerCount(); i++) {
-                if (!sendTouchpadEventForPointer(context, event, touchType, i)) {
-                    // Controller touch events are not supported by the host
+                if (context.touchpadPointers.contains(event.getPointerId(i)) &&
+                        !sendTouchpadEventForPointer(context, event, touchType, i)) {
                     return false;
                 }
             }
             return true;
         }
         else if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-            // Cancel impacts all active pointers
-            return conn.sendControllerTouchEvent((byte)context.controllerNumber, MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL,
-                    0, 0, 0, 0) != MoonBridge.LI_ERR_UNSUPPORTED;
+            cancelTouchpadContacts(context);
+            return true;
         }
         else {
-            // Down and Up events impact the action index pointer
-            return sendTouchpadEventForPointer(context, event, touchType, event.getActionIndex());
+            int index = event.getActionIndex();
+            int pointer = event.getPointerId(index);
+            if (touchType == MoonBridge.LI_TOUCH_EVENT_DOWN) {
+                if (!sendTouchpadEventForPointer(context, event, touchType, index)) {
+                    context.touchpadUnsupported = true;
+                    return false;
+                }
+                context.touchpadPointers.begin(pointer);
+            } else if (context.touchpadPointers.end(pointer)) {
+                return sendTouchpadEventForPointer(context, event, touchType, index);
+            }
+            return true;
+        }
+    }
+
+    private void cancelTouchpadContacts(InputDeviceContext context) {
+        context.touchpadPointers.cancelAll(() -> conn.sendControllerTouchEvent((byte) context.controllerNumber,
+                MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL, 0, 0, 0, 0));
+    }
+
+    public void releaseInputForUi() {
+        // Clear split devices together so fused reports cannot reassert a held control.
+        clearInput(defaultContext);
+        for (int i = 0; i < inputDeviceContexts.size(); i++) {
+            clearInput(inputDeviceContexts.valueAt(i));
+        }
+        for (int i = 0; i < usbDeviceContexts.size(); i++) {
+            usbDeviceContexts.valueAt(i).clearInputForUi();
+        }
+        sendReleasedInput(defaultContext);
+        for (int i = 0; i < inputDeviceContexts.size(); i++) {
+            sendReleasedInput(inputDeviceContexts.valueAt(i));
+        }
+        for (int i = 0; i < usbDeviceContexts.size(); i++) {
+            sendReleasedInput(usbDeviceContexts.valueAt(i));
+        }
+    }
+
+    private void clearInput(InputDeviceContext context) {
+        context.cancelReleases();
+        cancelTouchpadContacts(context);
+        context.clearInputForUi();
+        context.pendingExit = false;
+        context.emulatingButtonFlags = 0;
+        context.lastLbUpTime = 0;
+        context.lastRbUpTime = 0;
+        context.startDownTime = 0;
+    }
+
+    private void sendReleasedInput(GenericControllerContext context) {
+        if (context.needsReleaseReport) {
+            context.needsReleaseReport = false;
+            sendControllerInputPacket(context);
         }
     }
 
     public boolean handleMotionEvent(MotionEvent event) {
+        return handleMotionEvent(event, false);
+    }
+
+    public boolean handleMotionEvent(MotionEvent event, boolean uiOwnsInput) {
         InputDeviceContext context = getContextForEvent(event);
         if (context == null) {
             return true;
@@ -1841,7 +1867,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
         }
 
-        handleAxisSet(context, lsX, lsY, rsX, rsY, lt, rt, hatX, hatY);
+        handleAxisSet(context, lsX, lsY, rsX, rsY, lt, rt, hatX, hatY, uiOwnsInput);
 
         return true;
     }
@@ -2045,7 +2071,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
     }
 
-    public void handleRumble(short controllerNumber, short lowFreqMotor, short highFreqMotor) {
+    public synchronized void handleRumble(short controllerNumber, short lowFreqMotor, short highFreqMotor) {
         boolean foundMatchingDevice = false;
         boolean vibrated = false;
 
@@ -2096,29 +2122,51 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             }
         }
 
-        // We may decide to rumble the device for player 1
         if (controllerNumber == 0) {
-            // If we didn't find a matching device, it must be the on-screen
-            // controls that triggered the rumble. Vibrate the device if
-            // the user has requested that behavior.
-            if (!foundMatchingDevice && prefConfig.onscreenController && !prefConfig.onlyL3R3 && prefConfig.vibrateOsc) {
-                rumbleSingleVibrator(deviceVibrator, lowFreqMotor, highFreqMotor);
-            }
-            else if (foundMatchingDevice && !vibrated && prefConfig.vibrateFallbackToDevice) {
-                // We found a device to vibrate but it didn't have rumble support. The user
-                // has requested us to vibrate the device in this case.
-
-                // We cast the unsigned short value to a signed int before multiplying by
-                // the preferred strength. The resulting value is capped at 65534 before
-                // we cast it back to a short so it doesn't go above 100%.
-                short lowFreqMotorAdjusted = (short)(Math.min((((lowFreqMotor & 0xffff)
-                        * prefConfig.vibrateFallbackToDeviceStrength) / 100), Short.MAX_VALUE*2));
-                short highFreqMotorAdjusted = (short)(Math.min((((highFreqMotor & 0xffff)
-                        * prefConfig.vibrateFallbackToDeviceStrength) / 100), Short.MAX_VALUE*2));
-
-                rumbleSingleVibrator(deviceVibrator, lowFreqMotorAdjusted, highFreqMotorAdjusted);
+            localRumble = !foundMatchingDevice ? LocalRumble.VIRTUAL_CONTROLLER :
+                    !vibrated ? LocalRumble.FALLBACK : LocalRumble.NONE;
+            localRumbleLowMotor = lowFreqMotor;
+            localRumbleHighMotor = highFreqMotor;
+            int strength = getLocalRumbleStrength();
+            if (strength > 0) {
+                updateLocalRumble(strength);
             }
         }
+    }
+
+    public synchronized void applyLocalRumbleSettings(PreferenceConfiguration saved) {
+        int previousStrength = getLocalRumbleStrength();
+        prefConfig.onscreenController = saved.onscreenController;
+        prefConfig.vibrateOsc = saved.vibrateOsc;
+        prefConfig.vibrateFallbackToDevice = saved.vibrateFallbackToDevice;
+        prefConfig.vibrateFallbackToDeviceStrength = saved.vibrateFallbackToDeviceStrength;
+        int currentStrength = getLocalRumbleStrength();
+        if (!stopped && currentStrength != previousStrength) {
+            updateLocalRumble(currentStrength);
+        }
+    }
+
+    private int getLocalRumbleStrength() {
+        switch (localRumble) {
+            case VIRTUAL_CONTROLLER:
+                return prefConfig.onscreenController && !prefConfig.onlyL3R3 && prefConfig.vibrateOsc ? 100 : 0;
+            case FALLBACK:
+                return prefConfig.vibrateFallbackToDevice ? prefConfig.vibrateFallbackToDeviceStrength : 0;
+            default:
+                return 0;
+        }
+    }
+
+    private void updateLocalRumble(int strength) {
+        if (!deviceVibrator.hasVibrator()) return;
+        if (strength == 100) {
+            rumbleSingleVibrator(deviceVibrator, localRumbleLowMotor, localRumbleHighMotor);
+            return;
+        }
+        // Motor amplitudes are unsigned on the wire and capped at full strength.
+        short low = (short) Math.min((localRumbleLowMotor & 0xffff) * strength / 100, 0xffff);
+        short high = (short) Math.min((localRumbleHighMotor & 0xffff) * strength / 100, 0xffff);
+        rumbleSingleVibrator(deviceVibrator, low, high);
     }
 
     public void handleRumbleTriggers(short controllerNumber, short leftTrigger, short rightTrigger) {
@@ -2158,6 +2206,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
             @Override
             public void onSensorChanged(SensorEvent sensorEvent) {
+                if (!sensorsEnabled) return;
                 // Android will invoke our callback any time we get a new reading,
                 // even if the values are the same as last time. Don't report a
                 // duplicate set of values to save bandwidth.
@@ -2264,7 +2313,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 backgroundThreadHandler.removeCallbacks(deviceContext.enableSensorRunnable);
 
                 SensorManager sm = deviceContext.sensorManager;
-                if (sm == null) {
+                if (sm == null || !sensorsEnabled) {
                     continue;
                 }
 
@@ -2322,466 +2371,155 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
     }
 
+    // Positive values are ControllerPacket bits. Digital triggers use separate
+    // fields, so they need distinct IDs outside the mask and remapping results.
+    private static final int DIGITAL_LT = -3;
+    private static final int DIGITAL_RT = -4;
+
+    private static int buttonFor(InputDeviceContext pad, int keyCode, int scanCode) {
+        boolean hat = pad.hatXAxisUsed && pad.hatYAxisUsed;
+        return switch (keyCode) {
+            case KeyEvent.KEYCODE_BUTTON_MODE -> ControllerPacket.SPECIAL_BUTTON_FLAG;
+            case KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MENU -> ControllerPacket.PLAY_FLAG;
+            case KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BACK -> ControllerPacket.BACK_FLAG;
+            case KeyEvent.KEYCODE_DPAD_LEFT -> pad.hatXAxisUsed ? REMAP_CONSUME : ControllerPacket.LEFT_FLAG;
+            case KeyEvent.KEYCODE_DPAD_RIGHT -> pad.hatXAxisUsed ? REMAP_CONSUME : ControllerPacket.RIGHT_FLAG;
+            case KeyEvent.KEYCODE_DPAD_UP -> pad.hatYAxisUsed ? REMAP_CONSUME : ControllerPacket.UP_FLAG;
+            case KeyEvent.KEYCODE_DPAD_DOWN -> pad.hatYAxisUsed ? REMAP_CONSUME : ControllerPacket.DOWN_FLAG;
+            case KeyEvent.KEYCODE_DPAD_UP_LEFT -> hat ? REMAP_CONSUME : ControllerPacket.UP_FLAG | ControllerPacket.LEFT_FLAG;
+            case KeyEvent.KEYCODE_DPAD_UP_RIGHT -> hat ? REMAP_CONSUME : ControllerPacket.UP_FLAG | ControllerPacket.RIGHT_FLAG;
+            case KeyEvent.KEYCODE_DPAD_DOWN_LEFT -> hat ? REMAP_CONSUME : ControllerPacket.DOWN_FLAG | ControllerPacket.LEFT_FLAG;
+            case KeyEvent.KEYCODE_DPAD_DOWN_RIGHT -> hat ? REMAP_CONSUME : ControllerPacket.DOWN_FLAG | ControllerPacket.RIGHT_FLAG;
+            case KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> ControllerPacket.A_FLAG;
+            case KeyEvent.KEYCODE_BUTTON_B -> ControllerPacket.B_FLAG;
+            case KeyEvent.KEYCODE_BUTTON_X -> ControllerPacket.X_FLAG;
+            case KeyEvent.KEYCODE_BUTTON_Y -> ControllerPacket.Y_FLAG;
+            case KeyEvent.KEYCODE_BUTTON_L1 -> ControllerPacket.LB_FLAG;
+            case KeyEvent.KEYCODE_BUTTON_R1 -> ControllerPacket.RB_FLAG;
+            case KeyEvent.KEYCODE_BUTTON_L2 -> pad.leftTriggerAxisUsed ? REMAP_CONSUME : DIGITAL_LT;
+            case KeyEvent.KEYCODE_BUTTON_R2 -> pad.rightTriggerAxisUsed ? REMAP_CONSUME : DIGITAL_RT;
+            case KeyEvent.KEYCODE_BUTTON_THUMBL -> ControllerPacket.LS_CLK_FLAG;
+            case KeyEvent.KEYCODE_BUTTON_THUMBR -> ControllerPacket.RS_CLK_FLAG;
+            case KeyEvent.KEYCODE_MEDIA_RECORD -> ControllerPacket.MISC_FLAG;
+            case KeyEvent.KEYCODE_BUTTON_1 -> ControllerPacket.TOUCHPAD_FLAG;
+            // Unmapped evdev BTN_TRIGGER_HAPPY5 through BTN_TRIGGER_HAPPY8.
+            case KeyEvent.KEYCODE_UNKNOWN -> pad.hasPaddles ? switch (scanCode) {
+                case 0x2c4 -> ControllerPacket.PADDLE1_FLAG;
+                case 0x2c5 -> ControllerPacket.PADDLE2_FLAG;
+                case 0x2c6 -> ControllerPacket.PADDLE3_FLAG;
+                case 0x2c7 -> ControllerPacket.PADDLE4_FLAG;
+                default -> REMAP_IGNORE;
+            } : REMAP_IGNORE;
+            default -> REMAP_IGNORE;
+        };
+    }
+
     public boolean handleButtonUp(KeyEvent event) {
-        InputDeviceContext context = getContextForEvent(event);
-        if (context == null) {
-            return true;
-        }
-
-        int keyCode = handleRemapping(context, event);
-        if (keyCode < 0) {
-            return (keyCode == REMAP_CONSUME);
-        }
-
-        if (prefConfig.flipFaceButtons) {
-            keyCode = handleFlipFaceButtons(keyCode);
-        }
-
-        // If the button hasn't been down long enough, sleep for a bit before sending the up event
-        // This allows "instant" button presses (like OUYA's virtual menu button) to work. This
-        // path should not be triggered during normal usage.
-        int buttonDownTime = (int)(event.getEventTime() - event.getDownTime());
-        if (buttonDownTime < ControllerHandler.MINIMUM_BUTTON_DOWN_TIME_MS)
-        {
-            // Since our sleep time is so short (<= 25 ms), it shouldn't cause a problem doing this
-            // in the UI thread.
-            try {
-                Thread.sleep(ControllerHandler.MINIMUM_BUTTON_DOWN_TIME_MS - buttonDownTime);
-            } catch (InterruptedException e) {
-                e.printStackTrace();
-
-                // InterruptedException clears the thread's interrupt status. Since we can't
-                // handle that here, we will re-interrupt the thread to set the interrupt
-                // status back to true.
-                Thread.currentThread().interrupt();
-            }
-        }
-
-        switch (keyCode) {
-        case KeyEvent.KEYCODE_BUTTON_MODE:
-            context.inputMap &= ~ControllerPacket.SPECIAL_BUTTON_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_START:
-        case KeyEvent.KEYCODE_MENU:
-            // Sometimes we'll get a spurious key up event on controller disconnect.
-            // Make sure it's real by checking that the key is actually down before taking
-            // any action.
-            if ((context.inputMap & ControllerPacket.PLAY_FLAG) != 0 &&
-                    event.getEventTime() - context.startDownTime > ControllerHandler.START_DOWN_TIME_MOUSE_MODE_MS &&
-                    prefConfig.mouseEmulation) {
-                context.toggleMouseEmulation();
-            }
-            context.inputMap &= ~ControllerPacket.PLAY_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BACK:
-        case KeyEvent.KEYCODE_BUTTON_SELECT:
-            context.inputMap &= ~ControllerPacket.BACK_FLAG;
-            break;
-        case KeyEvent.KEYCODE_DPAD_LEFT:
-            if (context.hatXAxisUsed) {
-                // Suppress this duplicate event if we have a hat
-                return true;
-            }
-            context.inputMap &= ~ControllerPacket.LEFT_FLAG;
-            break;
-        case KeyEvent.KEYCODE_DPAD_RIGHT:
-            if (context.hatXAxisUsed) {
-                // Suppress this duplicate event if we have a hat
-                return true;
-            }
-            context.inputMap &= ~ControllerPacket.RIGHT_FLAG;
-            break;
-        case KeyEvent.KEYCODE_DPAD_UP:
-            if (context.hatYAxisUsed) {
-                // Suppress this duplicate event if we have a hat
-                return true;
-            }
-            context.inputMap &= ~ControllerPacket.UP_FLAG;
-            break;
-        case KeyEvent.KEYCODE_DPAD_DOWN:
-            if (context.hatYAxisUsed) {
-                // Suppress this duplicate event if we have a hat
-                return true;
-            }
-            context.inputMap &= ~ControllerPacket.DOWN_FLAG;
-            break;
-        case KeyEvent.KEYCODE_DPAD_UP_LEFT:
-            if (context.hatXAxisUsed && context.hatYAxisUsed) {
-                // Suppress this duplicate event if we have a hat
-                return true;
-            }
-            context.inputMap &= ~(ControllerPacket.UP_FLAG | ControllerPacket.LEFT_FLAG);
-            break;
-        case KeyEvent.KEYCODE_DPAD_UP_RIGHT:
-            if (context.hatXAxisUsed && context.hatYAxisUsed) {
-                // Suppress this duplicate event if we have a hat
-                return true;
-            }
-            context.inputMap &= ~(ControllerPacket.UP_FLAG | ControllerPacket.RIGHT_FLAG);
-            break;
-        case KeyEvent.KEYCODE_DPAD_DOWN_LEFT:
-            if (context.hatXAxisUsed && context.hatYAxisUsed) {
-                // Suppress this duplicate event if we have a hat
-                return true;
-            }
-            context.inputMap &= ~(ControllerPacket.DOWN_FLAG | ControllerPacket.LEFT_FLAG);
-            break;
-        case KeyEvent.KEYCODE_DPAD_DOWN_RIGHT:
-            if (context.hatXAxisUsed && context.hatYAxisUsed) {
-                // Suppress this duplicate event if we have a hat
-                return true;
-            }
-            context.inputMap &= ~(ControllerPacket.DOWN_FLAG | ControllerPacket.RIGHT_FLAG);
-            break;
-        case KeyEvent.KEYCODE_BUTTON_B:
-            context.inputMap &= ~ControllerPacket.B_FLAG;
-            break;
-        case KeyEvent.KEYCODE_DPAD_CENTER:
-        case KeyEvent.KEYCODE_BUTTON_A:
-            context.inputMap &= ~ControllerPacket.A_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_X:
-            context.inputMap &= ~ControllerPacket.X_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_Y:
-            context.inputMap &= ~ControllerPacket.Y_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_L1:
-            context.inputMap &= ~ControllerPacket.LB_FLAG;
-            context.lastLbUpTime = event.getEventTime();
-            break;
-        case KeyEvent.KEYCODE_BUTTON_R1:
-            context.inputMap &= ~ControllerPacket.RB_FLAG;
-            context.lastRbUpTime = event.getEventTime();
-            break;
-        case KeyEvent.KEYCODE_BUTTON_THUMBL:
-            context.inputMap &= ~ControllerPacket.LS_CLK_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_THUMBR:
-            context.inputMap &= ~ControllerPacket.RS_CLK_FLAG;
-            break;
-        case KeyEvent.KEYCODE_MEDIA_RECORD: // Xbox Series X Share button
-            context.inputMap &= ~ControllerPacket.MISC_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_1: // PS4/PS5 touchpad button (prior to 4.10)
-            context.inputMap &= ~ControllerPacket.TOUCHPAD_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_L2:
-            if (context.leftTriggerAxisUsed) {
-                // Suppress this digital event if an analog trigger is active
-                return true;
-            }
-            context.leftTrigger = 0;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_R2:
-            if (context.rightTriggerAxisUsed) {
-                // Suppress this digital event if an analog trigger is active
-                return true;
-            }
-            context.rightTrigger = 0;
-            break;
-        case KeyEvent.KEYCODE_UNKNOWN:
-            // Paddles aren't mapped in any of the Android key layout files,
-            // so we need to handle the evdev key codes directly.
-            if (context.hasPaddles) {
-                switch (event.getScanCode()) {
-                    case 0x2c4: // BTN_TRIGGER_HAPPY5
-                        context.inputMap &= ~ControllerPacket.PADDLE1_FLAG;
-                        break;
-                    case 0x2c5: // BTN_TRIGGER_HAPPY6
-                        context.inputMap &= ~ControllerPacket.PADDLE2_FLAG;
-                        break;
-                    case 0x2c6: // BTN_TRIGGER_HAPPY7
-                        context.inputMap &= ~ControllerPacket.PADDLE3_FLAG;
-                        break;
-                    case 0x2c7: // BTN_TRIGGER_HAPPY8
-                        context.inputMap &= ~ControllerPacket.PADDLE4_FLAG;
-                        break;
-                    default:
-                        return false;
-                }
-            }
-            else {
-                return false;
-            }
-            break;
-        default:
-            return false;
-        }
-
-        // Check if we're emulating the select button
-        if ((context.emulatingButtonFlags & ControllerHandler.EMULATING_SELECT) != 0)
-        {
-            // If either start or LB is up, select comes up too
-            if ((context.inputMap & ControllerPacket.PLAY_FLAG) == 0 ||
-                (context.inputMap & ControllerPacket.LB_FLAG) == 0)
-            {
-                context.inputMap &= ~ControllerPacket.BACK_FLAG;
-
-                context.emulatingButtonFlags &= ~ControllerHandler.EMULATING_SELECT;
-            }
-        }
-
-        // Check if we're emulating the special button
-        if ((context.emulatingButtonFlags & ControllerHandler.EMULATING_SPECIAL) != 0)
-        {
-            // If either start or select and RB is up, the special button comes up too
-            if ((context.inputMap & ControllerPacket.PLAY_FLAG) == 0 ||
-                ((context.inputMap & ControllerPacket.BACK_FLAG) == 0 &&
-                 (context.inputMap & ControllerPacket.RB_FLAG) == 0))
-            {
-                context.inputMap &= ~ControllerPacket.SPECIAL_BUTTON_FLAG;
-
-                context.emulatingButtonFlags &= ~ControllerHandler.EMULATING_SPECIAL;
-            }
-        }
-
-        // Check if we're emulating the touchpad button
-        if ((context.emulatingButtonFlags & ControllerHandler.EMULATING_TOUCHPAD) != 0)
-        {
-            // If either select or LB is up, touchpad comes up too
-            if ((context.inputMap & ControllerPacket.BACK_FLAG) == 0 ||
-                    (context.inputMap & ControllerPacket.LB_FLAG) == 0)
-            {
-                context.inputMap &= ~ControllerPacket.TOUCHPAD_FLAG;
-
-                context.emulatingButtonFlags &= ~ControllerHandler.EMULATING_TOUCHPAD;
-            }
-        }
-
-        sendControllerInputPacket(context);
-
-        if (context.pendingExit && context.inputMap == 0) {
-            // All buttons from the quit combo are lifted. Finish the activity now.
-            activityContext.finish();
-        }
-
-        return true;
+        return handleButton(event, false);
     }
 
     public boolean handleButtonDown(KeyEvent event) {
-        InputDeviceContext context = getContextForEvent(event);
-        if (context == null) {
-            return true;
-        }
+        return handleButton(event, true);
+    }
 
-        int keyCode = handleRemapping(context, event);
-        if (keyCode < 0) {
-            return (keyCode == REMAP_CONSUME);
-        }
+    private boolean handleButton(KeyEvent event, boolean down) {
+        InputDeviceContext pad = getContextForEvent(event);
+        if (pad == null) return true;
+        int key = handleRemapping(pad, event);
+        if (key < 0) return key == REMAP_CONSUME;
+        int button = buttonFor(pad, prefConfig.flipFaceButtons ? handleFlipFaceButtons(key) : key, event.getScanCode());
+        if (button == REMAP_IGNORE) return false;
+        if (button == REMAP_CONSUME) return true;
 
-        if (prefConfig.flipFaceButtons) {
-            keyCode = handleFlipFaceButtons(keyCode);
-        }
+        // Only a synthetic short tap can stall this device's button stream.
+        // Do not flush its release early when a second press arrives.
+        if (pad.pendingButtons.isEmpty() && dispatchButton(pad, button, down, event)) return true;
+        pad.pendingButtons.addLast(new PendingButton(button, down, new KeyEvent(event)));
+        return true;
+    }
 
-        switch (keyCode) {
-        case KeyEvent.KEYCODE_BUTTON_MODE:
-            context.hasMode = true;
-            context.inputMap |= ControllerPacket.SPECIAL_BUTTON_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_START:
-        case KeyEvent.KEYCODE_MENU:
-            if (event.getRepeatCount() == 0) {
-                context.startDownTime = event.getEventTime();
+    private record PendingButton(int button, boolean down, KeyEvent event) {}
+
+    private boolean dispatchButton(InputDeviceContext pad, int button, boolean down, KeyEvent event) {
+        if (down) {
+            if (event.getRepeatCount() == 0 || pad.releaseAfter.indexOfKey(button) < 0) {
+                pad.releaseAfter.put(button, SystemClock.uptimeMillis() + MINIMUM_BUTTON_DOWN_TIME_MS);
             }
-            context.inputMap |= ControllerPacket.PLAY_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BACK:
-        case KeyEvent.KEYCODE_BUTTON_SELECT:
-            context.hasSelect = true;
-            context.inputMap |= ControllerPacket.BACK_FLAG;
-            break;
-        case KeyEvent.KEYCODE_DPAD_LEFT:
-            if (context.hatXAxisUsed) {
-                // Suppress this duplicate event if we have a hat
-                return true;
-            }
-            context.inputMap |= ControllerPacket.LEFT_FLAG;
-            break;
-        case KeyEvent.KEYCODE_DPAD_RIGHT:
-            if (context.hatXAxisUsed) {
-                // Suppress this duplicate event if we have a hat
-                return true;
-            }
-            context.inputMap |= ControllerPacket.RIGHT_FLAG;
-            break;
-        case KeyEvent.KEYCODE_DPAD_UP:
-            if (context.hatYAxisUsed) {
-                // Suppress this duplicate event if we have a hat
-                return true;
-            }
-            context.inputMap |= ControllerPacket.UP_FLAG;
-            break;
-        case KeyEvent.KEYCODE_DPAD_DOWN:
-            if (context.hatYAxisUsed) {
-                // Suppress this duplicate event if we have a hat
-                return true;
-            }
-            context.inputMap |= ControllerPacket.DOWN_FLAG;
-            break;
-        case KeyEvent.KEYCODE_DPAD_UP_LEFT:
-            if (context.hatXAxisUsed && context.hatYAxisUsed) {
-                // Suppress this duplicate event if we have a hat
-                return true;
-            }
-            context.inputMap |= ControllerPacket.UP_FLAG | ControllerPacket.LEFT_FLAG;
-            break;
-        case KeyEvent.KEYCODE_DPAD_UP_RIGHT:
-            if (context.hatXAxisUsed && context.hatYAxisUsed) {
-                // Suppress this duplicate event if we have a hat
-                return true;
-            }
-            context.inputMap |= ControllerPacket.UP_FLAG | ControllerPacket.RIGHT_FLAG;
-            break;
-        case KeyEvent.KEYCODE_DPAD_DOWN_LEFT:
-            if (context.hatXAxisUsed && context.hatYAxisUsed) {
-                // Suppress this duplicate event if we have a hat
-                return true;
-            }
-            context.inputMap |= ControllerPacket.DOWN_FLAG | ControllerPacket.LEFT_FLAG;
-            break;
-        case KeyEvent.KEYCODE_DPAD_DOWN_RIGHT:
-            if (context.hatXAxisUsed && context.hatYAxisUsed) {
-                // Suppress this duplicate event if we have a hat
-                return true;
-            }
-            context.inputMap |= ControllerPacket.DOWN_FLAG | ControllerPacket.RIGHT_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_B:
-            context.inputMap |= ControllerPacket.B_FLAG;
-            break;
-        case KeyEvent.KEYCODE_DPAD_CENTER:
-        case KeyEvent.KEYCODE_BUTTON_A:
-            context.inputMap |= ControllerPacket.A_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_X:
-            context.inputMap |= ControllerPacket.X_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_Y:
-            context.inputMap |= ControllerPacket.Y_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_L1:
-            context.inputMap |= ControllerPacket.LB_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_R1:
-            context.inputMap |= ControllerPacket.RB_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_THUMBL:
-            context.inputMap |= ControllerPacket.LS_CLK_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_THUMBR:
-            context.inputMap |= ControllerPacket.RS_CLK_FLAG;
-            break;
-        case KeyEvent.KEYCODE_MEDIA_RECORD: // Xbox Series X Share button
-            context.inputMap |= ControllerPacket.MISC_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_1: // PS4/PS5 touchpad button (prior to 4.10)
-            context.inputMap |= ControllerPacket.TOUCHPAD_FLAG;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_L2:
-            if (context.leftTriggerAxisUsed) {
-                // Suppress this digital event if an analog trigger is active
-                return true;
-            }
-            context.leftTrigger = (byte)0xFF;
-            break;
-        case KeyEvent.KEYCODE_BUTTON_R2:
-            if (context.rightTriggerAxisUsed) {
-                // Suppress this digital event if an analog trigger is active
-                return true;
-            }
-            context.rightTrigger = (byte)0xFF;
-            break;
-        case KeyEvent.KEYCODE_UNKNOWN:
-            // Paddles aren't mapped in any of the Android key layout files,
-            // so we need to handle the evdev key codes directly.
-            if (context.hasPaddles) {
-                switch (event.getScanCode()) {
-                    case 0x2c4: // BTN_TRIGGER_HAPPY5
-                        context.inputMap |= ControllerPacket.PADDLE1_FLAG;
-                        break;
-                    case 0x2c5: // BTN_TRIGGER_HAPPY6
-                        context.inputMap |= ControllerPacket.PADDLE2_FLAG;
-                        break;
-                    case 0x2c6: // BTN_TRIGGER_HAPPY7
-                        context.inputMap |= ControllerPacket.PADDLE3_FLAG;
-                        break;
-                    case 0x2c7: // BTN_TRIGGER_HAPPY8
-                        context.inputMap |= ControllerPacket.PADDLE4_FLAG;
-                        break;
-                    default:
-                        return false;
-                }
-            }
-            else {
+        } else {
+            long deadline = pad.releaseAfter.get(button);
+            if (!event.isCanceled() && deadline > SystemClock.uptimeMillis()) {
+                mainThreadHandler.postAtTime(pad.resumeButtons, deadline);
                 return false;
             }
-            break;
-        default:
-            return false;
+            pad.releaseAfter.delete(button);
         }
 
-        // Start+Back+LB+RB is the quit combo
-        if (context.inputMap == (ControllerPacket.BACK_FLAG | ControllerPacket.PLAY_FLAG |
-                                 ControllerPacket.LB_FLAG | ControllerPacket.RB_FLAG)) {
-            // Wait for the combo to lift and then finish the activity
-            context.pendingExit = true;
-        }
-
-        // Start+LB acts like select for controllers with one button
-        if (!context.hasSelect) {
-            if (context.inputMap == (ControllerPacket.PLAY_FLAG | ControllerPacket.LB_FLAG) ||
-                    (context.inputMap == ControllerPacket.PLAY_FLAG &&
-                            event.getEventTime() - context.lastLbUpTime <= MAXIMUM_BUMPER_UP_DELAY_MS))
-            {
-                context.inputMap &= ~(ControllerPacket.PLAY_FLAG | ControllerPacket.LB_FLAG);
-                context.inputMap |= ControllerPacket.BACK_FLAG;
-
-                context.emulatingButtonFlags |= ControllerHandler.EMULATING_SELECT;
+        long time = event.getEventTime();
+        if (button == DIGITAL_LT) pad.leftTrigger = down ? (byte) 0xff : 0;
+        else if (button == DIGITAL_RT) pad.rightTrigger = down ? (byte) 0xff : 0;
+        else if (down) {
+            if (button == ControllerPacket.SPECIAL_BUTTON_FLAG) pad.hasMode = true;
+            if (button == ControllerPacket.BACK_FLAG) pad.hasSelect = true;
+            if (button == ControllerPacket.PLAY_FLAG && event.getRepeatCount() == 0) pad.startDownTime = time;
+            pad.inputMap |= button;
+        } else {
+            if (button == ControllerPacket.PLAY_FLAG && (pad.inputMap & button) != 0 &&
+                    time - pad.startDownTime > START_DOWN_TIME_MOUSE_MODE_MS && prefConfig.mouseEmulation) {
+                pad.toggleMouseEmulation();
             }
-        }
-        else if (context.needsClickpadEmulation) {
-            // Select+LB acts like the clickpad when we're faking a PS4 controller for motion support
-            if (context.inputMap == (ControllerPacket.BACK_FLAG | ControllerPacket.LB_FLAG) ||
-                    (context.inputMap == ControllerPacket.BACK_FLAG &&
-                            event.getEventTime() - context.lastLbUpTime <= MAXIMUM_BUMPER_UP_DELAY_MS))
-            {
-                context.inputMap &= ~(ControllerPacket.BACK_FLAG | ControllerPacket.LB_FLAG);
-                context.inputMap |= ControllerPacket.TOUCHPAD_FLAG;
-
-                context.emulatingButtonFlags |= ControllerHandler.EMULATING_TOUCHPAD;
-            }
+            if (button == ControllerPacket.LB_FLAG) pad.lastLbUpTime = time;
+            if (button == ControllerPacket.RB_FLAG) pad.lastRbUpTime = time;
+            pad.inputMap &= ~button;
         }
 
-        // If there is a physical select button, we'll use Start+Select as the special button combo
-        // otherwise we'll use Start+RB.
-        if (!context.hasMode) {
-            if (context.hasSelect) {
-                if (context.inputMap == (ControllerPacket.PLAY_FLAG | ControllerPacket.BACK_FLAG)) {
-                    context.inputMap &= ~(ControllerPacket.PLAY_FLAG | ControllerPacket.BACK_FLAG);
-                    context.inputMap |= ControllerPacket.SPECIAL_BUTTON_FLAG;
-
-                    context.emulatingButtonFlags |= ControllerHandler.EMULATING_SPECIAL;
-                }
-            }
-            else {
-                if (context.inputMap == (ControllerPacket.PLAY_FLAG | ControllerPacket.RB_FLAG) ||
-                        (context.inputMap == ControllerPacket.PLAY_FLAG &&
-                                event.getEventTime() - context.lastRbUpTime <= MAXIMUM_BUMPER_UP_DELAY_MS))
-                {
-                    context.inputMap &= ~(ControllerPacket.PLAY_FLAG | ControllerPacket.RB_FLAG);
-                    context.inputMap |= ControllerPacket.SPECIAL_BUTTON_FLAG;
-
-                    context.emulatingButtonFlags |= ControllerHandler.EMULATING_SPECIAL;
-                }
-            }
-        }
-
-        // We don't need to send repeat key down events, but the platform
-        // sends us events that claim to be repeats but they're from different
-        // devices, so we just send them all and deal with some duplicates.
-        sendControllerInputPacket(context);
+        if (down) pressCombos(pad, time);
+        else releaseCombos(pad);
+        sendControllerInputPacket(pad);
+        if (!down && pad.pendingExit && pad.inputMap == 0) activityContext.finish();
         return true;
+    }
+
+    private static boolean withBumper(int buttons, int key, int bumper, long sinceUp) {
+        return buttons == (key | bumper) || (buttons == key && sinceUp <= MAXIMUM_BUMPER_UP_DELAY_MS);
+    }
+
+    private static void pressCombos(InputDeviceContext pad, long time) {
+        int play = ControllerPacket.PLAY_FLAG, back = ControllerPacket.BACK_FLAG;
+        if (pad.inputMap == (back | play | ControllerPacket.LB_FLAG | ControllerPacket.RB_FLAG)) {
+            pad.pendingExit = true;
+        }
+        if (!pad.hasSelect && withBumper(pad.inputMap, play, ControllerPacket.LB_FLAG, time - pad.lastLbUpTime)) {
+            pad.inputMap = back;
+            pad.emulatingButtonFlags |= EMULATING_SELECT;
+        } else if (pad.hasSelect && pad.needsClickpadEmulation &&
+                withBumper(pad.inputMap, back, ControllerPacket.LB_FLAG, time - pad.lastLbUpTime)) {
+            pad.inputMap = ControllerPacket.TOUCHPAD_FLAG;
+            pad.emulatingButtonFlags |= EMULATING_TOUCHPAD;
+        }
+        if (!pad.hasMode && (pad.hasSelect ? pad.inputMap == (play | back) :
+                withBumper(pad.inputMap, play, ControllerPacket.RB_FLAG, time - pad.lastRbUpTime))) {
+            pad.inputMap = ControllerPacket.SPECIAL_BUTTON_FLAG;
+            pad.emulatingButtonFlags |= EMULATING_SPECIAL;
+        }
+    }
+
+    private static void releaseCombos(InputDeviceContext pad) {
+        if ((pad.emulatingButtonFlags & EMULATING_SELECT) != 0 &&
+                ((pad.inputMap & ControllerPacket.PLAY_FLAG) == 0 || (pad.inputMap & ControllerPacket.LB_FLAG) == 0)) {
+            pad.inputMap &= ~ControllerPacket.BACK_FLAG;
+            pad.emulatingButtonFlags &= ~EMULATING_SELECT;
+        }
+        if ((pad.emulatingButtonFlags & EMULATING_SPECIAL) != 0 &&
+                ((pad.inputMap & ControllerPacket.PLAY_FLAG) == 0 ||
+                        (pad.inputMap & (ControllerPacket.BACK_FLAG | ControllerPacket.RB_FLAG)) == 0)) {
+            pad.inputMap &= ~ControllerPacket.SPECIAL_BUTTON_FLAG;
+            pad.emulatingButtonFlags &= ~EMULATING_SPECIAL;
+        }
+        if ((pad.emulatingButtonFlags & EMULATING_TOUCHPAD) != 0 &&
+                ((pad.inputMap & ControllerPacket.BACK_FLAG) == 0 || (pad.inputMap & ControllerPacket.LB_FLAG) == 0)) {
+            pad.inputMap &= ~ControllerPacket.TOUCHPAD_FLAG;
+            pad.emulatingButtonFlags &= ~EMULATING_TOUCHPAD;
+        }
     }
 
     public void reportOscState(int buttonFlags,
@@ -2807,35 +2545,32 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                                       float leftStickX, float leftStickY,
                                       float rightStickX, float rightStickY,
                                       float leftTrigger, float rightTrigger) {
+        reportControllerState(controllerId, buttonFlags, leftStickX, leftStickY,
+                rightStickX, rightStickY, leftTrigger, rightTrigger, false);
+    }
+
+    public void reportControllerState(int controllerId, int buttonFlags,
+                                      float leftStickX, float leftStickY,
+                                      float rightStickX, float rightStickY,
+                                      float leftTrigger, float rightTrigger, boolean uiOwnsInput) {
         GenericControllerContext context = usbDeviceContexts.get(controllerId);
         if (context == null) {
             return;
         }
 
-        Vector2d leftStickVector = populateCachedVector(leftStickX, leftStickY);
+        int active = filterAxes(context, leftStickX, leftStickY, rightStickX, rightStickY,
+                leftTrigger, rightTrigger, 0, 0, uiOwnsInput);
+        if (uiOwnsInput) return;
 
-        handleDeadZone(leftStickVector, context.leftStickDeadzoneRadius);
-
-        context.leftStickX = (short) (leftStickVector.getX() * 0x7FFE);
-        context.leftStickY = (short) (-leftStickVector.getY() * 0x7FFE);
-
-        Vector2d rightStickVector = populateCachedVector(rightStickX, rightStickY);
-
-        handleDeadZone(rightStickVector, context.rightStickDeadzoneRadius);
-
-        context.rightStickX = (short) (rightStickVector.getX() * 0x7FFE);
-        context.rightStickY = (short) (-rightStickVector.getY() * 0x7FFE);
-
-        if (leftTrigger <= context.triggerDeadzone) {
-            leftTrigger = 0;
+        setSticks(context, active, leftStickX, leftStickY, rightStickX, rightStickY);
+        context.leftTrigger = (active & LEFT_TRIGGER) != 0 ? (byte) (leftTrigger * 0xFF) : 0;
+        context.rightTrigger = (active & RIGHT_TRIGGER) != 0 ? (byte) (rightTrigger * 0xFF) : 0;
+        // Raw USB reports carry protocol flags and bypass Android's key-code remapping.
+        if (prefConfig.flipFaceButtons) {
+            int aAndX = buttonFlags & (ControllerPacket.A_FLAG | ControllerPacket.X_FLAG);
+            int bAndY = buttonFlags & (ControllerPacket.B_FLAG | ControllerPacket.Y_FLAG);
+            buttonFlags = (buttonFlags & ~(aAndX | bAndY)) | (aAndX << 1) | (bAndY >>> 1);
         }
-        if (rightTrigger <= context.triggerDeadzone) {
-            rightTrigger = 0;
-        }
-
-        context.leftTrigger = (byte)(leftTrigger * 0xFF);
-        context.rightTrigger = (byte)(rightTrigger * 0xFF);
-
         context.inputMap = buttonFlags;
 
         sendControllerInputPacket(context);
@@ -2863,6 +2598,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     }
 
     class GenericControllerContext {
+        ControllerAxisGate axisGate = new ControllerAxisGate();
+        boolean needsReleaseReport;
         public int id;
         public boolean external;
 
@@ -2885,17 +2622,44 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         public short leftStickX = 0x0000;
         public short leftStickY = 0x0000;
 
+        void clearInputForUi() {
+            axisGate.releaseForUi();
+            needsReleaseReport = assignedControllerNumber && (inputMap != 0 || leftTrigger != 0 ||
+                    rightTrigger != 0 || leftStickX != 0 || leftStickY != 0 ||
+                    rightStickX != 0 || rightStickY != 0 || mouseEmulationLastInputMap != 0);
+            inputMap = 0;
+            leftTrigger = 0;
+            rightTrigger = 0;
+            leftStickX = 0;
+            leftStickY = 0;
+            rightStickX = 0;
+            rightStickY = 0;
+        }
+
         public boolean mouseEmulationActive;
         public int mouseEmulationLastInputMap;
         public final int mouseEmulationReportPeriod = 50;
 
+        private boolean mouseTickPending;
+        private long nextMouseTick;
+
+        private void scheduleMouseEmulation() {
+            if (mouseEmulationActive && !mouseTickPending &&
+                    (leftStickX != 0 || leftStickY != 0 || rightStickX != 0 || rightStickY != 0)) {
+                // Resume immediately after an idle period, then keep the original 20 Hz cadence.
+                mouseTickPending = mainThreadHandler.postAtTime(mouseEmulationRunnable, nextMouseTick);
+            }
+        }
+
         public final Runnable mouseEmulationRunnable = new Runnable() {
             @Override
             public void run() {
+                mouseTickPending = false;
                 if (!mouseEmulationActive) {
                     return;
                 }
 
+                nextMouseTick = SystemClock.uptimeMillis() + mouseEmulationReportPeriod;
                 // Send mouse events from analog sticks
                 if (prefConfig.analogStickForScrolling == PreferenceConfiguration.AnalogStickForScrolling.RIGHT) {
                     sendEmulatedMouseMove(leftStickX, leftStickY);
@@ -2910,30 +2674,57 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                     sendEmulatedMouseMove(rightStickX, rightStickY);
                 }
 
-                // Requeue the callback
-                mainThreadHandler.postDelayed(this, mouseEmulationReportPeriod);
+                scheduleMouseEmulation();
             }
         };
 
         public void toggleMouseEmulation() {
-            mainThreadHandler.removeCallbacks(mouseEmulationRunnable);
-            mouseEmulationActive = !mouseEmulationActive;
-            Toast.makeText(activityContext, "Mouse emulation is: " + (mouseEmulationActive ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
-
             if (mouseEmulationActive) {
-                mainThreadHandler.postDelayed(mouseEmulationRunnable, mouseEmulationReportPeriod);
+                stopMouseEmulation();
+            } else {
+                mouseEmulationActive = true;
+                scheduleMouseEmulation();
             }
+            Toast.makeText(activityContext, "Mouse emulation is: " + (mouseEmulationActive ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
+        }
+
+        public void stopMouseEmulation() {
+            mouseEmulationActive = false;
+            mouseTickPending = false;
+            mainThreadHandler.removeCallbacks(mouseEmulationRunnable);
+            if ((mouseEmulationLastInputMap & ControllerPacket.A_FLAG) != 0) {
+                conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT);
+            }
+            if ((mouseEmulationLastInputMap & ControllerPacket.B_FLAG) != 0) {
+                conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_RIGHT);
+            }
+            mouseEmulationLastInputMap = 0;
         }
 
         public void destroy() {
-            mouseEmulationActive = false;
-            mainThreadHandler.removeCallbacks(mouseEmulationRunnable);
+            stopMouseEmulation();
         }
 
         public void sendControllerArrival() {}
     }
 
     class InputDeviceContext extends GenericControllerContext {
+        final SparseLongArray releaseAfter = new SparseLongArray();
+        final ArrayDeque<PendingButton> pendingButtons = new ArrayDeque<>();
+        final Runnable resumeButtons = () -> {
+            while (!stopped && !pendingButtons.isEmpty()) {
+                PendingButton next = pendingButtons.peekFirst();
+                if (!dispatchButton(this, next.button, next.down, next.event)) break;
+                pendingButtons.removeFirst();
+            }
+        };
+
+        void cancelReleases() {
+            mainThreadHandler.removeCallbacks(resumeButtons);
+            pendingButtons.clear();
+            releaseAfter.clear();
+        }
+
         public String name;
         public VibratorManager vibratorManager;
         public Vibrator vibrator;
@@ -2975,6 +2766,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         InputDevice.MotionRange touchpadXRange;
         InputDevice.MotionRange touchpadYRange;
         InputDevice.MotionRange touchpadPressureRange;
+        NativeInputContacts touchpadPointers = new NativeInputContacts();
+        boolean touchpadUnsupported;
 
         public boolean isNonStandardDualShock4;
         public boolean usesLinuxGamepadStandardFaceButtons;
@@ -3058,6 +2851,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         @Override
         public void destroy() {
+            cancelReleases();
             super.destroy();
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && vibratorManager != null) {
@@ -3240,6 +3034,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
             // Copy state initialized in reportControllerArrival()
             this.needsClickpadEmulation = oldContext.needsClickpadEmulation;
+            this.axisGate = oldContext.axisGate;
+            this.leftTriggerAxisUsed = oldContext.leftTriggerAxisUsed;
+            this.rightTriggerAxisUsed = oldContext.rightTriggerAxisUsed;
+            this.touchpadPointers = oldContext.touchpadPointers;
+            this.touchpadUnsupported = oldContext.touchpadUnsupported;
 
             // Re-enable sensors on the new context
             enableSensors();
@@ -3275,6 +3074,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         public void enableSensors() {
+            if (!sensorsEnabled) return;
             // We allow 1 second for the input device to settle before re-enabling sensors.
             // Pointer capture can cause the input device to change, which can cause
             // InputDeviceSensorManager to crash due to missing null checks on the InputDevice.

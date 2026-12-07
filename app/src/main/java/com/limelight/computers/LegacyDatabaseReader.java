@@ -1,103 +1,74 @@
 package com.limelight.computers;
 
-import android.content.Context;
 import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
-import android.database.sqlite.SQLiteException;
 
 import com.limelight.LimeLog;
 import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.http.ComputerDetails.AddressTuple;
 import com.limelight.nvstream.http.NvHTTP;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
-import java.util.LinkedList;
-import java.util.List;
 
-public class LegacyDatabaseReader {
-    private static final String COMPUTER_DB_NAME = "computers.db";
-    private static final String COMPUTER_TABLE_NAME = "Computers";
-
+/** Column order and address encoding changed with each version of the host database. */
+final class LegacyDatabaseReader {
     private static final String ADDRESS_PREFIX = "ADDRESS_PREFIX__";
 
-    private static ComputerDetails getComputerFromCursor(Cursor c) {
-        ComputerDetails details = new ComputerDetails();
+    static ComputerDetails read(Cursor row, int version) {
+        ComputerDetails host = new ComputerDetails();
+        host.uuid = row.getString(version == 1 ? 1 : 0);
+        if (host.uuid == null) return null;
+        host.name = row.getString(version == 1 ? 0 : 1);
 
-        details.name = c.getString(0);
-        details.uuid = c.getString(1);
-
-        // An earlier schema defined addresses as byte blobs. We'll
-        // gracefully migrate those to strings so we can store DNS names
-        // too. To disambiguate, we'll need to prefix them with a string
-        // greater than the allowable IP address length.
-        try {
-            details.localAddress = new ComputerDetails.AddressTuple(InetAddress.getByAddress(c.getBlob(2)).getHostAddress(), NvHTTP.DEFAULT_HTTP_PORT);
-            LimeLog.warning("DB: Legacy local address for " + details.name);
-        } catch (UnknownHostException e) {
-            // This is probably a hostname/address with the prefix string
-            String stringData = c.getString(2);
-            if (stringData.startsWith(ADDRESS_PREFIX)) {
-                details.localAddress = new ComputerDetails.AddressTuple(c.getString(2).substring(ADDRESS_PREFIX.length()), NvHTTP.DEFAULT_HTTP_PORT);
-            } else {
-                LimeLog.severe("DB: Corrupted local address for " + details.name);
-            }
+        switch (version) {
+            case 1:
+                host.localAddress = readBlobAddress(row, 2);
+                host.remoteAddress = readBlobAddress(row, 3);
+                // Early clients stored manually added addresses in the remote column.
+                host.manualAddress = host.remoteAddress;
+                host.macAddress = row.getString(4);
+                break;
+            case 2:
+                host.localAddress = new AddressTuple(row.getString(2), NvHTTP.DEFAULT_HTTP_PORT);
+                host.remoteAddress = new AddressTuple(row.getString(3), NvHTTP.DEFAULT_HTTP_PORT);
+                host.manualAddress = new AddressTuple(row.getString(4), NvHTTP.DEFAULT_HTTP_PORT);
+                host.macAddress = row.getString(5);
+                if (row.getColumnCount() >= 7) host.serverCert = ComputerDatabaseManager.readCertificate(row, 6);
+                break;
+            case 3:
+                String[] addresses = row.getString(2).split(";", -1);
+                host.localAddress = readAddress(addresses[0]);
+                host.remoteAddress = readAddress(addresses[1]);
+                host.manualAddress = readAddress(addresses[2]);
+                host.ipv6Address = readAddress(addresses[3]);
+                host.macAddress = row.getString(3);
+                host.serverCert = ComputerDatabaseManager.readCertificate(row, 4);
+                break;
+            default:
+                throw new IllegalArgumentException("Unknown database version: " + version);
         }
-
-        try {
-            details.remoteAddress = new ComputerDetails.AddressTuple(InetAddress.getByAddress(c.getBlob(3)).getHostAddress(), NvHTTP.DEFAULT_HTTP_PORT);
-            LimeLog.warning("DB: Legacy remote address for " + details.name);
-        } catch (UnknownHostException e) {
-            // This is probably a hostname/address with the prefix string
-            String stringData = c.getString(3);
-            if (stringData.startsWith(ADDRESS_PREFIX)) {
-                details.remoteAddress = new ComputerDetails.AddressTuple(c.getString(3).substring(ADDRESS_PREFIX.length()), NvHTTP.DEFAULT_HTTP_PORT);
-            } else {
-                LimeLog.severe("DB: Corrupted remote address for " + details.name);
-            }
-        }
-
-        // On older versions of Moonlight, this is typically where manual addresses got stored,
-        // so let's initialize it just to be safe.
-        details.manualAddress = details.remoteAddress;
-
-        details.macAddress = c.getString(4);
-
-        // This signifies we don't have dynamic state (like pair state)
-        details.state = ComputerDetails.State.UNKNOWN;
-
-        return details;
+        return host;
     }
 
-    private static List<ComputerDetails> getAllComputers(SQLiteDatabase db) {
-        try (final Cursor c = db.rawQuery("SELECT * FROM " + COMPUTER_TABLE_NAME, null)) {
-            LinkedList<ComputerDetails> computerList = new LinkedList<>();
-            while (c.moveToNext()) {
-                ComputerDetails details = getComputerFromCursor(c);
-
-                // If a critical field is corrupt or missing, skip the database entry
-                if (details.uuid == null) {
-                    continue;
-                }
-
-                computerList.add(details);
+    private static AddressTuple readBlobAddress(Cursor row, int column) {
+        if (row.isNull(column)) return null;
+        try {
+            String address = InetAddress.getByAddress(row.getBlob(column)).getHostAddress();
+            return new AddressTuple(address, NvHTTP.DEFAULT_HTTP_PORT);
+        } catch (UnknownHostException e) {
+            // Later v1 databases prefixed string addresses to distinguish them from binary IPs.
+            String value = row.getString(column);
+            if (value.startsWith(ADDRESS_PREFIX)) {
+                return new AddressTuple(value.substring(ADDRESS_PREFIX.length()), NvHTTP.DEFAULT_HTTP_PORT);
             }
-
-            return computerList;
+            LimeLog.warning("DB: Corrupt legacy address in column " + column);
+            return null;
         }
     }
 
-    public static List<ComputerDetails> migrateAllComputers(Context c) {
-        try (final SQLiteDatabase computerDb = SQLiteDatabase.openDatabase(
-                c.getDatabasePath(COMPUTER_DB_NAME).getPath(),
-                null, SQLiteDatabase.OPEN_READONLY)
-        ) {
-            // Open the existing database
-            return getAllComputers(computerDb);
-        } catch (SQLiteException e) {
-            return new LinkedList<ComputerDetails>();
-        } finally {
-            // Close and delete the old DB
-            c.deleteDatabase(COMPUTER_DB_NAME);
-        }
+    private static AddressTuple readAddress(String value) {
+        if (value.isEmpty()) return null;
+        String[] parts = value.split("_", -1);
+        return new AddressTuple(parts[0], parts.length == 1 ? NvHTTP.DEFAULT_HTTP_PORT : Integer.parseInt(parts[1]));
     }
 }

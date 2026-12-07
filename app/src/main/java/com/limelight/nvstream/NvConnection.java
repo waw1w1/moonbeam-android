@@ -7,7 +7,6 @@ import android.net.IpPrefix;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
-import android.net.NetworkInfo;
 import android.net.RouteInfo;
 import android.os.Build;
 
@@ -19,9 +18,8 @@ import java.nio.ByteBuffer;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
-import java.util.Timer;
-import java.util.TimerTask;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -29,6 +27,7 @@ import javax.crypto.SecretKey;
 import org.xmlpull.v1.XmlPullParserException;
 
 import com.limelight.LimeLog;
+import com.limelight.R;
 import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.av.video.VideoDecoderRenderer;
 import com.limelight.nvstream.http.ComputerDetails;
@@ -41,6 +40,12 @@ import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
 
 public class NvConnection {
+    private boolean telemetrySupported;
+    private boolean videoRepairSupported;
+    private static final String PREVIOUS_STREAM_STOPPING = "The previous stream is still stopping";
+    private static final int RECONNECT_RETRY_DELAY_MS = 250;
+    // The retry budget includes the host's display setup and encoder probes once /resume is accepted.
+    private static final long RECONNECT_RETRY_WINDOW_NANOS = TimeUnit.SECONDS.toNanos(12);
     // Context parameters
     private LimelightCryptoProvider cryptoProvider;
     private String uniqueId;
@@ -48,12 +53,38 @@ public class NvConnection {
     private static Semaphore connectionAllowed = new Semaphore(1);
     private final boolean isMonkey;
     private final Context appContext;
+    private volatile NvHTTP startingHost;
+    private volatile NvHTTP superScreenHost;
+    private String requestedSuperScreen;
+    private final StreamStartPolicy startPolicy;
+
+    public void setSuperScreenLaunchConfig(SuperScreenConfig config, int width, int height) {
+        requestedSuperScreen = config.enabled ? config.query(width, height) : null;
+    }
+
+    public boolean supportsSuperScreen() {
+        return superScreenHost != null;
+    }
+
+    public void updateSuperScreen(SuperScreenConfig config, int width, int height) throws IOException, XmlPullParserException {
+        NvHTTP host = superScreenHost;
+        if (host == null) {
+            throw new IOException("Super Screen unavailable");
+        }
+        host.setSuperScreen(config.query(width, height));
+    }
 
     public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert)
+    {
+        this(appContext, host, httpsPort, uniqueId, config, cryptoProvider, serverCert, StreamStartPolicy.START_OR_RESUME);
+    }
+
+    public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert, StreamStartPolicy startPolicy)
     {
         this.appContext = appContext;
         this.cryptoProvider = cryptoProvider;
         this.uniqueId = uniqueId;
+        this.startPolicy = startPolicy;
 
         this.context = new ConnectionContext();
         this.context.serverAddress = host;
@@ -67,7 +98,7 @@ public class NvConnection {
 
         this.isMonkey = ActivityManager.isUserAMonkey();
     }
-    
+
     private static SecretKey generateRiAesKey() {
         try {
             KeyGenerator keyGen = KeyGenerator.getInstance("AES");
@@ -81,7 +112,7 @@ public class NvConnection {
             throw new RuntimeException(e);
         }
     }
-    
+
     private static int generateRiKeyId() {
         return new SecureRandom().nextInt();
     }
@@ -126,91 +157,73 @@ public class NvConnection {
 
     private int detectServerConnectionType() {
         ConnectivityManager connMgr = (ConnectivityManager) appContext.getSystemService(Context.CONNECTIVITY_SERVICE);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            Network activeNetwork = connMgr.getActiveNetwork();
-            if (activeNetwork != null) {
-                NetworkCapabilities netCaps = connMgr.getNetworkCapabilities(activeNetwork);
-                if (netCaps != null) {
-                    if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
-                            !netCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
-                        // VPNs are treated as remote connections
-                        return StreamConfiguration.STREAM_CFG_REMOTE;
-                    }
-                    else if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
-                        // Cellular is always treated as remote to avoid any possible
-                        // issues with 464XLAT or similar technologies.
-                        return StreamConfiguration.STREAM_CFG_REMOTE;
-                    }
+        Network activeNetwork = connMgr.getActiveNetwork();
+        if (activeNetwork != null) {
+            NetworkCapabilities netCaps = connMgr.getNetworkCapabilities(activeNetwork);
+            if (netCaps != null) {
+                if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                        !netCaps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
+                    // VPNs are treated as remote connections
+                    return StreamConfiguration.STREAM_CFG_REMOTE;
                 }
-
-                // Check if the server address is on-link
-                LinkProperties linkProperties = connMgr.getLinkProperties(activeNetwork);
-                if (linkProperties != null) {
-                    InetAddress serverAddress;
-                    try {
-                        serverAddress = resolveServerAddress();
-                    } catch (IOException e) {
-                        e.printStackTrace();
-
-                        // We can't decide without being able to resolve the server address
-                        return StreamConfiguration.STREAM_CFG_AUTO;
-                    }
-
-                    // If the address is in the NAT64 prefix, always treat it as remote
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        IpPrefix nat64Prefix = linkProperties.getNat64Prefix();
-                        if (nat64Prefix != null && nat64Prefix.contains(serverAddress)) {
-                            return StreamConfiguration.STREAM_CFG_REMOTE;
-                        }
-                    }
-
-                    for (RouteInfo route : linkProperties.getRoutes()) {
-                        // Skip non-unicast routes (which are all we get prior to Android 13)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && route.getType() != RouteInfo.RTN_UNICAST) {
-                            continue;
-                        }
-
-                        // Find the first route that matches this address
-                        if (route.matches(serverAddress)) {
-                            // If there's no gateway, this is an on-link destination
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                // We want to use hasGateway() because getGateway() doesn't adhere
-                                // to documented behavior of returning null for on-link addresses.
-                                if (!route.hasGateway()) {
-                                    return StreamConfiguration.STREAM_CFG_LOCAL;
-                                }
-                            }
-                            else {
-                                // getGateway() is documented to return null for on-link destinations,
-                                // but it actually returns the unspecified address (0.0.0.0 or ::).
-                                InetAddress gateway = route.getGateway();
-                                if (gateway == null || gateway.isAnyLocalAddress()) {
-                                    return StreamConfiguration.STREAM_CFG_LOCAL;
-                                }
-                            }
-
-                            // We _should_ stop after the first matching route, but for some reason
-                            // Android doesn't always report IPv6 routes in descending order of
-                            // specificity and metric. To handle that case, we enumerate all matching
-                            // routes, assuming that an on-link route will always be preferred.
-                        }
-                    }
+                else if (netCaps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                    // Cellular is always treated as remote to avoid any possible
+                    // issues with 464XLAT or similar technologies.
+                    return StreamConfiguration.STREAM_CFG_REMOTE;
                 }
             }
-        }
-        else {
-            NetworkInfo activeNetworkInfo = connMgr.getActiveNetworkInfo();
-            if (activeNetworkInfo != null) {
-                switch (activeNetworkInfo.getType()) {
-                    case ConnectivityManager.TYPE_VPN:
-                    case ConnectivityManager.TYPE_MOBILE:
-                    case ConnectivityManager.TYPE_MOBILE_DUN:
-                    case ConnectivityManager.TYPE_MOBILE_HIPRI:
-                    case ConnectivityManager.TYPE_MOBILE_MMS:
-                    case ConnectivityManager.TYPE_MOBILE_SUPL:
-                    case ConnectivityManager.TYPE_WIMAX:
-                        // VPNs and cellular connections are always remote connections
+
+            // Check if the server address is on-link
+            LinkProperties linkProperties = connMgr.getLinkProperties(activeNetwork);
+            if (linkProperties != null) {
+                InetAddress serverAddress;
+                try {
+                    serverAddress = resolveServerAddress();
+                } catch (IOException e) {
+                    e.printStackTrace();
+
+                    // We can't decide without being able to resolve the server address
+                    return StreamConfiguration.STREAM_CFG_AUTO;
+                }
+
+                // If the address is in the NAT64 prefix, always treat it as remote
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    IpPrefix nat64Prefix = linkProperties.getNat64Prefix();
+                    if (nat64Prefix != null && nat64Prefix.contains(serverAddress)) {
                         return StreamConfiguration.STREAM_CFG_REMOTE;
+                    }
+                }
+
+                for (RouteInfo route : linkProperties.getRoutes()) {
+                    // Skip non-unicast routes (which are all we get prior to Android 13)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && route.getType() != RouteInfo.RTN_UNICAST) {
+                        continue;
+                    }
+
+                    // Find the first route that matches this address
+                    if (route.matches(serverAddress)) {
+                        // If there's no gateway, this is an on-link destination
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            // We want to use hasGateway() because getGateway() doesn't adhere
+                            // to documented behavior of returning null for on-link addresses.
+                            if (!route.hasGateway()) {
+                                return StreamConfiguration.STREAM_CFG_LOCAL;
+                            }
+                        }
+                        else {
+                            // getGateway() is documented to return null for on-link destinations,
+                            // but it actually returns the unspecified address (0.0.0.0 or ::).
+                            InetAddress gateway = route.getGateway();
+                            if (gateway == null || gateway.isAnyLocalAddress()) {
+                                return StreamConfiguration.STREAM_CFG_LOCAL;
+                            }
+                        }
+
+                        // We _should_ stop after the first matching route, but for some reason
+                        // Android doesn't always report IPv6 routes in descending order of
+                        // specificity and metric. To handle that case, we enumerate all matching
+                        // routes, assuming that an on-link route will always be preferred.
+                    }
                 }
             }
         }
@@ -218,13 +231,46 @@ public class NvConnection {
         // If we can't determine the connection type, let moonlight-common-c decide.
         return StreamConfiguration.STREAM_CFG_AUTO;
     }
-    
-    private boolean startApp() throws XmlPullParserException, IOException
+
+    private boolean startApp(NvConnectionListener listener) throws XmlPullParserException, IOException
     {
+        int remote = context.streamConfig.getRemote();
+        context.negotiatedRemoteStreaming = remote == StreamConfiguration.STREAM_CFG_AUTO
+                ? detectServerConnectionType() : remote;
+        context.negotiatedPacketSize =
+                remote == StreamConfiguration.STREAM_CFG_AUTO &&
+                        context.negotiatedRemoteStreaming == StreamConfiguration.STREAM_CFG_REMOTE
+                        ? 1024 : context.streamConfig.getMaxPacketSize();
+
+        if (isStartCancelled()) return false;
         NvHTTP h = new NvHTTP(context.serverAddress, context.httpsPort, uniqueId, context.serverCert, cryptoProvider);
+        startingHost = h;
+        try {
+            return !isStartCancelled() && startApp(h, listener);
+        } finally {
+            startingHost = null;
+        }
+    }
+
+    boolean startApp(NvHTTP h, NvConnectionListener listener) throws XmlPullParserException, IOException {
+        context.connListener = listener;
+        NvApp app = context.streamConfig.getApp();
+        // Resolve legacy name-only requests before reading the host's running app.
+        if (!app.isInitialized()) {
+            if (startPolicy.getConfirmedAppId() != 0) {
+                context.connListener.displayMessage(appContext.getString(R.string.ui_running_app_changed));
+                return false;
+            }
+            LimeLog.info("Using deprecated app lookup method - Please specify an app ID in your StreamConfiguration instead");
+            app = h.getAppByName(app.getAppName());
+            if (app == null) {
+                context.connListener.displayMessage("The app " + context.streamConfig.getApp().getAppName() + " is not in GFE app list");
+                return false;
+            }
+        }
 
         String serverInfo = h.getServerInfo(true);
-        
+
         context.serverAppVersion = h.getServerVersion(serverInfo);
         if (context.serverAppVersion == null) {
             context.connListener.displayMessage("Server version malformed");
@@ -233,11 +279,26 @@ public class NvConnection {
 
         ComputerDetails details = h.getComputerDetails(serverInfo);
         context.isNvidiaServerSoftware = details.nvidiaServer;
+        videoRepairSupported = h.supportsVideoRepair(serverInfo);
+        telemetrySupported = h.supportsTelemetry(serverInfo);
+        context.supportsAudioExitPolicy = h.supportsAudioExitPolicy(serverInfo);
+        if (context.streamConfig.getMuteHostAudioOnExit() && !context.supportsAudioExitPolicy) {
+            context.connListener.displayTransientMessage(appContext.getString(R.string.audio_exit_unsupported));
+        }
+        if (details.supportsSuperScreen) {
+            superScreenHost = h;
+            if (requestedSuperScreen != null) {
+                context.superScreenLaunchQuery = "&" + requestedSuperScreen;
+            }
+        } else if (requestedSuperScreen != null) {
+            context.connListener.displayMessage(appContext.getString(R.string.super_screen_unsupported));
+            return false;
+        }
 
         // May be missing for older servers
         context.serverGfeVersion = h.getGfeVersion(serverInfo);
-                
-        if (h.getPairState(serverInfo) != PairingManager.PairState.PAIRED) {
+
+        if (details.pairState != PairingManager.PairState.PAIRED) {
             context.connListener.displayMessage("Device not paired with computer");
             return false;
         }
@@ -249,14 +310,14 @@ public class NvConnection {
             context.connListener.displayTransientMessage("Your PC GPU does not support streaming HDR. The stream will be SDR.");
             context.negotiatedHdr = false;
         }
-        
+
         //
         // Decide on negotiated stream parameters now
         //
-        
+
         // Check for a supported stream resolution
         if ((context.streamConfig.getWidth() > 4096 || context.streamConfig.getHeight() > 4096) &&
-                (h.getServerCodecModeSupport(serverInfo) & 0x200) == 0 && context.isNvidiaServerSoftware) {
+                (context.serverCodecModeSupport & 0x200) == 0 && context.isNvidiaServerSoftware) {
             context.connListener.displayMessage("Your host PC does not support streaming at resolutions above 4K.");
             return false;
         }
@@ -268,7 +329,7 @@ public class NvConnection {
         else if (context.streamConfig.getHeight() >= 2160 && !h.supports4K(serverInfo)) {
             // Client wants 4K but the server can't do it
             context.connListener.displayTransientMessage("You must update GeForce Experience to stream in 4K. The stream will be 1080p.");
-            
+
             // Lower resolution to 1080p
             context.negotiatedWidth = 1920;
             context.negotiatedHeight = 1080;
@@ -279,83 +340,112 @@ public class NvConnection {
             context.negotiatedHeight = context.streamConfig.getHeight();
         }
 
-        // We will perform some connection type detection if the caller asked for it
-        if (context.streamConfig.getRemote() == StreamConfiguration.STREAM_CFG_AUTO) {
-            context.negotiatedRemoteStreaming = detectServerConnectionType();
-            context.negotiatedPacketSize =
-                    context.negotiatedRemoteStreaming == StreamConfiguration.STREAM_CFG_REMOTE ?
-                            1024 : context.streamConfig.getMaxPacketSize();
+        if (isStartCancelled()) return false;
+        StreamStartPolicy.Action action = startPolicy.actionFor(app.getAppId(), details.runningGameId);
+        if (action == StreamStartPolicy.Action.REPLACE) {
+            return quitAndLaunch(h, context);
         }
-        else {
-            context.negotiatedRemoteStreaming = context.streamConfig.getRemote();
-            context.negotiatedPacketSize = context.streamConfig.getMaxPacketSize();
+        if (action == StreamStartPolicy.Action.LAUNCH) {
+            return launchNotRunningApp(h, context, app.getAppId());
         }
-        
-        //
-        // Video stream format will be decided during the RTSP handshake
-        //
-        
-        NvApp app = context.streamConfig.getApp();
-        
-        // If the client did not provide an exact app ID, do a lookup with the applist
-        if (!context.streamConfig.getApp().isInitialized()) {
-            LimeLog.info("Using deprecated app lookup method - Please specify an app ID in your StreamConfiguration instead");
-            app = h.getAppByName(context.streamConfig.getApp().getAppName());
-            if (app == null) {
-                context.connListener.displayMessage("The app " + context.streamConfig.getApp().getAppName() + " is not in GFE app list");
-                return false;
+        if (action == StreamStartPolicy.Action.REJECT) {
+            int message = R.string.ui_launch_other_running;
+            if (startPolicy.isResumeOnly()) {
+                message = R.string.ui_resume_unavailable;
+            } else if (startPolicy.getConfirmedAppId() != 0) {
+                message = R.string.ui_running_app_changed;
             }
+            context.connListener.displayMessage(appContext.getString(message));
+            return false;
         }
-        
-        // If there's a game running, resume it
-        if (h.getCurrentGame(serverInfo) != 0) {
+
+        return resumeRunningApp(h, app.getAppId(), details.uuid);
+    }
+
+    private boolean resumeRunningApp(NvHTTP h, int appId, String hostUuid)
+            throws IOException, XmlPullParserException {
+        long deadlineNanos = 0;
+        while (!isStartCancelled()) {
             try {
-                if (h.getCurrentGame(serverInfo) == app.getAppId()) {
-                    if (!h.launchApp(context, "resume", app.getAppId(), context.negotiatedHdr)) {
-                        context.connListener.displayMessage("Failed to resume existing session");
-                        return false;
-                    }
+                // Video stream format will be decided during the RTSP handshake.
+                boolean resumed = deadlineNanos == 0
+                        ? h.launchApp(context, "resume", appId, context.negotiatedHdr)
+                        : h.launchApp(context, "resume", appId, context.negotiatedHdr, deadlineNanos);
+                if (resumed) {
+                    LimeLog.info("Resumed existing game session");
                 } else {
-                    return quitAndLaunch(h, context);
+                    context.connListener.displayMessage("Failed to resume existing session");
                 }
+                return resumed;
             } catch (HostHttpResponseException e) {
                 if (e.getErrorCode() == 470) {
-                    // This is the error you get when you try to resume a session that's not yours.
-                    // Because this is fairly common, we'll display a more detailed message.
                     context.connListener.displayMessage("This session wasn't started by this device," +
                             " so it cannot be resumed. End streaming on the original " +
-                            "device or the PC itself and try again. (Error code: "+e.getErrorCode()+")");
+                            "device or the PC itself and try again. (Error code: " + e.getErrorCode() + ")");
                     return false;
                 }
-                else if (e.getErrorCode() == 525) {
+                if (e.getErrorCode() == 525) {
                     context.connListener.displayMessage("The application is minimized. Resume it on the PC manually or " +
                             "quit the session and start streaming again.");
                     return false;
-                } else {
+                }
+                if (!startPolicy.canRetryStoppingStream() || context.isNvidiaServerSoftware ||
+                        e.getErrorCode() != 409 || !PREVIOUS_STREAM_STOPPING.equals(e.getErrorMessage())) {
+                    throw e;
+                }
+                if (deadlineNanos == 0) {
+                    deadlineNanos = System.nanoTime() + RECONNECT_RETRY_WINDOW_NANOS;
+                    LimeLog.info("Waiting for the previous Sunshine stream to stop before resuming");
+                }
+                if (deadlineNanos - System.nanoTime() <= TimeUnit.MILLISECONDS.toNanos(RECONNECT_RETRY_DELAY_MS)) {
                     throw e;
                 }
             }
-            
-            LimeLog.info("Resumed existing game session");
-            return true;
+
+            try {
+                Thread.sleep(RECONNECT_RETRY_DELAY_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+            if (isStartCancelled()) return false;
+
+            // Never send another /resume if the expected host or running app changed while we waited.
+            ComputerDetails now = h.getComputerDetails(h.getServerInfo(true, deadlineNanos));
+            if (!hostUuid.equals(now.uuid) || now.pairState != PairingManager.PairState.PAIRED ||
+                    !StreamStartPolicy.matchesRunningApp(appId, now.runningGameId)) {
+                context.connListener.displayMessage(appContext.getString(R.string.ui_resume_unavailable));
+                return false;
+            }
+            if (requestedSuperScreen != null && !now.supportsSuperScreen) {
+                context.connListener.displayMessage(appContext.getString(R.string.super_screen_unsupported));
+                return false;
+            }
         }
-        else {
-            return launchNotRunningApp(h, context);
-        }
+
+        return false;
+    }
+
+    protected boolean isStartCancelled() {
+        return Thread.currentThread().isInterrupted();
+    }
+
+    protected final void cancelStartupRequests() {
+        NvHTTP h = startingHost;
+        if (h != null) h.cancelTextRequests();
     }
 
     protected boolean quitAndLaunch(NvHTTP h, ConnectionContext context) throws IOException,
             XmlPullParserException {
+        if (isStartCancelled()) return false;
         try {
             if (!h.quitApp()) {
-                context.connListener.displayMessage("Failed to quit previous session! You must quit it manually");
+                context.connListener.displayMessage(appContext.getString(R.string.applist_quit_fail));
                 return false;
             } 
         } catch (HostHttpResponseException e) {
             if (e.getErrorCode() == 599) {
-                context.connListener.displayMessage("This session wasn't started by this device," +
-                        " so it cannot be quit. End streaming on the original " +
-                        "device or the PC itself. (Error code: "+e.getErrorCode()+")");
+                context.connListener.displayMessage(appContext.getString(R.string.ui_quit_not_ours));
                 return false;
             }
             else {
@@ -363,19 +453,20 @@ public class NvConnection {
             }
         }
 
-        return launchNotRunningApp(h, context);
+        return launchNotRunningApp(h, context, context.streamConfig.getApp().getAppId());
     }
-    
-    private boolean launchNotRunningApp(NvHTTP h, ConnectionContext context)
+
+    private boolean launchNotRunningApp(NvHTTP h, ConnectionContext context, int appId)
             throws IOException, XmlPullParserException {
+        if (isStartCancelled()) return false;
         // Launch the app since it's not running
-        if (!h.launchApp(context, "launch", context.streamConfig.getApp().getAppId(), context.negotiatedHdr)) {
+        if (!h.launchApp(context, "launch", appId, context.negotiatedHdr)) {
             context.connListener.displayMessage("Failed to launch application");
             return false;
         }
-        
+
         LimeLog.info("Launched new game session");
-        
+
         return true;
     }
 
@@ -391,7 +482,7 @@ public class NvConnection {
                 context.connListener.stageStarting(appName);
 
                 try {
-                    if (!startApp()) {
+                    if (!startApp(connectionListener)) {
                         context.connListener.stageFailed(appName, 0, 0);
                         return;
                     }
@@ -424,6 +515,13 @@ public class NvConnection {
                 // Moonlight-core is not thread-safe with respect to connection start and stop, so
                 // we must not invoke that functionality in parallel.
                 synchronized (MoonBridge.class) {
+                    if (isStartCancelled()) {
+                        connectionAllowed.release();
+                        connectionListener.stageFailed(appName, 0, 0);
+                        return;
+                    }
+                    videoDecoderRenderer.setTelemetryEnabled(telemetrySupported, videoRepairSupported);
+                    MoonBridge.setVideoRepairEnabled(videoRepairSupported);
                     MoonBridge.setupBridge(videoDecoderRenderer, audioRenderer, connectionListener);
                     int ret = MoonBridge.startConnection(context.serverAddress.address,
                             context.serverAppVersion, context.serverGfeVersion, context.rtspSessionUrl,
@@ -449,7 +547,7 @@ public class NvConnection {
             }
         }).start();
     }
-    
+
     public void sendMouseMove(final short deltaX, final short deltaY)
     {
         if (!isMonkey) {
@@ -477,14 +575,14 @@ public class NvConnection {
             MoonBridge.sendMouseButton(MouseButtonPacket.PRESS_EVENT, mouseButton);
         }
     }
-    
+
     public void sendMouseButtonUp(final byte mouseButton)
     {
         if (!isMonkey) {
             MoonBridge.sendMouseButton(MouseButtonPacket.RELEASE_EVENT, mouseButton);
         }
     }
-    
+
     public void sendControllerInput(final short controllerNumber,
             final short activeGamepadMask, final int buttonFlags,
             final byte leftTrigger, final byte rightTrigger,
@@ -502,7 +600,7 @@ public class NvConnection {
             MoonBridge.sendKeyboardInput(keyMap, keyDirection, modifier, flags);
         }
     }
-    
+
     public void sendMouseScroll(final byte scrollClicks) {
         if (!isMonkey) {
             MoonBridge.sendMouseHighResScroll((short)(scrollClicks * 120)); // WHEEL_DELTA

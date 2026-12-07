@@ -134,7 +134,6 @@ public class TvChannelHelper {
                 return;
             }
 
-
             Long channelId = getChannelId(computer.uuid);
             if (channelId == null) {
                 return;
@@ -197,7 +196,6 @@ public class TvChannelHelper {
             if (channelId == null) {
                 return;
             }
-
 
             Long programId = getProgramId(channelId, ""+app.getAppId());
             if (programId == null) {
@@ -281,7 +279,6 @@ public class TvChannelHelper {
 
         private ContentValues mValues = new ContentValues();
 
-
         public PreviewProgramBuilder setChannelId(Long channelId) {
             mValues.put(TvContract.PreviewPrograms.COLUMN_CHANNEL_ID, channelId);
             return this;
@@ -304,11 +301,6 @@ public class TvChannelHelper {
 
         public PreviewProgramBuilder setIntent(Intent intent) {
             mValues.put(TvContract.PreviewPrograms.COLUMN_INTENT_URI, toUriString(intent));
-            return this;
-        }
-
-        public PreviewProgramBuilder setIntentUri(Uri uri) {
-            mValues.put(TvContract.PreviewPrograms.COLUMN_INTENT_URI, toValueString(uri));
             return this;
         }
 

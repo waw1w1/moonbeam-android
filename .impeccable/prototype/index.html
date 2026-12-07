@@ -1,0 +1,720 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moonlight · 液态玻璃界面原型</title>
+<style>
+:root{
+  --ink:rgba(255,255,255,.96); --ink2:rgba(255,255,255,.7);
+  --accent:#8fc2ff; --warn:#ffb545; --bad:#ff6a5e; --ok:#6fe39a;
+  --font:"Roboto","Noto Sans SC","HarmonyOS Sans SC","MiSans","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;
+  --spring:cubic-bezier(.2,1.3,.35,1); --out:cubic-bezier(.16,1,.3,1);
+  --rim:inset 0 0 16px rgba(255,255,255,.07),inset 0 1px 0 rgba(255,255,255,.06);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:#050608;color:var(--ink);font:15px/1.4 var(--font);overflow:hidden;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+[data-f]{outline:none}
+[hidden]{display:none!important}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+#viewport{position:relative;flex:1;min-height:0;overflow:hidden}
+#stage{position:absolute;left:50%;top:50%;width:1280px;height:800px;overflow:hidden;border-radius:28px;background:#0b0d12;transform-origin:center;user-select:none;touch-action:none}
+
+/* ---------- glass ---------- */
+.glass{background:rgba(22,24,32,.42);backdrop-filter:blur(14px) saturate(1.8) brightness(.78);box-shadow:var(--rim),0 12px 34px rgba(0,0,0,.32);text-shadow:0 1px 6px rgba(0,0,0,.45)}
+.pill.glass{position:relative}
+/* one-sided specular rim: bright where the light lands, gone on the far side */
+.glass::after,#island::after,#pins::after,#lens::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;pointer-events:none;background:linear-gradient(135deg,rgba(255,255,255,.95),rgba(255,255,255,.26) 24%,rgba(255,255,255,0) 46%,rgba(255,255,255,0) 72%,rgba(255,255,255,.34));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+/* wide capsules are lit from above; a diagonal light only reads on near-square shapes */
+.glass::after,#pins::after{background:linear-gradient(rgba(255,255,255,.85),rgba(255,255,255,.12) 42%,rgba(255,255,255,0) 62%,rgba(255,255,255,.3))}
+
+/* ---------- ambient ---------- */
+#ambient,.amb{position:absolute;inset:0}
+.amb{opacity:0;transition:opacity .9s var(--out)}
+.amb.on{opacity:1}
+#ambient::after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(8,9,13,.58),rgba(8,9,13,.84))}
+
+/* ---------- library ---------- */
+#library{position:absolute;inset:0;transition:opacity .5s var(--out),filter .5s var(--out),transform .6s var(--out)}
+#library.away{opacity:0;filter:blur(14px);transform:scale(1.04);pointer-events:none}
+#wall{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;padding:116px 40px 76px;scroll-padding:124px 0 76px;display:grid;grid-template-columns:repeat(5,200px);justify-content:space-between;row-gap:30px;align-content:start;touch-action:pan-y;-webkit-mask-image:linear-gradient(#000 calc(100% - 50px),transparent calc(100% - 38px));mask-image:linear-gradient(#000 calc(100% - 50px),transparent calc(100% - 38px))}
+#wall::-webkit-scrollbar{display:none}
+.cover{position:relative;width:200px;text-align:left;display:block}
+.art{position:relative;display:block;width:200px;height:300px;border-radius:20px;overflow:hidden;box-shadow:0 8px 22px rgba(0,0,0,.35);transition:transform .5s var(--spring),box-shadow .4s var(--out),filter .4s var(--out);filter:saturate(.86) brightness(.82)}
+.art svg{display:block;width:100%;height:100%}
+.art b{position:absolute;left:16px;right:16px;bottom:16px;font-weight:800;font-size:25px;line-height:1.08;letter-spacing:.01em;text-wrap:balance}
+.cover.f .art{transform:translateY(-4px) scale(1.05);box-shadow:0 26px 54px rgba(0,0,0,.5);filter:none}
+.tag{position:absolute;left:12px;top:12px;height:28px;padding:0 12px;border-radius:14px;background:var(--accent);color:#06121f;font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px;z-index:1;transition:transform .5s var(--spring)}
+.tag::before{content:"";width:7px;height:7px;border-radius:50%;background:#0a7a3c}
+.cover.f .tag{transform:translate(-4px,-12px)}
+#wall.swap .cover{animation:pour .6s var(--out) both;animation-delay:calc(var(--i)*32ms)}
+@keyframes pour{from{opacity:0;filter:blur(12px);transform:translateY(18px) scale(.96)}}
+
+#edge{position:absolute;left:0;right:0;top:0;height:124px;pointer-events:none;backdrop-filter:blur(22px);-webkit-mask-image:linear-gradient(#000 58%,transparent);mask-image:linear-gradient(#000 58%,transparent);background:linear-gradient(rgba(8,9,13,.6),rgba(8,9,13,.35) 60%,transparent)}
+#more{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);height:36px;padding:0 12px 0 16px;border-radius:18px;display:flex;align-items:center;gap:4px;font-size:14px;font-weight:600;z-index:5;transition:opacity .3s var(--out),transform .45s var(--spring)}
+#more.off{opacity:0;transform:translateX(-50%) translateY(10px);pointer-events:none}
+#more svg{width:18px;height:18px}
+
+#empty{position:absolute;left:40px;top:250px;width:560px}
+#empty h2{margin:0 0 10px;font-size:34px;font-weight:700;letter-spacing:-.01em}
+#empty p{margin:0 0 28px;font-size:17px;color:var(--ink2);max-width:30em}
+#empty .acts{display:flex;gap:14px}
+.pill{height:52px;padding:0 24px;border-radius:26px;font-size:16px;font-weight:600;display:inline-flex;align-items:center;gap:10px;white-space:nowrap}
+.pill.primary{background:rgba(111,176,255,.9);color:#06121f;box-shadow:inset 1.5px 1.5px .5px -.5px rgba(255,255,255,.8),0 10px 26px rgba(0,0,0,.4)}
+.pill[disabled]{background:rgba(255,255,255,.14);color:var(--ink2);box-shadow:var(--rim);cursor:default}
+
+/* host capsule that pours open into the host list */
+#host{position:absolute;left:40px;top:22px;height:56px;border-radius:28px;overflow:hidden;z-index:5}
+#host .face{position:absolute;left:0;top:0;height:56px;padding:0 20px 0 22px;display:flex;align-items:center;gap:10px;white-space:nowrap;font-size:17px;font-weight:600}
+#host .face small{font-size:15px;font-weight:400;color:var(--ink2)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--ok);flex:none}
+.dot.off{background:transparent;box-shadow:inset 0 0 0 2px rgba(255,255,255,.6)}
+#host .list{position:absolute;left:0;top:0;width:372px;padding:8px}
+.hrow{width:100%;height:64px;padding:0 16px;border-radius:22px;display:flex;align-items:center;gap:12px;text-align:left}
+.hrow b{font-size:17px;font-weight:600;display:block}
+.hrow small{font-size:14px;color:var(--ink2);display:block}
+.hrow .i{margin-left:auto;opacity:0;transition:opacity .2s}
+.hrow.sel .i{opacity:1}
+.hrow.add{color:var(--ink2);font-size:16px}
+.hrow.add .i{margin:0;opacity:1}
+#tools{position:absolute;right:40px;top:22px;height:56px;border-radius:28px;padding:4px;display:flex;gap:2px;z-index:5}
+#tools button{width:52px;height:48px;border-radius:24px;display:grid;place-items:center}
+
+/* ---------- focus lens ---------- */
+#lens{position:absolute;left:0;top:0;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .25s var(--out),visibility 0s .25s;z-index:30;will-change:transform,width,height}
+#lens.on{opacity:1;visibility:visible;transition:opacity .25s var(--out)}
+#lens[data-kind=cover]{box-shadow:inset 0 0 0 8px rgba(255,255,255,.06),inset 0 0 20px 4px rgba(255,255,255,.14),inset 0 -8px 14px -8px rgba(0,0,0,.35),0 26px 50px rgba(0,0,0,.42)}
+#lens[data-kind=cover]::after{padding:2px}
+#lens[data-kind=soft]{background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 2px rgba(255,255,255,.92),0 8px 22px rgba(0,0,0,.3)}
+#lens[data-kind=soft].deep{z-index:70}
+
+/* ---------- launch morph ---------- */
+#launch{position:absolute;left:0;top:0;overflow:hidden;z-index:20;transition:opacity .7s var(--out),filter .7s var(--out);will-change:transform,width,height}
+#launch svg{display:block;width:100%;height:100%}
+#launch.melt{opacity:0;filter:blur(22px)}
+
+/* ---------- stream ---------- */
+#stream{position:absolute;inset:0;background:#000}
+#video{position:absolute;left:0;top:40px;width:1280px;height:720px;transform-origin:center;transition:transform .7s var(--spring),filter .5s var(--out)}
+#stream.stretch #video{transform:scaleY(1.1111)}
+#stream.hold #video{filter:brightness(.4) blur(10px)}
+#pins{position:absolute;left:24px;top:24px;height:36px;padding:0 16px;border-radius:18px;display:flex;align-items:center;gap:14px;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;background:rgba(14,16,22,.62);box-shadow:var(--rim);z-index:2}
+#pins i{width:1px;height:14px;background:rgba(255,255,255,.3)}
+#pad{position:absolute;inset:0;pointer-events:none;z-index:1;transition:opacity .3s}
+#pad span{position:absolute;border-radius:50%;background:rgba(14,16,22,.4);box-shadow:var(--rim);display:grid;place-items:center;font-weight:700;font-size:20px}
+#msg{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);height:56px;padding:0 26px;border-radius:28px;display:flex;align-items:center;gap:18px;font-size:16px;font-weight:600;white-space:nowrap;z-index:25;transition:opacity .35s var(--out),transform .5s var(--spring)}
+#msg.off{opacity:0;transform:translateX(-50%) translateY(16px) scale(.94);pointer-events:none}
+#msg ol{display:flex;gap:14px;list-style:none;margin:0;padding:0;font-size:14px;font-weight:500;color:var(--ink2)}
+#msg li{display:flex;align-items:center;gap:6px;transition:color .3s}
+#msg li::before{content:"";width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1.5px currentColor;transition:background .3s}
+#msg ol:empty{display:none}
+#msg li.done{color:var(--ink)}
+#msg li.done::before{background:var(--ok);box-shadow:none}
+
+/* the orb and the island are one shape */
+#island{position:absolute;left:0;top:0;z-index:60;overflow:hidden;color:var(--ink);background:rgba(14,16,22,calc(.46 + .38*var(--q,0)));box-shadow:var(--rim),0 14px 40px rgba(0,0,0,.4);transition:opacity .6s var(--out);will-change:transform,width,height}
+body.blur #island{background:rgba(14,16,22,calc(.4 + .32*var(--q,0)));backdrop-filter:blur(calc(8px + 18px*var(--p,0))) saturate(1.6) brightness(.8)}
+#island.dim{opacity:.42}
+#face{position:absolute;top:0;height:56px;width:152px;display:flex;align-items:center;gap:8px;padding:0 14px;cursor:grab;touch-action:none}
+#island[data-side=right] #face{right:0;flex-direction:row-reverse}
+#island[data-side=left] #face{left:0}
+#face svg{width:28px;height:28px;flex:none}
+#face circle{fill:none;stroke:#fff;stroke-width:2.6;transition:stroke .4s}
+#face .lab{font-size:14px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+#island[data-sev=warn] #face circle{stroke:var(--warn)}
+#island[data-sev=bad] #face circle{stroke:var(--bad)}
+#panel{position:absolute;top:0;width:392px;padding:14px;display:flex;flex-direction:column;gap:12px}
+#island[data-side=right] #panel{right:0}
+#island[data-side=left] #panel{left:0}
+
+.seg{position:relative;display:flex;border-radius:22px;background:rgba(255,255,255,.09);padding:3px}
+.seg button{position:relative;z-index:1;flex:1;height:38px;padding:0 12px;border-radius:19px;font-size:14px;font-weight:600;color:var(--ink2);transition:color .25s;white-space:nowrap}
+.seg button[aria-selected=true],.seg button[aria-checked=true]{color:var(--ink)}
+.seg .thumb{position:absolute;left:0;top:3px;height:38px;border-radius:19px;background:rgba(255,255,255,.2);box-shadow:inset 1.5px 1.5px .5px -.5px rgba(255,255,255,.7),0 2px 8px rgba(0,0,0,.25);transition:transform .45s var(--spring),width .45s var(--spring)}
+#tabs{flex:none}
+#tabs button{height:40px;font-size:15px}
+#tabs .thumb{height:40px;border-radius:20px}
+.page{display:flex;flex-direction:column;gap:6px;animation:settle .45s var(--out)}
+@keyframes settle{from{opacity:0;filter:blur(8px);transform:translateY(8px)}}
+.page h3{margin:10px 8px 2px;font-size:15px;font-weight:700;color:var(--ink)}
+.row{width:100%;min-height:52px;padding:6px 8px 6px 14px;border-radius:18px;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;font-size:15px}
+.row .seg button{height:34px;padding:0 10px;font-size:13.5px}
+.row .seg .thumb{height:34px}
+.row small{display:block;font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sw{position:relative;width:52px;height:30px;border-radius:15px;background:rgba(255,255,255,.16);flex:none;transition:background .3s}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:12px;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.35);transition:transform .45s var(--spring),width .2s}
+[aria-checked=true]>.sw{background:rgba(255,255,255,.88)}
+[aria-checked=true]>.sw::after{transform:translateX(22px);background:#14161c}
+.row:active .sw::after{width:30px}
+[aria-checked=true].row:active .sw::after{transform:translateX(16px)}
+input[type=range]{appearance:none;-webkit-appearance:none;width:170px;height:30px;margin:0;background:none;flex:none}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(90deg,rgba(255,255,255,.9) var(--v,50%),rgba(255,255,255,.18) var(--v,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:20px;margin-top:-7px;border-radius:10px;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:rgba(255,255,255,.18)}
+input[type=range]::-moz-range-thumb{width:26px;height:20px;border:0;border-radius:10px;background:#fff}
+.note{margin:0 14px;font-size:13px;color:var(--ink2);min-height:18px}
+.go{height:50px;border-radius:25px;justify-content:center;font-weight:700;background:rgba(111,176,255,.9);color:#06121f;margin-top:6px;transition:opacity .3s,transform .5s var(--spring),max-height .4s var(--out),min-height .4s var(--out),margin .4s var(--out)}
+.go.off{opacity:0;transform:scale(.9);max-height:0;min-height:0;margin:0;pointer-events:none}
+.row.danger{color:var(--bad)}
+
+.verdict{display:flex;align-items:flex-start;gap:12px;margin:4px 8px 6px}
+.verdict i{width:12px;height:12px;border-radius:50%;background:var(--ok);margin-top:8px;flex:none;transition:background .4s}
+.verdict b{display:block;font-size:22px;font-weight:700;line-height:1.25}
+.verdict span{display:block;font-size:14px;color:var(--ink2)}
+#panel[data-sev=warn] .verdict i{background:var(--warn)}
+#panel[data-sev=bad] .verdict i{background:var(--bad)}
+.pipe{display:grid;grid-template-columns:1fr 14px 1fr 14px 1fr;align-items:center;margin:0 4px}
+.pipe div{padding:10px 12px;border-radius:16px;background:rgba(255,255,255,.07);transition:background .4s,box-shadow .4s}
+.pipe div.hot{background:rgba(255,181,69,.2);box-shadow:inset 0 0 0 1.5px var(--warn)}
+#panel[data-sev=bad] .pipe div.hot{background:rgba(255,106,94,.2);box-shadow:inset 0 0 0 1.5px var(--bad)}
+.pipe span{display:block;font-size:13px;color:var(--ink2)}
+.pipe b{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.pipe em{font-style:normal;font-size:13px;color:var(--ink2);margin-left:3px}
+.pipe svg{width:14px;height:14px;stroke:var(--ink2);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.chart{margin:8px 8px 0}
+.chart p{margin:0 0 4px;font-size:13px;color:var(--ink2);display:flex;justify-content:space-between}
+#spark{display:block;width:100%;height:72px}
+.meta{margin:6px 8px 0;display:grid;grid-template-columns:auto 1fr;gap:5px 16px;font-size:14px}
+.meta dt{color:var(--ink2)}
+.meta dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.sess{margin:8px 8px 10px}
+.sess b{display:block;font-size:22px;font-weight:700}
+.sess span{font-size:14px;color:var(--ink2);font-variant-numeric:tabular-nums}
+
+#toast{position:absolute;left:50%;top:26px;transform:translateX(-50%);height:48px;padding:0 22px;border-radius:24px;display:flex;align-items:center;font-size:15px;font-weight:500;white-space:nowrap;z-index:80;transition:opacity .35s var(--out),transform .5s var(--spring)}
+#toast.off{opacity:0;transform:translateX(-50%) translateY(-14px) scale(.94);pointer-events:none}
+
+/* ---------- prototype strip (not part of the design) ---------- */
+#strip{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding:8px 16px;background:#0f1116;border-top:1px solid #23262e;font-size:13px;color:#b9bec9}
+#strip strong{color:#fff;font-weight:600}
+#strip .grp{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#strip .opts{display:flex;border:1px solid #343844;border-radius:8px;overflow:hidden}
+#strip .opts button{min-height:36px;padding:0 12px;font-size:13px;color:#b9bec9}
+#strip .opts button+button{border-left:1px solid #343844}
+#strip .opts button[aria-pressed=true]{background:#2a3040;color:#fff}
+#strip .opts button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#strip .keys{margin-left:auto}
+#turn{display:none}
+@media (max-width:760px){#strip .keys{margin-left:0}#strip .opts button{min-height:44px}}
+@media (max-width:760px) and (orientation:portrait){#turn{display:block;color:var(--warn)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.12s!important}}
+</style>
+</head>
+<body>
+<!--
+THESIS: 玻璃只属于浮在内容之上的控制层，焦点是一滴会流动的玻璃透镜；拒绝「深色封面网格 + 设置长列表」的品类默认排法。
+OWN-WORLD: 深色烟玻璃胶囊与单侧受光的高光边，同心圆角；封面是唯一的颜色来源，环境色取自焦点封面；一个天蓝着色只给主操作。串流中的玻璃只着色不折射，因为后端画面采样不到。
+STORY: 打开就看到这台 PC 上的游戏，手柄一推焦点流过去，按下后封面铺成画面；画面上一颗球，拉开就是监控和调节，不必退出。
+FIRST VIEWPORT: 1280×800 横屏。左上主机胶囊，右上工具胶囊，其下五列 2:3 封面墙，首格是正在运行的游戏并带「继续」。
+FORM: 用户指定的 iOS 26 Liquid Glass；两轮掷骰（9ed66cac、e588a48d）均被用户重掷后改为指定。
+FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md
+-->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="defs"></defs></svg>
+
+<main id="viewport">
+  <div id="stage">
+    <div id="ambient"><div class="amb" id="ambA"></div><div class="amb" id="ambB"></div></div>
+
+    <section id="library" aria-label="游戏库">
+      <div id="wall"></div>
+      <div id="empty" hidden>
+        <h2 id="emptyTitle"></h2>
+        <p>它可能在睡眠，或者已经关机。可以发一个网络唤醒包试试。</p>
+        <div class="acts">
+          <button class="pill primary" id="wake" data-f="pill" data-act="wake"></button>
+          <button class="pill glass" data-f="pill" data-act="hosts">换一台主机</button>
+        </div>
+      </div>
+      <div id="edge"></div>
+      <button id="more" class="glass off" tabindex="-1" aria-label="向下滚动一行"><span></span><svg class="i" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></button>
+      <div id="host" class="glass">
+        <button class="face" data-f="capsule" data-act="hosts" aria-haspopup="listbox" aria-expanded="false"></button>
+        <div class="list" role="listbox" aria-label="主机"></div>
+      </div>
+      <div id="tools" class="glass">
+        <button data-f="capsule" data-act="todo" data-what="搜索" aria-label="搜索"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+        <button data-f="capsule" data-act="todo" data-what="设置" aria-label="设置"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+      </div>
+    </section>
+
+    <section id="stream" aria-label="串流" hidden>
+      <canvas id="video" width="1280" height="720"></canvas>
+      <div id="pad" hidden>
+        <span style="left:70px;bottom:70px;width:170px;height:170px"><span style="position:static;width:74px;height:74px;background:rgba(255,255,255,.22)"></span></span>
+        <span style="right:150px;bottom:60px;width:66px;height:66px">A</span>
+        <span style="right:78px;bottom:132px;width:66px;height:66px">B</span>
+        <span style="right:222px;bottom:132px;width:66px;height:66px">X</span>
+        <span style="right:150px;bottom:204px;width:66px;height:66px">Y</span>
+      </div>
+      <div id="pins" hidden><span id="pinFps"></span><i></i><span id="pinNet"></span><i></i><span id="pinLoss"></span></div>
+
+      <div id="island" data-side="right" style="display:none">
+        <div id="face" role="button" tabindex="0" aria-label="打开串流控制">
+          <svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="10"/></svg>
+          <span class="lab" id="faceLab"></span>
+        </div>
+        <div id="panel" role="dialog" aria-label="串流控制">
+          <div class="seg" id="tabs" role="tablist" data-f="tabs" tabindex="-1">
+            <i class="thumb"></i>
+            <button role="tab" data-tab="status">状态</button>
+            <button role="tab" data-tab="picture">画面</button>
+            <button role="tab" data-tab="input">操控</button>
+            <button role="tab" data-tab="session">结束</button>
+          </div>
+
+          <div class="page" data-page="status">
+            <div class="verdict"><i></i><div><b id="vTitle"></b><span id="vDetail"></span></div></div>
+            <div class="pipe">
+              <div data-s="host"><span>主机</span><b id="sHost"></b><em>ms</em></div>
+              <svg viewBox="0 0 14 14"><path d="M4 2l5 5-5 5"/></svg>
+              <div data-s="net"><span>网络</span><b id="sNet"></b><em>ms</em></div>
+              <svg viewBox="0 0 14 14"><path d="M4 2l5 5-5 5"/></svg>
+              <div data-s="dec"><span>解码</span><b id="sDec"></b><em>ms</em></div>
+            </div>
+            <div class="chart"><p><span>帧时间，最近 60 秒</span><span id="ftNow"></span></p><canvas id="spark" width="728" height="144"></canvas></div>
+            <dl class="meta">
+              <dt>帧率</dt><dd id="mFps"></dd>
+              <dt>丢帧</dt><dd id="mLoss"></dd>
+              <dt>画面</dt><dd id="mPic"></dd>
+              <dt>码率（设定值）</dt><dd id="mRate"></dd>
+            </dl>
+            <button class="row" data-f="row" data-type="switch" data-key="pin" role="switch" style="margin-top:6px">把读数钉在屏幕角上<i class="sw"></i></button>
+          </div>
+
+          <div class="page" data-page="picture" hidden>
+            <h3>即时生效</h3>
+            <button class="row" data-f="row" data-type="switch" data-key="stretch" role="switch">拉伸画面铺满屏幕<i class="sw"></i></button>
+            <div class="row" data-f="row" data-type="seg" data-key="ss" tabindex="-1"><span>超级屏</span><div class="seg" role="radiogroup" aria-label="超级屏桌面尺寸"><i class="thumb"></i><button data-v="host">跟随主机</button><button data-v="client">跟随本机</button><button data-v="custom">自定义</button></div></div>
+            <p class="note" id="ssNote" role="status"></p>
+            <h3>重连后生效</h3>
+            <div class="row" data-f="row" data-type="seg" data-key="res" tabindex="-1"><span>分辨率</span><div class="seg" role="radiogroup" aria-label="分辨率"><i class="thumb"></i><button data-v="1080p">1080p</button><button data-v="1440p">1440p</button><button data-v="4K">4K</button></div></div>
+            <div class="row" data-f="row" data-type="seg" data-key="fps" tabindex="-1"><span>帧率<small>超级屏的桌面刷新率跟随它</small></span><div class="seg" role="radiogroup" aria-label="帧率"><i class="thumb"></i><button data-v="60">60</button><button data-v="90">90</button><button data-v="120">120</button><button data-v="144">144</button></div></div>
+            <label class="row" data-f="row" data-type="slider" data-key="mbps" tabindex="-1"><span>码率<small id="rateOut"></small></span><input type="range" min="5" max="150" step="5" tabindex="-1" aria-label="码率"></label>
+            <button class="row go off" id="apply" data-f="row" data-act="apply">应用并重连</button>
+          </div>
+
+          <div class="page" data-page="input" hidden>
+            <h3>触屏</h3>
+            <div class="row" data-f="row" data-type="seg" data-key="touch" tabindex="-1"><span>触控方式</span><div class="seg" role="radiogroup" aria-label="触控方式"><i class="thumb"></i><button data-v="direct">直接触控</button><button data-v="pad">触控板</button></div></div>
+            <button class="row" data-f="row" data-type="switch" data-key="rdp" role="switch">适合远程桌面的鼠标模式<i class="sw"></i></button>
+            <h3>虚拟手柄</h3>
+            <button class="row" data-f="row" data-type="switch" data-key="pad" role="switch">显示虚拟手柄<i class="sw"></i></button>
+            <label class="row" data-f="row" data-type="slider" data-key="padAlpha" tabindex="-1"><span>透明度<small id="alphaOut"></small></span><input type="range" min="10" max="100" step="5" tabindex="-1" aria-label="虚拟手柄透明度"></label>
+            <button class="row" data-f="row" data-act="todo" data-what="布局编辑器">编辑布局<svg class="i" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+          </div>
+
+          <div class="page" data-page="session" hidden>
+            <div class="sess"><b id="sessGame"></b><span id="sessInfo"></span></div>
+            <button class="row" data-f="row" data-act="leave">断开，游戏在主机上继续运行</button>
+            <button class="row danger" id="quitRow" data-f="row" data-act="quit">退出游戏</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div id="launch" hidden></div>
+    <div id="lens" aria-hidden="true"></div>
+    <div id="msg" class="glass off" role="status"><span id="msgText"></span><ol id="msgSteps"></ol></div>
+    <div id="toast" class="glass off" role="status"></div>
+  </div>
+</main>
+
+<footer id="strip">
+  <strong>原型控制</strong>
+  <div class="grp"><span>模拟链路</span><div class="opts" id="simOpts">
+    <button data-sim="ok" aria-pressed="true">正常</button><button data-sim="net">网络抖动</button><button data-sim="dec">解码吃紧</button><button data-sim="host">主机掉帧</button>
+  </div></div>
+  <div class="grp"><span>串流中的玻璃</span><div class="opts" id="glassOpts">
+    <button data-glass="tint" aria-pressed="true">着色（保底）</button><button data-glass="blur">模糊（待验证）</button>
+  </div></div>
+  <span id="turn">这是横屏平板界面，把设备横过来看。</span>
+  <span class="keys">方向键移动 · Enter 确认 · Esc 返回 · Q / E 切换主机或分页 · 串流中按 M 呼出悬浮球 · 支持手柄 · 封面、画面和数据均为示例</span>
+</footer>
+
+<script>
+'use strict';
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sleep = (ms) => new Promise((r) => setTimeout(r, RM ? Math.min(ms, 120) : ms));
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t;
+
+class Spring {
+  constructor(x, k = 300, c = 28) { this.x = this.t = x; this.v = 0; this.k = RM ? 2400 : k; this.c = RM ? 98 : c; }
+  step(dt) { if (!(dt > 0)) return this.x; let n = Math.ceil(dt / 0.004); const h = dt / n; while (n--) { this.v += (-this.k * (this.x - this.t) - this.c * this.v) * h; this.x += this.v * h; } return this.x; }
+  set(x) { this.x = this.t = x; this.v = 0; }
+}
+
+/* ---------- synthetic library data ---------- */
+const P = (d, f, o = 1) => `<path d="${d}" fill="${f}" opacity="${o}"/>`;
+const MOTIF = {
+  sun: (c) => `<circle cx="108" cy="150" r="64" fill="${c[2]}"/>` + P('M0 204Q54 182 108 204T216 204V324H0Z', c[3], .92) + P('M0 240Q54 220 108 240T216 240V324H0Z', c[0], .6) + P('M0 276Q54 260 108 276T216 276V324H0Z', '#000', .35),
+  peaks: (c) => `<circle cx="160" cy="72" r="19" fill="${c[2]}"/>` + P('M-10 252L60 118L110 204L150 150L226 262V324H-10Z', c[3]) + P('M-10 292L40 212L96 272L150 222L226 302V324H-10Z', '#000', .42),
+  grid: (c) => { let s = `<circle cx="108" cy="170" r="46" fill="${c[2]}"/><rect y="170" width="216" height="154" fill="${c[0]}"/>`; for (let i = -6; i <= 6; i++) s += `<path d="M108 170L${108 + i * 52} 324" stroke="${c[3]}" stroke-width="2" opacity=".8"/>`; for (let i = 1; i < 7; i++) s += `<path d="M0 ${170 + i * i * 4.4}H216" stroke="${c[3]}" stroke-width="2" opacity=".8"/>`; return s; },
+  beacon: (c) => P('M108 150L-20 62V124Z', c[2], .55) + P('M108 150L236 84V150Z', c[2], .32) + P('M96 300L104 150H112L120 300Z', c[3]) + `<circle cx="108" cy="146" r="7" fill="${c[2]}"/><circle cx="42" cy="40" r="2" fill="#fff"/><circle cx="170" cy="58" r="1.5" fill="#fff"/><circle cx="76" cy="92" r="1.5" fill="#fff"/>` + P('M0 296Q108 280 216 296V324H0Z', '#000', .5),
+  kite: (c) => P('M120 60L160 112L120 192L80 112Z', c[2]) + `<path d="M120 60V192M80 112H160" stroke="${c[0]}" stroke-width="2.5"/><path d="M120 192Q92 240 130 268T112 324" fill="none" stroke="${c[3]}" stroke-width="3"/>` + P('M0 284Q70 246 130 282T216 272V324H0Z', c[3], .7),
+  rings: (c) => `<circle cx="108" cy="140" r="58" fill="${c[2]}"/><ellipse cx="108" cy="140" rx="100" ry="22" fill="none" stroke="${c[3]}" stroke-width="7" transform="rotate(-18 108 140)"/><path d="M50 140A58 58 0 0 1 166 140Z" fill="${c[2]}" transform="rotate(-18 108 140)"/>`,
+  well: (c) => { let s = ''; for (let i = 0; i < 6; i++) s += `<rect x="${24 + i * 14}" y="${50 + i * 16}" width="${168 - i * 28}" height="${168 - i * 28}" rx="${22 - i * 3}" fill="${i === 5 ? c[2] : 'none'}" stroke="${c[3]}" stroke-width="3" opacity="${.35 + i * .13}"/>`; return s; },
+  drift: (c) => [[60, 90, 44, 2, .9], [150, 70, 26, 3, .8], [130, 170, 58, 3, .55], [50, 200, 22, 2, .7], [176, 236, 30, 2, .85]].map(([x, y, r, k, o]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c[k]}" opacity="${o}"/>`).join(''),
+  desk: (c) => `<rect x="38" y="92" width="140" height="94" rx="12" fill="none" stroke="${c[2]}" stroke-width="7"/><path d="M108 186V214M76 216H140" stroke="${c[2]}" stroke-width="7" stroke-linecap="round"/><rect x="54" y="108" width="62" height="38" rx="5" fill="${c[3]}" opacity=".8"/>`,
+  tiles: (c) => { let s = ''; for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) s += `<rect x="${26 + i * 58}" y="${54 + j * 58}" width="48" height="48" rx="12" fill="${(i + j) % 2 ? c[3] : c[2]}" opacity="${.45 + ((i * 2 + j) % 4) * .16}"/>`; return s; },
+};
+const A = {}; let uid = 0;
+[['tide', '潮汐纪元', 'sun', ['#0d3b4f', '#136a72', '#ff9a52', '#0b5560']],
+ ['ashen', 'Ashen Vale', 'peaks', ['#2a2440', '#57497a', '#f1e3c4', '#3a3158']],
+ ['zero', '零界赛道', 'grid', ['#1b0f3a', '#5a1d7a', '#ff5fa2', '#39d5ff']],
+ ['beacon', '孤星信标', 'beacon', ['#0a1630', '#17366b', '#ffe08a', '#0f2247']],
+ ['kite', '纸鸢物语', 'kite', ['#f0a35e', '#f6c98b', '#d94a3a', '#7a4a2a']],
+ ['iron', 'Iron Meridian', 'rings', ['#1c1210', '#5a2416', '#e2713a', '#f3c9a0']],
+ ['well', '深井', 'well', ['#06140f', '#0f3a2a', '#b6f36b', '#3fa36f']],
+ ['halcyon', 'Halcyon Drift', 'drift', ['#bfe6ea', '#7fc6d6', '#ff8672', '#1f6f86']],
+ ['desk', '桌面', 'desk', ['#232831', '#3b4454', '#dfe6f2', '#7c8aa3']],
+ ['steam', 'Steam 大屏幕', 'tiles', ['#0e1a2c', '#1d3d66', '#9cc9ff', '#4b7fc0']],
+ ['ferry', '霓虹渡口', 'grid', ['#04181a', '#0b4a4f', '#ffd166', '#ff6b9a']],
+ ['snow', '雪线之上', 'peaks', ['#1f3a5c', '#6fa3d0', '#ffffff', '#e8f1fa']],
+ ['ember', '余烬厨房', 'rings', ['#2a0f0a', '#7a2a12', '#ffb347', '#ffe3b0']],
+ ['isles', '群岛', 'drift', ['#0c2f2a', '#1c6a55', '#f5e6a8', '#7fd6b0']],
+ ['cad', '图纸工坊', 'well', ['#101726', '#243a6a', '#ffd27a', '#7fa0ff']],
+ ['echo', '回声档案', 'tiles', ['#1a1026', '#3b1f5c', '#f0b3ff', '#8a5cd6']],
+ ['polar', 'Polar Loop', 'rings', ['#0b1f2e', '#14506b', '#e8fbff', '#7fd4f0']],
+ ['courier', '荒原快递', 'sun', ['#3a1a10', '#8a3b1c', '#ffd38a', '#5a2414']],
+ ['night', '夜航', 'beacon', ['#12091f', '#2e1a52', '#ff9ad1', '#1d1038']],
+].forEach(([id, t, m, c]) => (A[id] = { id, t, m, c }));
+function artSVG(a, slice) {
+  const g = 'g' + (++uid), dark = a.id === 'kite' || a.id === 'halcyon' || a.id === 'snow';
+  return `<svg viewBox="0 0 216 324" preserveAspectRatio="xMidYMid ${slice ? 'slice' : 'meet'}" aria-hidden="true"><defs><linearGradient id="${g}" x2="0" y2="1"><stop stop-color="${a.c[0]}"/><stop offset="1" stop-color="${a.c[1]}"/></linearGradient><linearGradient id="${g}s" x2="0" y2="1"><stop stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="${dark ? .5 : .62}"/></linearGradient></defs><rect width="216" height="324" fill="url(#${g})"/>${MOTIF[a.m](a.c)}<rect y="196" width="216" height="128" fill="url(#${g}s)"/></svg>`;
+}
+const hosts = [
+  { id: 'study', name: '书房 PC', online: true, running: 'tide', apps: ['tide', 'ashen', 'zero', 'beacon', 'kite', 'iron', 'well', 'halcyon', 'echo', 'polar', 'courier', 'night', 'desk', 'steam'] },
+  { id: 'living', name: '客厅主机', online: true, running: null, apps: ['ferry', 'snow', 'ember', 'isles', 'desk', 'steam'] },
+  { id: 'work', name: '工作站', online: false, running: null, apps: ['cad', 'desk'] },
+];
+const RES = { '1080p': '1920×1080', '1440p': '2560×1440', '4K': '3840×2160' };
+const S = { host: 0, screen: 'library', listOpen: false, open: false, tab: 'status', sim: 'ok', game: null, t0: 0, hold: false,
+  cfg: { pin: false, stretch: false, ss: 'host', res: '1440p', fps: 120, mbps: 40, touch: 'direct', rdp: false, pad: false, padAlpha: 60 },
+  live: { res: '1440p', fps: 120, mbps: 40 } };
+
+/* ---------- stage ---------- */
+const stage = $('#stage'), wall = $('#wall'), lens = $('#lens'), library = $('#library'), stream = $('#stream'), island = $('#island'), panel = $('#panel');
+let K = 1;
+function fit() { const v = $('#viewport').getBoundingClientRect(); K = Math.min(v.width / 1280, v.height / 800); stage.style.transform = `translate(-50%,-50%) scale(${K})`; }
+addEventListener('resize', fit); fit();
+function rectOf(el) { const r = el.getBoundingClientRect(), s = stage.getBoundingClientRect(); return { x: (r.left - s.left) / K, y: (r.top - s.top) / K, w: r.width / K, h: r.height / K }; }
+function toStage(e) { const s = stage.getBoundingClientRect(); return { x: (e.clientX - s.left) / K, y: (e.clientY - s.top) / K }; }
+
+/* refraction: a displacement map that bends only the rim, built per size (Chromium honours it in backdrop-filter) */
+const lensCache = new Map();
+const canRefract = CSS.supports('backdrop-filter', 'url(#x)') && /Chrome\//.test(navigator.userAgent);
+function lensFilter(w, h, r, bezel, scale) {
+  const id = `l${w}x${h}x${r}`; if (lensCache.has(id)) return id; lensCache.set(id, 1);
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'), img = x.createImageData(w, h), d = img.data, hx = w / 2, hy = h / 2;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const px = i + .5 - hx, py = j + .5 - hy, qx = Math.abs(px) - (hx - r), qy = Math.abs(py) - (hy - r); let nx = 0, ny = 0, dist;
+    if (qx > 0 && qy > 0) { const l = Math.hypot(qx, qy) || 1; dist = l - r; nx = qx / l * Math.sign(px); ny = qy / l * Math.sign(py); }
+    else if (qx > qy) { dist = qx - r; nx = Math.sign(px); } else { dist = qy - r; ny = Math.sign(py); }
+    const din = -dist; let m = 0; if (din >= 0 && din < bezel) { const t = 1 - din / bezel; m = t * t; }
+    const k = (j * w + i) * 4; d[k] = 128 - nx * m * 127; d[k + 1] = 128 - ny * m * 127; d[k + 2] = 128; d[k + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  $('#defs').insertAdjacentHTML('beforeend', `<filter id="${id}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="0" y="0" width="${w}" height="${h}"><feImage href="${c.toDataURL()}" x="0" y="0" width="${w}" height="${h}" result="m"/><feDisplacementMap in="SourceGraphic" in2="m" scale="${scale}" xChannelSelector="R" yChannelSelector="G"/></filter>`);
+  return id;
+}
+const GLASS = 'blur(14px) saturate(1.8) brightness(.78)';
+function refractRest(el) { if (!canRefract) return; const w = Math.round(el.offsetWidth), h = Math.round(el.offsetHeight); el.style.backdropFilter = `blur(8px) saturate(1.8) brightness(.78) url(#${lensFilter(w, h, Math.min(w, h) / 2, 16, 44)})`; }
+
+/* ---------- ambient ---------- */
+let ambOn = 0;
+function setAmbient(a) {
+  const el = [$('#ambA'), $('#ambB')][ambOn ^= 1];
+  el.style.background = `radial-gradient(70% 90% at 16% 12%,${a.c[1]},transparent 70%),radial-gradient(60% 80% at 88% 20%,${a.c[2]},transparent 72%),radial-gradient(80% 70% at 60% 100%,${a.c[3]},transparent 70%),${a.c[0]}`;
+  el.classList.add('on'); [$('#ambA'), $('#ambB')][ambOn ^ 1].classList.remove('on');
+}
+
+/* ---------- library ---------- */
+const hostEl = $('#host'), hostFace = $('#host .face'), hostList = $('#host .list'), hostP = new Spring(0, 230, 22); let hostW = 200;
+const CHK = '<svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+function hostStatus(h) { return !h.online ? '离线' : h.running ? `在线 · 正在运行 ${A[h.running].t}` : '在线'; }
+function renderHost() {
+  const h = hosts[S.host];
+  hostFace.innerHTML = `<i class="dot ${h.online ? '' : 'off'}"></i>${h.name}<small>${hostStatus(h)}</small><svg class="i" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg>`;
+  hostList.innerHTML = hosts.map((x, i) => `<button class="hrow ${i === S.host ? 'sel' : ''}" role="option" aria-selected="${i === S.host}" data-f="soft" data-act="pick" data-i="${i}"><i class="dot ${x.online ? '' : 'off'}"></i><span><b>${x.name}</b><small>${hostStatus(x)}</small></span>${CHK}</button>`).join('')
+    + `<button class="hrow add" data-f="soft" data-act="todo" data-what="添加主机"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>添加主机</button>`;
+  hostW = Math.ceil(hostFace.offsetWidth);
+  if (hostP.t === 0) { hostEl.style.width = hostW + 'px'; refractRest(hostEl); }
+}
+function renderWall(swap) {
+  const h = hosts[S.host];
+  wall.hidden = !h.online; $('#empty').hidden = h.online;
+  if (h.online) {
+    wall.innerHTML = h.apps.map((id, i) => { const a = A[id], run = h.running === id; return `<button class="cover" data-f="cover" data-act="launch" data-id="${id}" style="--i:${i}" aria-label="${a.t}${run ? '，正在运行' : ''}">${run ? '<span class="tag">继续</span>' : ''}<span class="art">${artSVG(a)}<b>${a.t}</b></span></button>`; }).join('');
+    wall.scrollTop = 0; wall.classList.toggle('swap', !!swap);
+  } else {
+    wall.innerHTML = '';
+    $('#emptyTitle').textContent = `${h.name} 没有响应`;
+    const w = $('#wake'); w.disabled = false; w.innerHTML = '<svg class="i" viewBox="0 0 24 24"><path d="M12 4v8M7.5 7.2a7 7 0 1 0 9 0"/></svg>发送唤醒';
+    setAmbient({ c: ['#12141b', '#232733', '#2b3040', '#191c25'] });
+  }
+  updMore();
+}
+const more = $('#more');
+function updMore() { const n = wall.hidden ? 0 : $$('.cover', wall).filter((c) => c.offsetTop >= wall.scrollTop + wall.clientHeight - 60).length; more.classList.toggle('off', !n); if (n) more.firstElementChild.textContent = `还有 ${n} 个`; }
+wall.addEventListener('scroll', updMore, { passive: true });
+function pickHost(i, swap = true) { S.host = (i + hosts.length) % hosts.length; renderHost(); renderWall(swap); setFocus(items()[0]); }
+function toggleHosts(open) {
+  S.listOpen = open; hostP.t = open ? 1 : 0; hostFace.setAttribute('aria-expanded', open);
+  if (open) { hostEl.style.backdropFilter = GLASS; hostEl.dataset.plain = 1; setFocus($$('.hrow', hostList)[S.host]); } else setFocus(hostFace);
+}
+
+/* ---------- focus ---------- */
+let cur = null, lensOn = true, lastCover = null;
+const L = { x: new Spring(0, 420, 34), y: new Spring(0, 420, 34), w: new Spring(60, 420, 36), h: new Spring(60, 420, 36), r: new Spring(20, 420, 40), fresh: true };
+function scope() { if (S.screen === 'stream') return S.open ? panel : null; if (S.screen !== 'library') return null; return S.listOpen ? hostList : library; }
+function items() { const r = scope(); return r ? $$('[data-f]', r).filter((e) => e.offsetParent && !e.disabled && !e.classList.contains('off') && !(r === library && e.closest('.list'))) : []; }
+function setFocus(el, scroll = true) {
+  if (cur === el) return; if (cur) cur.classList.remove('f'); cur = el || null; if (!cur) return;
+  cur.classList.add('f'); if (!cur.contains(document.activeElement)) cur.focus({ preventScroll: true });
+  if (cur.dataset.f === 'cover') { lastCover = cur.dataset.id; setAmbient(A[cur.dataset.id]); if (scroll) cur.scrollIntoView({ block: 'nearest', behavior: RM ? 'auto' : 'smooth' }); }
+}
+function move(dx, dy) {
+  const list = items(); if (!list.length) return; if (!cur || !list.includes(cur)) return setFocus(list[0]);
+  const a = rectOf(cur), ax = a.x + a.w / 2, ay = a.y + a.h / 2; let best = null, bs = 1e9, alt = null, as = 1e9, row = null, rs = 1e9;
+  for (const e of list) {
+    if (e === cur) continue; const b = rectOf(e), ox = b.x + b.w / 2 - ax, oy = b.y + b.h / 2 - ay, p = ox * dx + oy * dy, q = Math.abs(ox * dy + oy * dx); if (p <= 4) continue;
+    const lined = dx ? b.y < a.y + a.h && b.y + b.h > a.y : b.x < a.x + a.w && b.x + b.w > a.x, s = p + q * 2.2;
+    if (lined && s < rs) { rs = s; row = e; }
+    if (q <= p * 1.25) { if (s < bs) { bs = s; best = e; } } else if (s < as) { as = s; alt = e; }
+  }
+  if (row || best || (dy && alt)) return setFocus(row || best || alt);
+  if (dy < 0 && cur.dataset.f === 'cover') setFocus(ax > 900 ? $('#tools button') : hostFace);
+}
+function tickLens(dt) {
+  const show = lensOn && cur && cur.isConnected && cur.offsetParent && scope();
+  lens.classList.toggle('on', !!show); if (!show) { L.fresh = true; return; }
+  const kind = cur.dataset.f, tgt = kind === 'cover' ? $('.art', cur) : kind === 'tabs' ? $('.thumb', cur) : cur, b = rectOf(tgt), pad = kind === 'cover' ? 8 : 4;
+  const rad = kind === 'cover' ? 29 : kind === 'row' ? 22 : kind === 'soft' ? 26 : b.h / 2 + 4;
+  L.x.t = b.x - pad; L.y.t = b.y - pad; L.w.t = b.w + pad * 2; L.h.t = b.h + pad * 2; L.r.t = rad;
+  if (L.fresh) { for (const k of 'xywhr') L[k].set(L[k].t); L.fresh = false; }
+  for (const k of 'xywhr') L[k].step(dt);
+  const w = Math.max(8, Math.round(L.w.x)), h = Math.max(8, Math.round(L.h.x)), cover = kind === 'cover';
+  lens.dataset.kind = cover ? 'cover' : 'soft'; lens.classList.toggle('deep', S.screen === 'stream');
+  lens.style.cssText += `;width:${w}px;height:${h}px;border-radius:${L.r.x}px;transform:translate(${L.x.x}px,${L.y.x}px)`;
+  const still = Math.abs(L.w.t - (L.pw || 0)) < .05; L.pw = L.w.t;
+  const settled = cover && canRefract && still && Math.abs(L.w.x - L.w.t) < 1 && Math.abs(L.h.x - L.h.t) < 1 && Math.abs(L.w.v) < 20;
+  lens.style.backdropFilter = settled ? `url(#${lensFilter(w, h, 29, 14, 34)})` : 'none';
+}
+
+/* ---------- actions ---------- */
+let toastT, armT;
+function disarm() { const q = $('#quitRow'); clearTimeout(armT); if (q.dataset.armed) { delete q.dataset.armed; q.textContent = '退出游戏'; } }
+function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.remove('off'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.add('off'), 2400); }
+const ACT = {
+  hosts: () => toggleHosts(!S.listOpen),
+  pick: (el) => { toggleHosts(false); const i = +el.dataset.i; if (i !== S.host) pickHost(i); },
+  todo: (el) => toast(`「${el.dataset.what}」不在这一版原型里`),
+  launch: (el) => launch(el),
+  wake: async (el) => { const h = hosts[S.host]; el.disabled = true; el.textContent = '已发送唤醒包，正在等它上线'; setFocus(items()[0]); await sleep(2600); h.online = true; toast(`${h.name} 已上线`); if (hosts[S.host] === h && S.screen === 'library') pickHost(S.host); else renderHost(); },
+  apply: () => reconnect(),
+  leave: () => leave(false),
+  quit: (el) => { if (el.dataset.armed) return leave(true); el.dataset.armed = 1; el.textContent = '再按一次退出，未保存的进度会丢失'; armT = setTimeout(disarm, 4000); },
+};
+function setCfg(key, v) { S.cfg[key] = v; syncPanel(); effect(key); }
+function effect(key) {
+  const c = S.cfg;
+  if (key === 'stretch') stream.classList.toggle('stretch', c.stretch);
+  if (key === 'pad' || key === 'padAlpha') { $('#pad').hidden = !c.pad; $('#pad').style.opacity = c.padAlpha / 100; }
+  if (key === 'pin') $('#pins').hidden = !c.pin;
+  if (key === 'ss') $('#ssNote').textContent = c.ss === 'custom' ? '自定义尺寸的输入不在这一版原型里，暂按 2560×1600 应用到主机桌面。' : '已应用到主机桌面。';
+}
+function dirty() { const c = S.cfg, l = S.live; return c.res !== l.res || c.fps !== l.fps || c.mbps !== l.mbps; }
+function syncPanel() {
+  const c = S.cfg;
+  $$('[data-type=switch]', panel).forEach((r) => r.setAttribute('aria-checked', !!c[r.dataset.key]));
+  $$('[data-type=seg]', panel).forEach((r) => $$('button', r).forEach((b) => b.setAttribute('aria-checked', String(c[r.dataset.key]) === b.dataset.v)));
+  $$('[data-type=slider]', panel).forEach((r) => { const i = $('input', r); i.value = c[r.dataset.key]; i.style.setProperty('--v', (i.value - i.min) / (i.max - i.min) * 100 + '%'); });
+  $('#rateOut').textContent = `${c.mbps} Mbps，约 ${(c.mbps * .45).toFixed(c.mbps * .45 < 10 ? 1 : 0)} GB/小时`;
+  $('#alphaOut').textContent = c.padAlpha + '%';
+  $$('#tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === S.tab));
+  $$('.page', panel).forEach((p) => (p.hidden = p.dataset.page !== S.tab));
+  $('#apply').classList.toggle('off', !dirty());
+  $$('.seg', panel).forEach((s) => { const on = $('[aria-selected=true],[aria-checked=true]', s), th = $('.thumb', s); if (on && on.offsetWidth) { th.style.width = on.offsetWidth + 'px'; th.style.transform = `translateX(${on.offsetLeft}px)`; } });
+}
+function setTab(t) { disarm(); S.tab = t; syncPanel(); if (cur && !items().includes(cur)) setFocus($('#tabs')); }
+function cycle(arr, v, d) { return arr[clamp(arr.indexOf(v) + d, 0, arr.length - 1)]; }
+function adjust(d) {
+  if (!cur) return false; const ty = cur.dataset.type, key = cur.dataset.key;
+  if (cur.id === 'tabs') { setTab(cycle(['status', 'picture', 'input', 'session'], S.tab, d)); return true; }
+  if (ty === 'seg') { const vals = $$('button', cur).map((b) => b.dataset.v), v = cycle(vals, String(S.cfg[key]), d); setCfg(key, isNaN(v) ? v : +v); return true; }
+  if (ty === 'slider') { const i = $('input', cur); setCfg(key, clamp(+i.value + d * +i.step, +i.min, +i.max)); return true; }
+  return false;
+}
+function activate(el) {
+  if (!el || el.disabled) return;
+  if (el.dataset.type === 'switch') return setCfg(el.dataset.key, !S.cfg[el.dataset.key]);
+  ACT[el.dataset.act]?.(el);
+}
+function back() { if (S.open) openIsland(false); else if (S.listOpen) toggleHosts(false); }
+function shoulder(d) { if (S.open) setTab(cycle(['status', 'picture', 'input', 'session'], S.tab, d)); else if (S.screen === 'library' && !S.listOpen) pickHost(S.host + d); }
+
+/* ---------- launch and leave ---------- */
+const launchEl = $('#launch'), LP = new Spring(0, 150, 24.5); let lFrom = { x: 0, y: 0, w: 208, h: 312 }, trackEl = null;
+function msg(text, steps) { $('#msgText').textContent = text; $('#msgSteps').innerHTML = (steps || []).map((s) => `<li>${s}</li>`).join(''); $('#msg').classList.remove('off'); }
+async function launch(el) {
+  if (S.screen !== 'library') return; const a = A[el.dataset.id], h = hosts[S.host];
+  S.screen = 'launching'; S.game = a.id; lFrom = rectOf($('.art', el)); setFocus(null);
+  launchEl.innerHTML = artSVG(a, true); launchEl.hidden = false; LP.set(0); LP.t = 1; library.classList.add('away');
+  await sleep(520);
+  const steps = ['握手', '视频', '音频', '输入']; msg(`${h.running === a.id ? '正在回到' : '正在启动'} ${a.t}`, steps);
+  stream.hidden = false; S.t0 = performance.now(); vt = 0;
+  for (let i = 0; i < steps.length; i++) { await sleep(330); $$('#msgSteps li')[i].classList.add('done'); }
+  await sleep(260); launchEl.classList.add('melt'); $('#msg').classList.add('off');
+  await sleep(620); launchEl.hidden = true; launchEl.classList.remove('melt');
+  h.running = a.id; S.screen = 'stream'; S.tab = 'status'; syncPanel(); stats(); showOrb(true);
+}
+async function leave(quit) {
+  const a = A[S.game], h = hosts[S.host]; openIsland(false); S.screen = 'leaving'; await sleep(300); showOrb(false);
+  launchEl.innerHTML = artSVG(a, true); launchEl.classList.add('melt'); launchEl.hidden = false; LP.set(1); void launchEl.offsetWidth; launchEl.classList.remove('melt');
+  await sleep(520); stream.hidden = true; S.screen = 'leaving'; h.running = quit ? null : a.id; renderHost(); renderWall(false);
+  library.classList.remove('away'); const el = $(`.cover[data-id="${a.id}"]`); el.scrollIntoView({ block: 'nearest' }); setFocus(el, false); trackEl = $('.art', el); LP.t = 0;
+  await sleep(600); trackEl = null; launchEl.hidden = true; S.screen = 'library'; if (quit) toast(`已退出 ${a.t}`);
+}
+async function reconnect() {
+  if (S.hold) return; const c = S.cfg; S.hold = true; stream.classList.add('hold'); msg(`正在以 ${c.res} · ${c.fps} FPS · ${c.mbps} Mbps 重连`);
+  await sleep(1700); S.live = { res: c.res, fps: c.fps, mbps: c.mbps }; S.hold = false; stream.classList.remove('hold'); msg('已用新参数连上'); syncPanel(); stats(); if (cur && cur.id === 'apply') setFocus($('#tabs'));
+  await sleep(1300); $('#msg').classList.add('off');
+}
+
+/* ---------- orb / island ---------- */
+const PH = new Spring(420, 260, 27);
+const O = { x: new Spring(1200, 280, 21), y: new Spring(372, 280, 21), p: new Spring(0, 210, 22), a: new Spring(0, 240, 24), s: new Spring(0, 260, 20), side: 'right', drag: null, vx: 0, vy: 0, touched: 0 };
+function showOrb(on) { if (on) { island.style.display = ''; O.x.set(1200); O.y.set(372); O.side = 'right'; O.touched = performance.now(); } O.s.t = on ? 1 : 0; }
+function openIsland(on) { if (on && S.screen !== 'stream') return; disarm(); S.open = on; O.p.t = on ? 1 : 0; O.touched = performance.now(); if (on) { syncPanel(); PH.set(panel.offsetHeight); setFocus($('#tabs')); } else if (S.screen === 'stream') setFocus(null); }
+function tickOrb(dt, now) {
+  if (island.style.display === 'none') return;
+  for (const k of 'xypas') O[k].step(dt); if (O.s.t === 0 && O.s.x < .02) { island.style.display = 'none'; return; }
+  PH.t = panel.offsetHeight; PH.step(dt);
+  const p = O.p.x, cw = 56 + clamp(O.a.x, 0, 1.2) * 96, right = O.side === 'right';
+  const cx = right ? O.x.x + 56 - cw : O.x.x, ex = right ? 1280 - 24 - 392 : 24, ey = clamp(O.y.x - 36, 24, 800 - 24 - PH.x);
+  const x = lerp(cx, ex, p), y = lerp(O.y.x, ey, p), w = Math.max(40, lerp(cw, 392, p)), h = Math.max(40, lerp(56, PH.x, p)), r = lerp(28, 38, clamp(p));
+  let tf = `translate(${x}px,${y}px) scale(${Math.max(.001, O.s.x)})`;
+  if (O.drag && O.drag.moved) { const sp = Math.hypot(O.vx, O.vy), st = 1 + Math.min(sp / 3200, .22), an = Math.atan2(O.vy, O.vx); tf += ` rotate(${an}rad) scale(${st},${1 / st}) rotate(${-an}rad)`; }
+  island.style.cssText += `;width:${w}px;height:${h}px;border-radius:${r}px;transform:${tf};filter:blur(${(1 - clamp(O.s.x)) * 10}px)`;
+  island.style.setProperty('--p', clamp(p)); island.style.setProperty('--q', Math.max(clamp(p), clamp(O.a.x))); island.dataset.side = O.side;
+  const pv = clamp((p - .4) / .45); panel.style.opacity = pv; panel.style.filter = `blur(${(1 - pv) * 10}px)`; panel.style.pointerEvents = S.open ? 'auto' : 'none'; panel.style.visibility = pv > 0 ? 'visible' : 'hidden';
+  const fv = clamp(1 - p * 3); $('#face').style.opacity = fv; $('#face').style.pointerEvents = S.open ? 'none' : 'auto'; $('#faceLab').style.opacity = clamp(O.a.x * 1.4 - .3);
+  island.classList.toggle('dim', !S.open && !O.drag && O.a.t === 0 && now - O.touched > 3500);
+}
+const face = $('#face');
+face.addEventListener('pointerdown', (e) => { face.setPointerCapture(e.pointerId); const q = toStage(e); O.drag = { dx: q.x - O.x.x, dy: q.y - O.y.x, sx: q.x, sy: q.y, moved: false, lx: q.x, ly: q.y, lt: e.timeStamp }; O.touched = performance.now(); });
+face.addEventListener('pointermove', (e) => { const d = O.drag; if (!d) return; const q = toStage(e); if (!d.moved && Math.hypot(q.x - d.sx, q.y - d.sy) > 8) d.moved = true; if (!d.moved) return; const dt = Math.max(1, e.timeStamp - d.lt) / 1000; O.vx = lerp(O.vx, (q.x - d.lx) / dt, .5); O.vy = lerp(O.vy, (q.y - d.ly) / dt, .5); d.lx = q.x; d.ly = q.y; d.lt = e.timeStamp; O.x.set(clamp(q.x - d.dx, 8, 1216)); O.y.set(clamp(q.y - d.dy, 8, 736)); O.side = O.x.x + 28 > 640 ? 'right' : 'left'; O.touched = performance.now(); });
+const drop = () => { const d = O.drag; if (!d) return; O.drag = null; if (!d.moved) return openIsland(true); O.x.v = O.vx * .5; O.y.v = O.vy * .5; O.vx = O.vy = 0; O.x.t = O.side === 'right' ? 1200 : 24; O.y.t = clamp(O.y.x + O.y.v * .12, 24, 720); };
+face.addEventListener('pointerup', drop); face.addEventListener('pointercancel', drop);
+face.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openIsland(true); } });
+
+/* ---------- simulated stream ---------- */
+const vctx = $('#video').getContext('2d'); let vt = 0, vAcc = 0, vFreeze = 0;
+function drawVideo(t, c) {
+  const g = vctx, W = 1280, H = 720, sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, c[0]); sky.addColorStop(.62, c[1]); sky.addColorStop(1, c[2]); g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  g.fillStyle = c[2]; g.globalAlpha = .92; g.beginPath(); g.arc(W * .7, H * .5, 96, 0, 7); g.fill(); g.globalAlpha = 1;
+  for (let l = 0; l < 4; l++) { const sp = 24 + l * l * 46, base = H * (.55 + l * .115), amp = 50 - l * 7; g.fillStyle = `rgba(7,9,15,${.26 + l * .2})`; g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 16) { const u = (x + t * sp) / (230 - l * 34); g.lineTo(x, base - amp * (Math.sin(u) + .5 * Math.sin(u * 2.3 + l) + .25 * Math.sin(u * 5.1))); } g.lineTo(W, H); g.fill(); }
+  const gy = (o) => H * .58 + Math.sin(t * 1.7 - o) * 22; g.fillStyle = '#fff';
+  for (let i = 1; i < 16; i++) { g.globalAlpha = .55 * (1 - i / 16); g.fillRect(W * .3 - 12 - i * 17, gy(i * .2) - 1.5, 11, 3); } g.globalAlpha = 1;
+  const y = gy(0); g.beginPath(); g.moveTo(W * .3 + 28, y); g.lineTo(W * .3 - 14, y - 10); g.lineTo(W * .3 - 5, y); g.lineTo(W * .3 - 14, y + 10); g.closePath(); g.fill();
+}
+function tickVideo(dt, now) {
+  if (stream.hidden || S.hold || !S.game) return; let draw = true;
+  if (S.sim === 'net') { if (vFreeze > 0) { vFreeze -= dt; draw = false; } else if (Math.random() < dt / 1.3) vFreeze = .18 + Math.random() * .25; }
+  vAcc += dt; const need = S.sim === 'dec' ? 1 / 42 : S.sim === 'host' ? 1 / 30 : 0; if (vAcc < need) draw = false;
+  if (draw) { vt += vAcc; vAcc = 0; drawVideo(vt, A[S.game].c); }
+}
+const SIM = { ok: { host: 4.2, rtt: 6, vr: 1.2, dec: 3.1, recv: 1, rend: 1, loss: 0 }, net: { host: 4.4, rtt: 38, vr: 19, dec: 3.2, recv: .93, rend: .9, loss: 3.4 }, dec: { host: 4.3, rtt: 6, vr: 1.4, dec: 14.8, recv: 1, rend: .7, loss: 0 }, host: { host: 21.5, rtt: 6, vr: 1.3, dec: 3, recv: .6, rend: .6, loss: 0 } };
+const hist = Array(60).fill(8.3);
+function stats() {
+  if (S.screen !== 'stream') return; const b = SIM[S.sim], j = (v) => v * (1 + (Math.random() - .5) * .1), f = S.live.fps;
+  const m = { host: j(b.host), rtt: j(b.rtt), vr: j(b.vr), dec: j(b.dec), recv: Math.min(f, Math.round(f * b.recv * (1 + (Math.random() - .5) * .03))), loss: b.loss ? j(b.loss) : 0 }; m.rend = Math.min(m.recv, Math.round(f * b.rend * (1 + (Math.random() - .5) * .04)));
+  hist.push(1000 / m.rend * (S.sim === 'net' && Math.random() < .35 ? 2.4 : 1 + Math.random() * .06)); hist.shift();
+  const cause = m.loss > 1 || m.vr > 10 ? 'net' : m.dec > 10 || m.recv - m.rend > 10 ? 'dec' : m.host > 12 || m.recv < f * .85 ? 'host' : null, sev = cause === 'net' ? 'bad' : cause ? 'warn' : 'ok';
+  const V = { net: ['卡顿来自网络', `往返延迟 ${m.rtt.toFixed(0)} ms，抖动 ${m.vr.toFixed(0)} ms，丢帧 ${m.loss.toFixed(1)}%`, `网络 ${m.rtt.toFixed(0)} ms`], dec: ['解码跟不上', `解码一帧要 ${m.dec.toFixed(1)} ms，只渲染出 ${m.rend} FPS`, `解码 ${m.dec.toFixed(1)} ms`], host: ['主机出帧慢', `主机处理一帧要 ${m.host.toFixed(1)} ms，只送来 ${m.recv} FPS`, `主机 ${m.host.toFixed(1)} ms`] }[cause] || ['流畅', '主机、网络、解码三段都在正常范围', ''];
+  $('#vTitle').textContent = V[0]; $('#vDetail').textContent = V[1]; panel.dataset.sev = island.dataset.sev = sev; if (V[2]) $('#faceLab').textContent = V[2]; O.a.t = cause ? 1 : 0;
+  $('#sHost').textContent = m.host.toFixed(1); $('#sNet').textContent = m.rtt.toFixed(0); $('#sDec').textContent = m.dec.toFixed(1);
+  $$('.pipe div').forEach((d) => d.classList.toggle('hot', d.dataset.s === cause));
+  $('#mFps').textContent = `收到 ${m.recv} · 渲染 ${m.rend}`; $('#mLoss').textContent = m.loss.toFixed(1) + '%'; $('#mPic').textContent = `${RES[S.live.res]} · HEVC`; $('#mRate').textContent = S.live.mbps + ' Mbps';
+  $('#ftNow').textContent = hist[59].toFixed(1) + ' ms'; $('#pinFps').textContent = m.rend + ' FPS'; $('#pinNet').textContent = m.rtt.toFixed(0) + ' ms'; $('#pinLoss').textContent = '丢帧 ' + m.loss.toFixed(1) + '%';
+  const sec = Math.floor((performance.now() - S.t0) / 1000); $('#sessGame').textContent = A[S.game].t; $('#sessInfo').textContent = `${hosts[S.host].name} · 已串流 ${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+  const g = $('#spark').getContext('2d'), W = 728, H = 144, top = 3000 / f, y = (v) => H - 8 - clamp(v / top) * (H - 16); g.clearRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 2; g.setLineDash([6, 8]); g.beginPath(); g.moveTo(0, y(1000 / f)); g.lineTo(W, y(1000 / f)); g.stroke(); g.setLineDash([]);
+  g.strokeStyle = sev === 'bad' ? '#ff6a5e' : sev === 'warn' ? '#ffb545' : 'rgba(255,255,255,.85)'; g.lineWidth = 4; g.lineJoin = 'round'; g.beginPath(); hist.forEach((v, i) => g[i ? 'lineTo' : 'moveTo'](i / 59 * W, y(v))); g.stroke();
+}
+setInterval(stats, 1000);
+
+/* ---------- input ---------- */
+function onKey(k) {
+  lensOn = true;
+  if (k === 'M' && S.screen === 'stream') return openIsland(!S.open);
+  if (k === 'Q') return shoulder(-1); if (k === 'E') return shoulder(1);
+  if (k === 'Escape') return back();
+  if (!scope()) return;
+  if (k === 'Enter') return activate(cur || items()[0]);
+  const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k]; if (!d) return;
+  if (d[0] && S.open && adjust(d[0])) return; if (d[0] && S.open) return;
+  move(d[0], d[1]);
+}
+addEventListener('keydown', (e) => {
+  if (e.target.closest('#strip') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key === ' ' ? 'Enter' : e.key === 'Backspace' ? 'Escape' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  if (['Enter', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Q', 'E', 'M'].includes(k)) { e.preventDefault(); onKey(k); }
+});
+stage.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse') return; const el = e.target.closest('[data-f]'); if (el && items().includes(el)) { lensOn = true; setFocus(el, false); } });
+stage.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') lensOn = false; });
+stage.addEventListener('focusin', (e) => { const el = e.target.closest('[data-f]'); if (el && el !== cur && items().includes(el)) setFocus(el); });
+addEventListener('keydown', (e) => { if (e.key === 'Tab') lensOn = true; }, true);
+stage.addEventListener('click', (e) => {
+  if (e.target.closest('#more')) return wall.scrollBy({ top: 330, behavior: RM ? 'auto' : 'smooth' });
+  const opt = e.target.closest('.row .seg button'), tab = e.target.closest('#tabs button'), el = e.target.closest('[data-f]');
+  if (tab) { setFocus($('#tabs')); return setTab(tab.dataset.tab); }
+  if (opt) { const row = opt.closest('.row'); setFocus(row); return setCfg(row.dataset.key, isNaN(opt.dataset.v) ? opt.dataset.v : +opt.dataset.v); }
+  if (el && items().includes(el)) { if (el.dataset.type === 'slider' || el.dataset.type === 'seg') return setFocus(el); setFocus(el, false); return activate(el); }
+  if (S.listOpen && !e.target.closest('#host')) toggleHosts(false);
+  if (S.open && !e.target.closest('#island')) openIsland(false);
+});
+panel.addEventListener('input', (e) => { const row = e.target.closest('[data-type=slider]'); if (row) { setFocus(row); setCfg(row.dataset.key, +e.target.value); } });
+$('#simOpts').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.sim = b.dataset.sim; $$('#simOpts button').forEach((x) => x.setAttribute('aria-pressed', x === b)); O.touched = performance.now(); stats(); b.blur(); });
+$('#glassOpts').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; document.body.classList.toggle('blur', b.dataset.glass === 'blur'); $$('#glassOpts button').forEach((x) => x.setAttribute('aria-pressed', x === b)); b.blur(); });
+
+/* gamepad: d-pad or left stick, A, B, LB, RB, and LB + RB + Back for the orb */
+const GP = { prev: [], rep: 0, dir: '', chord: false };
+function tickPad(now) {
+  const gp = [...(navigator.getGamepads?.() || [])].find(Boolean); if (!gp) return;
+  const b = (i) => !!gp.buttons[i]?.pressed, was = (i) => !!GP.prev[i], ax = gp.axes;
+  const dir = b(14) || ax[0] < -.55 ? 'ArrowLeft' : b(15) || ax[0] > .55 ? 'ArrowRight' : b(12) || ax[1] < -.55 ? 'ArrowUp' : b(13) || ax[1] > .55 ? 'ArrowDown' : '';
+  if (dir && (dir !== GP.dir || now > GP.rep)) { GP.rep = now + (dir !== GP.dir ? 340 : 130); onKey(dir); } GP.dir = dir;
+  if (b(0) && !was(0)) onKey('Enter'); if (b(1) && !was(1)) onKey('Escape');
+  if (b(4) && b(5)) { GP.chord = true; if (b(8) && !was(8)) onKey('M'); }
+  const chord = GP.chord; if (!b(4) && !b(5)) GP.chord = false;
+  for (const [i, k] of [[4, 'Q'], [5, 'E']]) if (!b(i) && was(i) && !chord) onKey(k);
+  GP.prev = gp.buttons.map((x) => x.pressed);
+}
+
+/* ---------- frame loop ---------- */
+let last = Infinity; /* a frame's timestamp can precede the time it was requested */
+function frame(now) {
+  const dt = clamp((now - last) / 1000, 0, .25); last = now;
+  hostP.step(dt); const hp = hostP.x, lh = hostList.scrollHeight;
+  hostEl.style.width = lerp(hostW, 372, hp) + 'px'; hostEl.style.height = Math.max(40, lerp(56, lh, hp)) + 'px'; hostEl.style.borderRadius = lerp(28, 30, clamp(hp)) + 'px';
+  hostFace.style.opacity = clamp(1 - hp * 2.5); hostFace.style.pointerEvents = hostP.t ? 'none' : 'auto';
+  const lv = clamp((hp - .3) / .5); hostList.style.opacity = lv; hostList.style.filter = `blur(${(1 - lv) * 8}px)`; hostList.style.visibility = lv > 0 ? 'visible' : 'hidden';
+  if (hostP.t === 0 && Math.abs(hp) < .004 && hostEl.dataset.plain) { delete hostEl.dataset.plain; refractRest(hostEl); }
+  if (trackEl) lFrom = rectOf(trackEl);
+  if (!launchEl.hidden) { LP.step(dt); const p = LP.x, e = clamp(p); launchEl.style.cssText += `;width:${Math.max(1, lerp(lFrom.w, 1280, p))}px;height:${Math.max(1, lerp(lFrom.h, 800, p))}px;transform:translate(${lerp(lFrom.x, 0, p)}px,${lerp(lFrom.y, 0, p)}px);border-radius:${lerp(20, 28, e)}px;box-shadow:0 ${30 * (1 - e)}px ${60 * (1 - e)}px rgba(0,0,0,.5)`; }
+  tickOrb(dt, now); tickVideo(dt, now); tickLens(dt); tickPad(now);
+  requestAnimationFrame(frame);
+}
+
+$$('.row .seg button').forEach((b) => b.setAttribute('role', 'radio'));
+renderHost(); renderWall(false); syncPanel(); refractRest($('#tools')); setFocus(items().find((e) => e.dataset.f === 'cover'));
+requestAnimationFrame(frame);
+window.__proto = { S, O, launch: () => launch($('.cover')), onKey };
+</script>
+</body>
+</html>

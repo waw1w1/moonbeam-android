@@ -1,0 +1,10 @@
+[{"viewport":[1440,900,1]},{"goto":1,"wait":800},
+{"key":"ArrowDown","wait":150},{"key":"ArrowDown","wait":150},{"key":"ArrowUp"},{"key":"ArrowUp"},{"key":"ArrowUp","wait":600},{"eval":"document.querySelector('.f')?.dataset.act"},
+{"key":"ArrowRight","wait":300},{"eval":"document.querySelector('.f')?.getAttribute('aria-label')"},{"key":"ArrowLeft","wait":300},
+{"key":"Enter","wait":1000},{"shot":"20-hosts.png"},
+{"key":"ArrowDown","wait":200},{"key":"ArrowDown","wait":300},{"key":"Enter","wait":1200},{"shot":"21-offline.png"},
+{"key":"Enter","wait":3400},{"eval":"JSON.stringify({host:__proto.S.host,covers:document.querySelectorAll('.cover').length,f:document.querySelector('.f')?.dataset.id,toast:document.querySelector('#toast').textContent})"},
+{"key":"q","wait":1100},{"shot":"22-host2.png"},
+{"key":"Enter","wait":3600},{"key":"m","wait":900},{"key":"q"},{"key":"e"},{"key":"e"},{"key":"e","wait":500},{"key":"ArrowDown","wait":200},{"key":"ArrowDown","wait":300},{"key":"Enter","wait":2300},
+{"eval":"JSON.stringify({screen:__proto.S.screen,f:document.querySelector('.f')?.dataset.id,running:document.querySelector('.tag')?'tag':'none',toast:document.querySelector('#toast').textContent,launchHidden:document.querySelector('#launch').hidden})"},
+{"shot":"23-after-quit.png"}]

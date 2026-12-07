@@ -1,4 +1,5 @@
 apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 
 android {
     ndkVersion "29.0.14206865"
@@ -8,11 +9,12 @@ android {
     namespace 'com.limelight'
 
     defaultConfig {
-        minSdk 21
+        minSdk 23
         targetSdk 36
 
-        versionName "12.2"
-        versionCode = 315
+        versionName "12.2.26"
+        versionCode = 341
+        testInstrumentationRunner "com.limelight.test.ReviewInstrumentation"
 
         // Generate native debug symbols to allow Google Play to symbolicate our native crashes
         ndk.debugSymbolLevel = 'FULL'
@@ -23,6 +25,7 @@ android {
     buildFeatures {
         buildConfig = true
         resValues = true
+        compose = true
     }
 
     productFlavors {
@@ -81,6 +84,17 @@ android {
         }
     }
 
+    // Keep ordinary IDE and test builds single-APK. Release automation can
+    // additionally publish one standalone APK for each supported ABI.
+    splits {
+        abi {
+            enable = providers.gradleProperty("splitApks").isPresent()
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'
+            universalApk = true
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix ".debug"
@@ -123,6 +137,7 @@ android {
             resValue "string", "app_label_root", "Moonlight (Root)"
 
             minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
@@ -141,6 +156,24 @@ android {
     }
 }
 
+androidComponents {
+    // Root must extract evdev_reader. Compress release libraries for sideloads
+    // unless direct mapping from the APK is explicitly requested.
+    onVariants(selector().withFlavor("root", "root")) { variant ->
+        variant.packaging.jniLibs.useLegacyPackaging.set(true)
+    }
+    onVariants(selector().withBuildType("release")) { variant ->
+        if (variant.flavorName == "nonRoot" && !providers.gradleProperty("directLoadLibs").isPresent()) {
+            variant.packaging.jniLibs.useLegacyPackaging.set(true)
+        }
+        // R8 removes PicnicEngine and its LowmcConstants readers. Keep the
+        // rest of BC, including the RSA client identity and pairing crypto.
+        [1, 3, 5].each { level ->
+            variant.packaging.resources.excludes.add("/org/bouncycastle/pqc/legacy/picnic/lowmcL${level}.bin.properties".toString())
+        }
+    }
+}
+
 dependencies {
     implementation 'org.bouncycastle:bcprov-jdk18on:1.85.2'
     implementation 'org.bouncycastle:bcpkix-jdk18on:1.85'
@@ -148,6 +181,15 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:5.5.0'
     implementation 'org.jmdns:jmdns:3.6.3'
     implementation 'com.github.cgutman:ShieldControllerExtensions:1.0.1'
+
+    // New UI: Kotlin + Jetpack Compose. Versions are pinned; Backdrop (Apache-2.0,
+    // https://github.com/Kyant0/AndroidLiquidGlass) draws the library glass.
+    implementation platform('androidx.compose:compose-bom:2026.09.00')
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.activity:activity-compose:1.13.0'
+    implementation 'io.github.kyant0:backdrop:1.0.6'
+    debugImplementation 'androidx.compose.ui:ui-tooling'
 
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
 }
