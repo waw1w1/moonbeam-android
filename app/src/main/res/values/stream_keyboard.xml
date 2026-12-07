@@ -1,10 +1,10 @@
 <resources>
-    <string name="stream_keyboard_service">Moonlight physical keyboard</string>
+    <string name="stream_keyboard_service">Moonbeam physical keyboard</string>
     <string name="stream_keyboard_description">While the stream has focus and controls input, send physical keyboard keys and shortcuts to the remote PC. No keystrokes are logged. No screen content is read.</string>
     <string name="stream_keyboard_settings">Keyboard accessibility</string>
     <string name="stream_keyboard_enabled_hint">Enabled. Future streams use this service automatically when native capture is unavailable.</string>
-    <string name="stream_keyboard_settings_hint">Manage Moonlight physical keyboard. Opening Settings may interrupt streaming.</string>
-    <string name="stream_keyboard_settings_error">Open Settings → Accessibility and select Moonlight physical keyboard.</string>
+    <string name="stream_keyboard_settings_hint">Manage Moonbeam physical keyboard. Opening Settings may interrupt streaming.</string>
+    <string name="stream_keyboard_settings_error">Open Settings → Accessibility and select Moonbeam physical keyboard.</string>
     <string name="stream_keyboard_status">Physical keyboard</string>
     <string name="stream_keyboard_native">Native capture</string>
     <string name="stream_keyboard_accessibility">Accessibility capture</string>

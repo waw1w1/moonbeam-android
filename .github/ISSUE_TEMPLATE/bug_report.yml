@@ -11,7 +11,7 @@ body:
         **READ ME FIRST!**
         If you're here because something basic is not working (like gamepad input, video, or similar), it's probably something specific to your setup, so make sure you've gone through the Troubleshooting Guide first: https://github.com/moonlight-stream/moonlight-docs/wiki/Troubleshooting
         
-        If you still have trouble with basic functionality after following the guide, join our Discord server where there are many other volunteers who can help (or direct you back here if it looks like a Moonlight bug after all). https://moonlight-stream.org/discord
+        If you still have trouble with basic functionality after following the guide, join the upstream Moonlight Discord server where there are many other volunteers who can help (or direct you back here if it looks like a Moonlight bug after all). https://moonlight-stream.org/discord
   - type: textarea
     id: describe-bug
     attributes:
@@ -30,7 +30,7 @@ body:
     id: affected-games
     attributes:
       label: Affected games
-      description: List the games you've tried that exhibit the issue. To see if the issue is game-specific, try streaming Steam Big Picture with Moonlight and see if the issue persists there.
+      description: List the games you've tried that exhibit the issue. To see if the issue is game-specific, try streaming Steam Big Picture with Moonbeam and see if the issue persists there.
     validations:
       required: true   
   - type: dropdown
@@ -46,7 +46,7 @@ body:
   - type: dropdown
     id: settings-adjusted
     attributes:
-      label: Moonlight adjusted settings
+      label: Moonbeam adjusted settings
       description: Have any settings been adjusted from defaults?
       options:
         - "Yes"
@@ -56,14 +56,14 @@ body:
   - type: textarea
     id: settings-adjusted-settings
     attributes:
-      label: Moonlight adjusted settings (please complete the following information)
+      label: Moonbeam adjusted settings (please complete the following information)
       description: If the settings have been adjusted, which settings have been changed?
     validations:
       required: true
   - type: dropdown
     id: settings-default
     attributes:
-      label: Moonlight default settings
+      label: Moonbeam default settings
       description: Does the problem still occur after reverting settings back to default?
       options:
         - "Yes"
@@ -84,7 +84,7 @@ body:
     id: gamepad-on-screen
     attributes:
       label: Gamepad-related input issue
-      description: If gamepad input is not working, does it work if you use Moonlight's on-screen controls?
+      description: If gamepad input is not working, does it work if you use Moonbeam's on-screen controls?
       options:
         - "Yes"
         - "No"

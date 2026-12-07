@@ -32,7 +32,7 @@ delegated：所有者把技术栈交给实施方推荐，并已接受推荐及�
 
 ## Positioning
 
-Moonlight Android 的个人 fork，在上游之上加了「超级屏」：让主机为这次串流现造一块指定尺寸和刷新率的虚拟桌面，可跟随主机屏幕、跟随客户端屏幕或自定义，按主机单独保存【仓库】。它依赖主机端报告 `SunshineSuperScreenVersion = 1`，上游 Sunshine 不具备【仓库】。
+Moonbeam 是 Moonlight Android 的个人 fork，在上游之上加了「超级屏」：让主机为这次串流现造一块指定尺寸和刷新率的虚拟桌面，可跟随主机屏幕、跟随客户端屏幕或自定义，按主机单独保存【仓库】。它依赖主机端报告 `SunshineSuperScreenVersion = 1`，上游 Sunshine 不具备【仓库】。
 
 ## Operating Context
 
@@ -76,7 +76,7 @@ Moonlight Android 的个人 fork，在上游之上加了「超级屏」：让主
 
 ## Brand Commitments
 
-- 名称 Moonlight。发布版包名带 `.unofficial` 后缀，上游作者明确要求第三方发布前更换 applicationId【仓库】。
+- 名称 Moonbeam，项目名 moonbeam-android。发布版包名带 `.unofficial` 后缀，上游作者明确要求第三方发布前更换 applicationId【仓库】。
 - 没有需要保留的视觉资产。所有者明确要求抛弃现有界面的外观，不作参考【确认】。
 - 视觉方向由所有者指定：iOS 26 的 Liquid Glass（液态玻璃）风格，要求更干净、动效更流动【确认】。
 

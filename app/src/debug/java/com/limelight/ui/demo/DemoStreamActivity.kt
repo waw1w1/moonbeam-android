@@ -374,7 +374,7 @@ class DemoStreamActivity : ComponentActivity(), StreamOverlayHost.Callbacks {
     }
 
     companion object {
-        private const val SettingsLogTag = "MoonlightDemoSettings"
+        private const val SettingsLogTag = "MoonbeamDemoSettings"
         const val EXTRA_HAS_SUPER_SCREEN = "demoHasSuperScreen"
         const val EXTRA_SCENE = "demoStreamScene"
         const val EXTRA_QUIT = "demoStreamQuit"
