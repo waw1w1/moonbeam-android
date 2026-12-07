@@ -1,0 +1,85 @@
+<div align="center">
+  <p><a href="README.md">English</a> · <strong>简体中文</strong></p>
+  <img src="https://raw.githubusercontent.com/waw1w1/moonlight-android/v12.2.27/store-assets/moonbeam.png" width="112" alt="Moonbeam">
+  <h1>Moonbeam Android</h1>
+  <p><strong>在手机、平板或电视上玩电脑游戏，使用 Windows 桌面。</strong></p>
+  <p>
+    <img src="https://img.shields.io/badge/Android-6.0%2B-0969DA" alt="Android 6.0+">
+    <a href="https://github.com/waw1w1/sunbeam"><img src="https://img.shields.io/badge/Host-Sunbeam-ED8911" alt="Host Sunbeam"></a>
+    <a href="LICENSE.txt"><img src="https://img.shields.io/badge/License-GPLv3-F5B625" alt="GPLv3"></a>
+  </p>
+  <p>
+    <a href="https://github.com/waw1w1/moonlight-android/releases/latest"><strong>下载 Moonbeam</strong></a> ·
+    <a href="https://github.com/waw1w1/sunbeam/releases">下载 Sunbeam</a> ·
+    <a href="#快速开始">快速开始</a> ·
+    <a href="#主机兼容性">主机兼容性</a> ·
+    <a href="https://github.com/waw1w1/moonlight-android/issues">反馈问题</a>
+  </p>
+</div>
+
+Moonbeam 是基于 [Moonlight Android](https://github.com/moonlight-stream/moonlight-android) 独立维护的串流客户端。**要使用完整功能，请在 Windows 电脑上安装 [Sunbeam](https://github.com/waw1w1/sunbeam)。** 两端配合，可以让电脑桌面贴合平板屏幕，也能在画面卡顿时对照两端的数据找原因。
+
+## 快速开始
+
+1. **在电脑上安装 Sunbeam。** 从[主机端发布页](https://github.com/waw1w1/sunbeam/releases)选择包含虚拟显示器和 HID 驱动的 Windows x64 完整安装包（`.exe`）。在这台电脑上打开 [Sunbeam 管理页面](https://localhost:47990)，创建账号和密码。
+2. **在安卓设备上安装 Moonbeam。** 从[客户端发布页](https://github.com/waw1w1/moonlight-android/releases/latest)下载文件名以 `-nonRoot.apk` 结尾的免 Root 版。设备已取得 Root 权限且需要特权输入时，选 `-root.apk`。
+3. **找到电脑。** 首次连接时，让两台设备接入同一个局域网。在 Moonbeam 中选择电脑。如果列表里没有出现，手动输入电脑的局域网 IP 地址。
+4. **配对并串流。** 在 Sunbeam 管理页面的 **PIN** 页输入 Moonbeam 显示的配对码。配对成功后，回到 Moonbeam，选择 **连接桌面**。
+
+> 从旧版升级？请沿用原来的免 Root 或 Root 版本，直接覆盖安装，以保留设置和配对记录。两个通用包都包含 ARM64、ARM32、x86 和 x86_64 四种架构，无需按处理器选包。
+
+## 主要功能
+
+### 🖥️ 超级屏
+
+电脑接着 16:9 显示器，平板却是 4:3？超级屏可以为这次串流创建 4:3 虚拟桌面，让画面铺满平板，文字和图标也不会被拉伸。
+
+- 配对后，在主机菜单中打开 **更多 → 超级屏**。可以跟随电脑显示器、跟随安卓设备屏幕，或自定义分辨率和刷新率。
+- 串流时，点开悬浮按钮，选择 **显示 → 超级屏** 即可切换。每台电脑可以保存不同的设置。
+
+桌面分辨率和视频分辨率可以分别设置。串流中修改桌面刷新率后，重新连接才能协商新的视频目标帧率。
+
+### 🎮 触屏、手柄和键鼠
+
+在手机上用虚拟手柄玩游戏，或给平板接上实体键盘和鼠标操作桌面。使用触控板时，双指可以横向或纵向滚动，双指捏合可以缩放。
+
+### 📊 画面卡顿时，查看两端数据
+
+配合 Sunbeam，Moonbeam 可以请求主机重发丢失的视频包。遇到卡顿时，在 Sunbeam 的串流诊断中对照同一时段的电脑采集、编码、发送和客户端收包、提交画面的数据。网络丢包率和客户端丢帧率衡量的是不同环节。
+
+## 主机兼容性
+
+已有 Sunshine 的用户可以继续使用基础串流。下表中的扩展功能需要配套版本的 Sunbeam，超级屏还需要主机安装虚拟显示器驱动。
+
+| 功能 | 原版 Sunshine | Sunbeam |
+| --- | :---: | :---: |
+| 桌面和游戏串流 | ✅ | ✅ |
+| 触屏、手柄和键鼠输入 | ✅ | ✅ |
+| 在客户端控制超级屏 | — | ✅ |
+| 按需重传视频包 | — | ✅ |
+| 主机和客户端联合诊断 | — | ✅ |
+
+兼容的 NVIDIA GameStream 主机也可以用于基础串流。如果主机不支持超级屏，请先在主机菜单中关闭该选项，再连接桌面。
+
+## 从源码构建
+
+1. 构建已发布版本时，先检出对应的 [Release 标签](https://github.com/waw1w1/moonlight-android/releases)。在项目根目录运行 `git submodule update --init --recursive`，更新旧工作区后也要执行一次。
+2. 在 Android Studio 中配置 Android SDK，或设置 `ANDROID_HOME`。按 `app/build.gradle` 指定的版本安装 SDK 和 NDK。
+3. 运行 `./gradlew :app:assembleNonRootRelease` 构建免 Root 通用包。Root 版使用 `:app:assembleRootRelease`。Windows 下请用 `gradlew.bat` 替代 `./gradlew`。
+
+添加 `-PsplitApks` 可额外构建四个单架构包。免 Root 版默认压缩原生库，添加 `-PdirectLoadLibs` 可改为直接加载。Root 版始终解压输入辅助程序。发布更新时须沿用同一渠道的签名密钥。
+
+## 致谢
+
+感谢 [Moonlight Android](https://github.com/moonlight-stream/moonlight-android) 的原作者和贡献者。Moonlight 最初由凯斯西储大学的学生在 MHacks 上发起。
+
+* [Cameron Gutman](https://github.com/cgutman)
+* [Diego Waxemberg](https://github.com/dwaxemberg)
+* [Aaron Neyer](https://github.com/Aaronneyer)
+* [Andrew Hennessy](https://github.com/yetanothername)
+
+两个版本均通过 moonlight-common-c 的 PSA 接口使用 [Mbed TLS 3.6.8](https://github.com/Mbed-TLS/mbedtls/tree/mbedtls-3.6.8) (Apache-2.0 OR GPL-2.0-or-later)。配置见 [stream_crypto_config.h](https://github.com/waw1w1/moonlight-android/blob/v12.2.27/app/src/main/jni/moonlight-core/stream_crypto_config.h)。
+
+## 许可证
+
+Moonbeam 沿用上游的 [GNU 通用公共许可证第 3 版](LICENSE.txt)。第三方组件遵循各自的许可条款。
