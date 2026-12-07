@@ -160,21 +160,4 @@ public class DiskAssetLoader {
                 tuple.computer.uuid, tuple.app.getAppId() + ".png");
         return staged.renameTo(destination);
     }
-
-    public void populateCacheWithStream(LoaderTuple tuple, InputStream input) {
-        boolean success = false;
-        try (final OutputStream out = CacheHelper.openCacheFileForOutput(
-                cacheDir, "boxart", tuple.computer.uuid, tuple.app.getAppId() + ".png")
-        ) {
-            CacheHelper.writeInputStreamToOutputStream(input, out, MAX_ASSET_SIZE);
-            success = true;
-        } catch (IOException e) {
-            e.printStackTrace();
-        } finally {
-            if (!success) {
-                LimeLog.warning("Unable to populate cache with tuple: "+tuple);
-                CacheHelper.deleteCacheFile(cacheDir, "boxart", tuple.computer.uuid, tuple.app.getAppId() + ".png");
-            }
-        }
-    }
 }

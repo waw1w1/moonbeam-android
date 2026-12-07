@@ -56,7 +56,6 @@ import javax.microedition.khronos.opengles.GL10
 class LibraryActivity : ComponentActivity(), LibraryActions {
     private lateinit var backend: LibraryBackend
     private lateinit var model: LibraryModel
-    private lateinit var coverNetworkMonitor: LibraryNetworkMonitor
     private val hub = FocusHub()
     private var tvPadding = 0.dp
     private var streamOpened = false
@@ -81,7 +80,6 @@ class LibraryActivity : ComponentActivity(), LibraryActions {
 
         backend = VariantHooks.demoBackend(this, intent) ?: CmsBackend(this)
         model = LibraryModel(backend, hub, lifecycleScope, this)
-        coverNetworkMonitor = LibraryNetworkMonitor(this, model::retryVisibleCovers)
         hub.density = resources.displayMetrics.density
         hub.enterScope(LibraryModel.SCOPE_LIBRARY)
         applyIntent(intent)
@@ -99,8 +97,7 @@ class LibraryActivity : ComponentActivity(), LibraryActions {
 
         setContent {
             CompositionLocalProvider(LocalMotion provides rememberMotion(this)) {
-                if (backend.isDemo) LibraryScreen(model, this, tvPadding)
-                else DesktopHome(model, this, tvPadding)
+                VariantHooks.home(backend, model, this, tvPadding)
             }
         }
         probeGlRenderer()
@@ -146,14 +143,12 @@ class LibraryActivity : ComponentActivity(), LibraryActions {
         // Display a decoder crash notification if we've returned after a crash
         UiHelper.showDecoderCrashDialog(this)
         backend.start()
-        if (!backend.isDemo) coverNetworkMonitor.start()
         if (streamTookFocus) returnFromStream()
     }
 
     override fun onPause() {
         super.onPause()
         if (streamOpened) streamTookFocus = true
-        coverNetworkMonitor.stop()
         stickNav = null
         window.decorView.removeCallbacks(stickRepeat)
         backend.stop()

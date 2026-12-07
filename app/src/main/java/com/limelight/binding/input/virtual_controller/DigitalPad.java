@@ -64,7 +64,6 @@ public class DigitalPad extends VirtualControllerElement {
                 paint
         );
 
-
         // draw up rect
         paint.setColor(
                 (direction & DIGITAL_PAD_DIRECTION_UP) > 0 ? pressedColor : getDefaultColor());
@@ -149,7 +148,6 @@ public class DigitalPad extends VirtualControllerElement {
     }
 
     private void newDirectionCallback(int direction) {
-        _DBG("direction: " + direction);
 
         // notify listeners
         for (DigitalPadListener listener : listeners) {

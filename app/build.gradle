@@ -12,8 +12,8 @@ android {
         minSdk 23
         targetSdk 36
 
-        versionName "12.2.24"
-        versionCode = 339
+        versionName "12.2.26"
+        versionCode = 341
         testInstrumentationRunner "com.limelight.test.ReviewInstrumentation"
 
         // Generate native debug symbols to allow Google Play to symbolicate our native crashes
@@ -84,6 +84,17 @@ android {
         }
     }
 
+    // Keep ordinary IDE and test builds single-APK. Release automation can
+    // additionally publish one standalone APK for each supported ABI.
+    splits {
+        abi {
+            enable = providers.gradleProperty("splitApks").isPresent()
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'
+            universalApk = true
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix ".debug"
@@ -126,6 +137,7 @@ android {
             resValue "string", "app_label_root", "Moonlight (Root)"
 
             minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
@@ -144,11 +156,21 @@ android {
     }
 }
 
-// Root builds run the evdev_reader binary from the extracted native library
-// directory, so their JNI libraries must stay uncompressed-and-extracted.
 androidComponents {
+    // Root must extract evdev_reader. Compress release libraries for sideloads
+    // unless direct mapping from the APK is explicitly requested.
     onVariants(selector().withFlavor("root", "root")) { variant ->
         variant.packaging.jniLibs.useLegacyPackaging.set(true)
+    }
+    onVariants(selector().withBuildType("release")) { variant ->
+        if (variant.flavorName == "nonRoot" && !providers.gradleProperty("directLoadLibs").isPresent()) {
+            variant.packaging.jniLibs.useLegacyPackaging.set(true)
+        }
+        // R8 removes PicnicEngine and its LowmcConstants readers. Keep the
+        // rest of BC, including the RSA client identity and pairing crypto.
+        [1, 3, 5].each { level ->
+            variant.packaging.resources.excludes.add("/org/bouncycastle/pqc/legacy/picnic/lowmcL${level}.bin.properties".toString())
+        }
     }
 }
 

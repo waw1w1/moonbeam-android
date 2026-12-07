@@ -1,6 +1,5 @@
 package com.limelight.ui.library
 
-import android.content.Intent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ScrollState
@@ -49,10 +48,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,7 +98,6 @@ import com.limelight.nvstream.StreamStartPolicy
 import com.limelight.ui.data.AppUi
 import com.limelight.ui.data.AppsState
 import com.limelight.ui.data.CoverArt
-import com.limelight.ui.data.CoverCache
 import com.limelight.ui.data.HostUi
 import com.limelight.ui.focus.FocusLens
 import com.limelight.ui.focus.LensKind
@@ -126,29 +122,11 @@ import com.limelight.ui.theme.Palette
 import com.limelight.ui.theme.Springs
 import com.limelight.ui.theme.Type
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 import kotlin.math.floor
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-
-/** What the library asks of its activity. */
-interface LibraryActions {
-    fun launch(intent: Intent)
-    fun launchPreparedStream(intent: Intent)
-    fun openSettings()
-    fun openHelp()
-    fun openEolFaq()
-    fun onSearchInputFocused()
-}
-
-
 
 /** Wall geometry for the current window: five 200 x 300 columns on a 1280 dp tablet. */
 private data class WallGeometry(val columns: Int, val coverW: Dp, val coverH: Dp)
@@ -410,7 +388,7 @@ private fun Wall(
                             ) { activateCover(model, host, app, actions) }.size(geom.coverW, geom.coverH)) {
                                 if (showCover) {
                                     val art = key(model.coverRevision(host.uuid)) {
-                                        RetainedCover(model, host, app, arts, foreground, ready, nearViewport)
+                                        RetainedCover(model, host, app, arts, foreground, ready)
                                     }
                                     val entrance = remember { if (scroll.value == 0) model.swapTick else 0 }
                                     Cover(
@@ -444,36 +422,17 @@ private fun RetainedCover(
     arts: MutableMap<String, CoverArt>,
     foreground: Boolean,
     ready: Boolean,
-    nearViewport: Boolean,
 ): CoverArt? {
     val artKey = "${host.uuid}:${app.id}"
     var art by remember(artKey) { mutableStateOf<CoverArt?>(null) }
-    val inViewport by rememberUpdatedState(nearViewport)
     DisposableEffect(artKey) {
         onDispose { arts.remove(artKey) }
     }
     LaunchedEffect(artKey, foreground, ready, host.state) {
         if (!foreground || (art != null && art !is CoverArt.Missing)) return@LaunchedEffect
-        suspend fun load() {
-            val loaded = model.backend.loadCover(host.uuid, app)
-            art = loaded
-            arts[artKey] = loaded
-        }
-        val initialTick = model.coverNetworkTick
-        load()
-        if (art is CoverArt.Missing) {
-            val networkChanges = snapshotFlow { model.coverNetworkTick }.filter { it != initialTick }.map { Unit }
-            val oneDelayedRetry = flow {
-                if (!model.backend.isDemo) {
-                    delay(CoverCache.RETRY_AFTER_MS + 1_000)
-                    emit(Unit)
-                }
-            }
-            merge(networkChanges, oneDelayedRetry).first {
-                if (inViewport && art is CoverArt.Missing) load()
-                art !is CoverArt.Missing
-            }
-        }
+        val loaded = model.backend.loadCover(host.uuid, app)
+        art = loaded
+        arts[artKey] = loaded
     }
     return art
 }
@@ -697,32 +656,3 @@ private fun ToolButton(model: LibraryModel, key: String, icon: Icon, label: Stri
         contentAlignment = Alignment.Center,
     ) { LineIcon(icon) }
 }
-
-/** The hint bar: 48 dp glass at the top centre, gone after 2.4 s. */
-@Composable
-internal fun HintBar(text: String?, insetTop: Dp) {
-    val motion = LocalMotion.current
-    val backdrop = LocalBackdrop.current
-    var last by remember { mutableStateOf("") }
-    if (text != null) last = text
-    val v by animateFloatAsState(if (text != null) 1f else 0f, motion.spring(Springs.CoverLift), label = "hint")
-    if (v < 0.01f && text == null) return
-    Box(Modifier.fillMaxWidth().padding(top = insetTop + 26.dp), contentAlignment = Alignment.TopCenter) {
-        Box(
-            Modifier
-                .graphicsLayer {
-                    alpha = v.coerceIn(0f, 1f)
-                    translationY = (1f - v) * -14.dp.toPx()
-                    scaleX = 0.94f + 0.06f * v
-                    scaleY = scaleX
-                }
-                .height(48.dp)
-                .libraryGlass(backdrop, radius = { 24.dp })
-                .padding(horizontal = 22.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            BasicText(last, style = Type.style(15.sp, androidx.compose.ui.text.font.FontWeight.Medium, onGlass = true), maxLines = 2)
-        }
-    }
-}
-

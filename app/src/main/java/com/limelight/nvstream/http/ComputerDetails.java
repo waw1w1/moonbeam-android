@@ -88,6 +88,13 @@ public class ComputerDetails {
         update(details);
     }
 
+    public boolean samePersistentData(ComputerDetails other) {
+        return Objects.equals(uuid, other.uuid) && Objects.equals(name, other.name) &&
+                Objects.equals(localAddress, other.localAddress) && Objects.equals(remoteAddress, other.remoteAddress) &&
+                Objects.equals(manualAddress, other.manualAddress) && Objects.equals(ipv6Address, other.ipv6Address) &&
+                Objects.equals(macAddress, other.macAddress) && Objects.equals(serverCert, other.serverCert);
+    }
+
     public int guessExternalPort() {
         if (externalPort != 0) {
             return externalPort;
@@ -127,7 +134,7 @@ public class ComputerDetails {
             // If we have a remote address already (perhaps via STUN) but our updated details
             // don't have a new one (because GFE doesn't send one), propagate the external
             // port to the current remote address. We may have tried to guess it previously.
-            this.remoteAddress.port = details.externalPort;
+            this.remoteAddress = new AddressTuple(remoteAddress.address, details.externalPort);
         }
         if (details.manualAddress != null) {
             this.manualAddress = details.manualAddress;

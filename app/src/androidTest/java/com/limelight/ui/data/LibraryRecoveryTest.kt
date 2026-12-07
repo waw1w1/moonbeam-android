@@ -3,12 +3,15 @@ package com.limelight.ui.data
 import android.app.Instrumentation
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
+import android.content.ContextWrapper
+import android.database.sqlite.SQLiteDatabase
 import android.content.Intent
 import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.view.accessibility.AccessibilityNodeInfo
 import com.limelight.binding.crypto.AndroidCryptoProvider
+import com.limelight.computers.ComputerDatabaseManager
 import com.limelight.grid.assets.DiskAssetLoader
 import com.limelight.nvstream.http.ComputerDetails
 import com.limelight.nvstream.http.NvApp
@@ -29,6 +32,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.Closeable
+import java.io.File
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -50,6 +54,7 @@ object LibraryRecoveryTest {
     @JvmStatic
     fun run(instrumentation: Instrumentation) {
         val context = instrumentation.targetContext
+        verifyLegacyDatabases(context)
         val demoPrefs = context.getSharedPreferences("ui_demo", Context.MODE_PRIVATE)
         val libraryPrefs = context.getSharedPreferences("ui_library", Context.MODE_PRIVATE)
         val previousDemo = demoPrefs.getString("scenario", null)
@@ -163,6 +168,51 @@ object LibraryRecoveryTest {
         }
     }
 
+    private fun verifyLegacyDatabases(context: Context) {
+        val folder = File(context.cacheDir, "migration-" + UUID.randomUUID()).apply { check(mkdir()) }
+        val isolated = object : ContextWrapper(context) {
+            override fun getDatabasePath(name: String) = File(folder, name)
+            override fun deleteDatabase(name: String) = SQLiteDatabase.deleteDatabase(getDatabasePath(name))
+            override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?) =
+                SQLiteDatabase.openOrCreateDatabase(getDatabasePath(name), factory)
+        }
+        val cert = AndroidCryptoProvider(context).clientCertificate
+        fun seed(name: String, vararg rows: Array<out Any?>) {
+            isolated.openOrCreateDatabase(name, 0, null).use { db ->
+                db.execSQL("CREATE TABLE Computers (" + rows.first().indices.joinToString { "c$it" } + ")")
+                for (row in rows) db.execSQL("INSERT INTO Computers VALUES (" + row.joinToString { "?" } + ")", row)
+            }
+        }
+        try {
+            seed("computers.db", arrayOf("One", "v1", byteArrayOf(10, 0, 0, 1), "ADDRESS_PREFIX__old.local", "mac"))
+            seed("computers2.db", arrayOf("v2", "Two", "local", "remote", "manual", "mac", cert.encoded))
+            seed("computers3.db", arrayOf("v3", "Three", ";remote_49999;;2001:db8::1_48000", "mac", cert.encoded))
+            val db = ComputerDatabaseManager(isolated)
+            try {
+                check(db.allComputers.size == 3)
+                val first = db.getComputerByName("One")
+                check(first.localAddress.address == "10.0.0.1" && first.manualAddress.address == "old.local")
+                val second = db.getComputerByUUID("v2")
+                check(second.manualAddress.address == "manual" && second.serverCert == cert)
+                val third = db.getComputerByUUID("v3")
+                check(third.externalPort == 49999 && third.ipv6Address.address == "2001:db8::1")
+                check(third.localAddress == null && third.serverCert == cert)
+            } finally { db.close() }
+            check(!isolated.getDatabasePath("computers2.db").exists())
+            seed("computers2.db", arrayOf("rollback", "Valid", "local", "remote", "manual", "mac"),
+                arrayOf("bad", null, "local", "remote", "manual", "mac"))
+            val retry = ComputerDatabaseManager(isolated)
+            try {
+                check(retry.getComputerByUUID("rollback") == null && isolated.getDatabasePath("computers2.db").exists())
+            } finally { retry.close() }
+        } finally {
+            for (name in listOf("computers.db", "computers2.db", "computers3.db", "computers4.db")) {
+                isolated.deleteDatabase(name)
+            }
+            folder.delete()
+        }
+    }
+
     private suspend fun verifyShortcutRecovery(
         instrumentation: Instrumentation,
         activity: android.app.Activity,
@@ -224,7 +274,8 @@ object LibraryRecoveryTest {
         val id = node.viewIdResourceName?.substringAfterLast('/')
         val text = node.text?.toString()
         if (id == "add_automatically" || id == "button1" ||
-            text.equals("Add to Home screen", ignoreCase = true) ||
+            // On API 30 the dialog title has the same text as the newer action.
+            (node.isClickable && text.equals("Add to Home screen", ignoreCase = true)) ||
             text.equals("Add automatically", ignoreCase = true)
         ) {
             return node

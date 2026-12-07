@@ -5,14 +5,6 @@
     <string name="scut_invalid_uuid">Komputer yang diberikan tidak valid</string>
     <string name="help_loading_title">Lihat bantuan</string>
     <string name="help_loading_msg">Memuat laman bantuan…</string>
-    <string name="pcview_menu_header_online">Tersedia</string>
-    <string name="pcview_menu_header_offline">Tidak tersedia</string>
-    <string name="pcview_menu_header_unknown">Memuat ulang</string>
-    <string name="pcview_menu_app_list">Lihat semua aplikasi</string>
-    <string name="pcview_menu_pair_pc">Pasangkan dengan komputer</string>
-    <string name="pcview_menu_unpair_pc">Batalkan pemasangan</string>
-    <string name="pcview_menu_send_wol">Kirim permintaan Wake-On-LAN</string>
-    <string name="pcview_menu_delete_pc">Hapus komputer</string>
     <string name="nettest_title_waiting">Menguji koneksi jaringan</string>
     <string name="nettest_text_waiting">Moonlight sedang menguji koneksi jaringan untuk mencari tahu apakah jalur diblokir.
 \n
@@ -24,16 +16,12 @@
 \n</string>
     <string name="nettest_text_blocked">Koneksi jaringan perangkat anda memblokir Moonlight. Streaming lewat Internet mungkin tidak bekerja ketika terhubung dengan jaringan ini.</string>
     <string name="pair_pc_offline">Komputer tidak tersedia</string>
-    <string name="pair_pairing_title">Memasang</string>
-    <string name="pair_pairing_msg">Mohon isi PIN ini di komputer target:</string>
     <string name="pair_incorrect_pin">PIN salah</string>
     <string name="pair_fail">Pemasangan gagal</string>
     <string name="pair_already_in_progress">Pemasangan sedang berlangsung</string>
     <string name="wol_pc_online">Komputer tersedia</string>
     <string name="wol_no_mac">Tidak bisa membangunkan komputer karena tidak ada alamat MAC yang tersimpan</string>
-    <string name="wol_waking_pc">Membangunkan komputer…</string>
     <string name="wol_waking_msg">Membangunkan komputer mungkin akan membutuhkan beberapa saat. Jika tidak bisa, pastikan konfigurasi Wake-On-LAN sudah benar.</string>
-    <string name="unpairing">Memutuskan pemasangan…</string>
     <string name="unpair_success">Pemutusan pemasangan berhasil</string>
     <string name="unpair_fail">Gagal memutuskan pemasangan</string>
     <string name="error_pc_offline">Komputer tidak tersedia</string>
@@ -46,35 +34,22 @@
     <string name="no_frame_received_error">Kinerja koneksi jaringan anda tidak baik. Kurangi pengaturan bitrate video Anda atau coba koneksi yang lebih cepat.</string>
     <string name="check_ports_msg">Cek pengaturan firewall dan port forwarding untuk port-port ini:</string>
     <string name="conn_establishing_title">Membangun koneksi</string>
-    <string name="conn_establishing_msg">Memulai koneksi</string>
     <string name="conn_metered">Peringatan: Koneksi aktif Anda terbatas!</string>
     <string name="conn_client_latency">Rata-rata latensi dekoding bingkai:</string>
     <string name="conn_client_latency_hw">Latensi dekoder perangkat keras:</string>
     <string name="conn_hardware_latency">Rata-rata latensi dekoder perangkat keras:</string>
-    <string name="conn_starting">Memulai</string>
     <string name="conn_error_title">Koneksi eror</string>
     <string name="conn_error_msg">Gagal untuk memulai</string>
     <string name="conn_terminated_title">Koneksi dihentikan</string>
     <string name="conn_terminated_msg">Koneksi telah terputus.</string>
-    <string name="ip_hint">Alamat IP komputer host</string>
-    <string name="searching_pc">Mencari host PC di jaringan lokal Anda...\n\nPastikan Sunshine berjalan di PC host Anda atau GameStream diaktifkan dalam pengaturan SHIELD Pengalaman GeForce.</string>
     <string name="yes">Ya</string>
     <string name="no">Tidak</string>
-    <string name="lost_connection">Koneksi dengan komputer hilang</string>
     <string name="title_details">Rincian</string>
-    <string name="delete_pc_msg">Apakah Anda yakin ingin menghapus komputer ini\?</string>
-    <string name="slow_connection_msg">Koneksi terhadap komputer lambat
-\nKurangi bitrate anda</string>
-    <string name="poor_connection_msg">Koneksi dengan komputer buruk</string>
-    <string name="perf_overlay_streamdetails">Stream video: %1$s %2$.2f FPS</string>
-    <string name="perf_overlay_decoder">Dekoder: %1$s</string>
-    <string name="perf_overlay_incomingfps">Kecepatan bingkai masuk dari jaringan: %1$.2f FPS</string>
     <string name="scut_deleted_pc">Komputer dihapus</string>
     <string name="scut_invalid_app_id">Aplikasi yang diberikan tidak valid</string>
     <string name="pcview_menu_test_network">Uji koneksi jaringan</string>
     <string name="pcview_menu_details">Lihat rincian</string>
     <string name="nettest_title_done">Uji jaringan selesai</string>
-    <string name="pairing">Memasang…</string>
     <string name="nettest_text_success">Jaringan Anda sepertinya tidak memblokir Moonlight. Jika Anda masih mengalami masalah menghubungkan, cek pengaturan firewall komputer Anda.
 \n
 \nJika anda mencoba stream lewat internet, install Moonlight Internet Hosting Tool pada komputer anda dan jalankan Internet Streaming Tester untuk mengecek koneksi Internet komputer Anda.</string>
@@ -90,11 +65,7 @@
 \nPastikan tidak ada konten yang dilindungi DRM yang terbuka di komputer host Anda. Coba mulai ulang komputer host.</string>
     <string name="help">Bantuan</string>
     <string name="pcview_menu_eol">NVIDIA GameStream End-of-Service</string>
-    <string name="applist_menu_resume">Lanjutkan Sesi</string>
-    <string name="applist_menu_quit_and_start">Keluar dari Game Saat Ini dan Mulai</string>
-    <string name="applist_menu_quit">Keluar dari Sesi</string>
     <string name="applist_quit_confirmation">Anda yakin ingin keluar dari aplikasi yang sedang berjalan\? Semua data yang belum disimpan akan hilang.</string>
-    <string name="applist_details_id">ID Aplikasi:</string>
     <string name="addpc_wrong_sitelocal">Alamat itu sepertinya salah. Anda harus menggunakan alamat IP publik perute untuk streaming melalui Internet.</string>
     <string name="category_basic_settings">Pengaturan dasar</string>
     <string name="title_fps_list">Kecepatan bingkai video</string>
@@ -123,20 +94,12 @@
     <string name="title_checkbox_disable_warnings">Nonaktifkan pesan peringatan</string>
     <string name="summary_checkbox_disable_warnings">Nonaktifkan pesan peringatan koneksi di layar saat streaming</string>
     <string name="error_unknown_host">Gagal menyelesaikan host</string>
-    <string name="perf_overlay_dectime">Waktu decoding rata-rata: %1$.2f ms</string>
     <string name="category_host_settings">Pengaturan tuan rumah</string>
     <string name="frame_conversion_error">PC host melaporkan kesalahan penyandian video yang fatal.
 \n
 \nCoba nonaktifkan mode HDR, ubah resolusi streaming, atau ubah resolusi tampilan PC host Anda.</string>
-    <string name="applist_menu_cancel">Membatalkan</string>
     <string name="applist_menu_details">Melihat rincian</string>
-    <string name="applist_menu_scut">Buat Pintasan</string>
-    <string name="applist_menu_hide_app">Sembunyikan Aplikasi</string>
-    <string name="applist_refresh_title">Daftar Aplikasi</string>
-    <string name="applist_refresh_msg">Menyegarkan aplikasi…</string>
     <string name="applist_quit_fail">Gagal untuk keluar</string>
-    <string name="title_add_pc">Tambahkan PC Secara Manual</string>
-    <string name="msg_add_pc">Menghubungkan ke PC…</string>
     <string name="addpc_fail">Tidak dapat terhubung ke komputer yang ditentukan. Pastikan port yang diperlukan diizinkan melalui firewall.</string>
     <string name="addpc_success">Berhasil menambahkan komputer</string>
     <string name="addpc_enter_ip">Anda harus memasukkan alamat IP</string>
@@ -165,7 +128,6 @@
     <string name="summary_checkbox_vibrate_osc">Getarkan perangkat Anda untuk meniru gemuruh untuk kontrol di layar</string>
     <string name="summary_only_l3r3">Sembunyikan semua tombol virtual kecuali L3 dan R3</string>
     <string name="summary_reset_osc">Menyetel ulang semua kontrol di layar ke ukuran dan posisi default</string>
-    <string name="title_osc_opacity">Ubah opasitas kontrol di layar</string>
     <string name="summary_osc_opacity">Jadikan kontrol di layar lebih/kurang transparan</string>
     <string name="dialog_title_osc_opacity">Ubah opasitas</string>
     <string name="suffix_osc_opacity">%</string>
@@ -179,15 +141,7 @@
     <string name="summary_unlock_fps">Streaming pada 90 atau 120 FPS dapat mengurangi latensi pada perangkat kelas atas, tetapi dapat menyebabkan kelambatan atau ketidakstabilan pada perangkat yang tidak dapat mendukungnya</string>
     <string name="title_checkbox_reduce_refresh_rate">Izinkan pengurangan kecepatan penyegaran</string>
     <string name="summary_checkbox_reduce_refresh_rate">Kecepatan refresh tampilan yang lebih rendah dapat menghemat daya dengan mengorbankan beberapa latensi video tambahan</string>
-    <string name="applist_refresh_error_title">Kesalahan</string>
-    <string name="pair_pairing_help">Jika PC host Anda menjalankan Sunshine, buka UI web Sunshine untuk memasukkan PIN.</string>
-    <string name="applist_quit_app">Berhenti</string>
-    <string name="perf_overlay_renderingfps">Frekuensi gambar rendering: %1$.2f FPS</string>
-    <string name="perf_overlay_netlatency">Rata-rata latensi jaringan: %1$d ms (variasi: %2$d ms)</string>
-    <string name="perf_overlay_netdrops">Bingkai hilang oleh koneksi jaringan Anda: %1$.2f%%</string>
     <string name="applist_connect_msg">Menghubungkan ke PC…</string>
-    <string name="applist_menu_tv_channel">Tambahkan ke Saluran</string>
-    <string name="applist_refresh_error_msg">Gagal mendapatkan daftar aplikasi</string>
     <string name="applist_quit_success">Berhasil keluar</string>
     <string name="addpc_unknown_host">Tidak dapat menyelesaikan alamat PC. Pastikan Anda tidak salah ketik di alamat.</string>
     <string name="title_native_res_dialog">Peringatan Resolusi Asli</string>
@@ -206,11 +160,9 @@
     <string name="title_checkbox_gamepad_touchpad_as_mouse">Selalu kendalikan mouse dengan touchpad</string>
     <string name="title_checkbox_gamepad_motion_sensors">Perbolehkan penggunaan sensor motion gamepad</string>
     <string name="summary_checkbox_gamepad_motion_fallback">Menggunakan motion sensor bawaan perangkat anda jika sensor gamepad tidak disupport oleh gamepad yang sedang terkoneksi atau versi Android ponsel anda.\nCatatan: mengaktifkan opsi ini dapat membuat gamepad anda muncul Sebagai PlayStation controller di pc host.</string>
-    <string name="summary_disable_frame_drop">Dapat mengurangi micro-stuttering di sebagian perangkat, tapi bisa menaikkan latency</string>
     <string name="title_video_format">Ganti setelan codec</string>
     <string name="title_enable_hdr">Aktifkan HDR (Experimental)</string>
     <string name="title_full_range">Paksa full range video (Experimental)</string>
-    <string name="perf_overlay_hostprocessinglatency">Pengolahan host latency min / maks / rata-rata: %1$.1f / %2$.1f / %3$.1f ms</string>
     <string name="fps_suffix_fps">FPS</string>
     <string name="title_native_fps_dialog">Peringatan FPS Asli</string>
     <string name="title_seekbar_vibrate_fallback_strength">Atur kekuatan getaran emulasi</string>
@@ -218,5 +170,4 @@
     <string name="suffix_seekbar_vibrate_fallback_strength">%</string>
     <string name="summary_checkbox_gamepad_touchpad_as_mouse">Paksa input dari touchpad gamepad untuk mengendalikan mouse di pc host, bahkan saat mengemulasi gamepad dengan touchpad.</string>
     <string name="title_checkbox_gamepad_motion_fallback">Emulasikan dukungan sensor motion gamepad</string>
-    <string name="title_disable_frame_drop">Jangan turunkan FPS</string>
 </resources>

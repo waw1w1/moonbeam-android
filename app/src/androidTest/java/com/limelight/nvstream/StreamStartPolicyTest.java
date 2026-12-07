@@ -25,6 +25,8 @@ public final class StreamStartPolicyTest {
             new ComputerDetails.AddressTuple("127.0.0.1", 47989);
 
     public static void run(Context context) throws Exception {
+        verifyFreshServerFields(context);
+        verifyAppList();
         verifyStart(context, "Normal start while idle", StreamStartPolicy.START_OR_RESUME,
                 false, OTHER_APP, true, "serverinfo", "launch:100");
         verifyStart(context, "Normal start with another app", StreamStartPolicy.START_OR_RESUME,
@@ -76,6 +78,41 @@ public final class StreamStartPolicyTest {
                     if (!expected.equals(host.audioExitQuery)) throw new AssertionError("Wrong exit audio policy: " + host.audioExitQuery);
                 }
             }
+        }
+    }
+
+    private static void verifyAppList() throws Exception {
+        String xml = "<root status_code=\"200\">\n <App><AppTitle>Desk &amp; TV</AppTitle><ID>7</ID>" +
+                "<IsHdrSupported>1</IsHdrSupported></App><App><AppTitle>Missing ID</AppTitle></App>" +
+                "<App><ID>8</ID><AppTitle>Desktop</AppTitle></App></root>";
+        List<NvApp> apps = NvHTTP.getAppListByReader(new java.io.StringReader(xml));
+        if (apps.size() != 2 || apps.get(0).getAppId() != 7 || !apps.get(0).isHdrSupported() ||
+                !"Desk & TV".equals(apps.get(0).getAppName()) || apps.get(1).getAppId() != 8 ||
+                apps.get(1).isHdrSupported()) throw new AssertionError("App fields or order changed");
+        try {
+            NvHTTP.getAppListByReader(new java.io.StringReader(xml.replace("</root>", "")));
+            throw new AssertionError("Truncated app list accepted");
+        } catch (org.xmlpull.v1.XmlPullParserException expected) {
+            // A partial response must not replace the cached list.
+        }
+    }
+
+    private static void verifyFreshServerFields(Context context) throws Exception {
+        FakeHost host = new FakeHost(context, true, REQUESTED_APP);
+        String xml = host.serverInfo.replace("</root>",
+                "<SunshineSuperScreenVersion> 1 </SunshineSuperScreenVersion>" +
+                "<SunshineTelemetryVersion>1</SunshineTelemetryVersion>" +
+                "<SunshineVideoRepairVersion>1</SunshineVideoRepairVersion>" +
+                "<SunshineAudioExitVersion>1</SunshineAudioExitVersion></root>");
+        if (!host.getComputerDetails(xml).supportsSuperScreen || !host.supportsTelemetry(xml) ||
+                !host.supportsVideoRepair(xml) || !host.supportsAudioExitPolicy(xml)) {
+            throw new AssertionError("Missing negotiated capabilities");
+        }
+        String next = host.serverInfo.replace("</root>",
+                "<nested><SunshineSuperScreenVersion>1</SunshineSuperScreenVersion></nested></root>");
+        if (host.getComputerDetails(next).supportsSuperScreen || host.supportsTelemetry(next) ||
+                host.supportsVideoRepair(next) || host.supportsAudioExitPolicy(next)) {
+            throw new AssertionError("Reused stale or nested capabilities");
         }
     }
 

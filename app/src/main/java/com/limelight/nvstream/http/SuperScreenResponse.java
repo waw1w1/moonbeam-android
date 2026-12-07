@@ -16,17 +16,6 @@ final class SuperScreenResponse {
         return parser;
     }
 
-    static boolean isSupported(String serverInfo) throws IOException, XmlPullParserException {
-        XmlPullParser parser = root(serverInfo);
-        for (int event = parser.next(); event != XmlPullParser.END_DOCUMENT; event = parser.next()) {
-            if (event == XmlPullParser.START_TAG && parser.getDepth() == 2 &&
-                    "SunshineSuperScreenVersion".equals(parser.getName())) {
-                return "1".equals(parser.nextText().trim());
-            }
-        }
-        return false;
-    }
-
     static void checkStatus(String xml) throws IOException, XmlPullParserException {
         XmlPullParser parser = root(xml);
         String code = parser.getAttributeValue(null, "status_code");

@@ -7,6 +7,12 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.activity.result.ActivityResult
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.Dp
+import com.limelight.ui.library.DesktopHome
+import com.limelight.ui.library.LibraryActions
+import com.limelight.ui.library.LibraryModel
+import com.limelight.ui.library.LibraryScreen
 import com.limelight.ui.data.LibraryBackend
 import com.limelight.ui.demo.DemoBackend
 import com.limelight.ui.glass.GlassCaps
@@ -28,6 +34,12 @@ import java.util.concurrent.atomic.AtomicInteger
  * recomposition counts are logged once a second under the tag `UiRecompose`.
  */
 object VariantHooks {
+    @Composable
+    internal fun home(backend: LibraryBackend, model: LibraryModel, actions: LibraryActions, padding: Dp) {
+        if (backend.isDemo) LibraryScreen(model, actions, padding)
+        else DesktopHome(model, actions, padding)
+    }
+
     private const val PREFS = "ui_demo"
 
     fun demoBackend(activity: Activity, intent: Intent): LibraryBackend? {
