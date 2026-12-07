@@ -1,35 +1,88 @@
-# Moonlight Android
+<div align="center">
+  <p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
+  <img src="https://raw.githubusercontent.com/waw1w1/moonlight-android/v12.2.27/store-assets/moonbeam.png" width="112" alt="Moonbeam">
+  <h1>Moonbeam Android</h1>
+  <p><strong>Play PC games and use your Windows desktop on your Android phone, tablet, or TV.</strong></p>
+  <p>
+    <img src="https://img.shields.io/badge/Android-6.0%2B-0969DA" alt="Android 6.0+">
+    <a href="https://github.com/waw1w1/sunbeam"><img src="https://img.shields.io/badge/Host-Sunbeam-ED8911" alt="Host Sunbeam"></a>
+    <a href="LICENSE.txt"><img src="https://img.shields.io/badge/License-GPLv3-F5B625" alt="GPLv3"></a>
+  </p>
+  <p>
+    <a href="https://github.com/waw1w1/moonlight-android/releases/latest"><strong>Download Moonbeam</strong></a> ·
+    <a href="https://github.com/waw1w1/sunbeam/releases">Download Sunbeam</a> ·
+    <a href="#quick-start">Quick start</a> ·
+    <a href="#host-compatibility">Host compatibility</a> ·
+    <a href="https://github.com/waw1w1/moonlight-android/issues">Report an issue</a>
+  </p>
+</div>
 
-[![AppVeyor Build Status](https://ci.appveyor.com/api/projects/status/232a8tadrrn8jv0k/branch/master?svg=true)](https://ci.appveyor.com/project/cgutman/moonlight-android/branch/master)
-[![Translation Status](https://hosted.weblate.org/widgets/moonlight/-/moonlight-android/svg-badge.svg)](https://hosted.weblate.org/projects/moonlight/moonlight-android/)
+Moonbeam is an independently maintained fork of [Moonlight Android](https://github.com/moonlight-stream/moonlight-android). **Install [Sunbeam](https://github.com/waw1w1/sunbeam) on your Windows PC for the full feature set.** Together they can fit your desktop to your tablet and show you what happened on both devices when a stream stutters.
 
-[Moonlight for Android](https://moonlight-stream.org) is an open source client for NVIDIA GameStream and [Sunshine](https://github.com/LizardByte/Sunshine).
+## Quick start
 
-Moonlight for Android will allow you to stream your full collection of games from your Windows PC to your Android device,
-whether in your own home or over the internet.
+1. **Set up Sunbeam on your PC.** Choose a Windows x64 installer (`.exe`) with the virtual display and HID drivers from [Sunbeam releases](https://github.com/waw1w1/sunbeam/releases). On that PC, open the [Sunbeam web interface](https://localhost:47990) and create an account.
+2. **Install Moonbeam on Android.** Download the file ending in `-nonRoot.apk` from the [latest release](https://github.com/waw1w1/moonlight-android/releases/latest). Choose `-root.apk` only if your device is rooted and you need privileged input access.
+3. **Find your PC.** Connect both devices to the same local network for pairing. Select your PC in Moonbeam or enter its local IP address if it doesn’t appear.
+4. **Pair and stream.** On Sunbeam’s **PIN** page, enter the code displayed in Moonbeam. Return to Moonbeam and select **Connect to desktop**.
 
-Moonlight also has a [PC client](https://github.com/moonlight-stream/moonlight-qt) and [iOS/tvOS client](https://github.com/moonlight-stream/moonlight-ios).
+> Upgrading? Install the same Root or non-Root variant over your existing app to keep your settings and pairings. Each universal APK supports ARM64, ARM32, x86 and x86_64.
 
-You can follow development on our [Discord server](https://moonlight-stream.org/discord) and help translate Moonlight into your language on [Weblate](https://hosted.weblate.org/projects/moonlight/moonlight-android/).
+## Features
 
-## Downloads
-* [Google Play Store](https://play.google.com/store/apps/details?id=com.limelight)
-* [Amazon App Store](https://www.amazon.com/gp/product/B00JK4MFN2)
-* [F-Droid](https://f-droid.org/packages/com.limelight)
-* [APK](https://github.com/moonlight-stream/moonlight-android/releases)
+### 🖥️ Super Screen
+
+Using a 4:3 tablet with a 16:9 PC monitor? Create a 4:3 virtual desktop for the session to fill the tablet without stretching text or icons.
+
+- After pairing, open **More → Super Screen** in the host menu. Match either display or set a custom resolution and refresh rate.
+- During a stream, tap the floating button and select **Display → Super Screen**. Moonbeam saves settings separately for each PC.
+
+Desktop and video resolutions are independent. Reconnect after changing the desktop refresh rate to negotiate a new target video frame rate.
+
+### 🎮 Touch, controllers, keyboards and mice
+
+Play on your phone with the on-screen controller or connect a keyboard and mouse to your tablet. On a trackpad, scroll horizontally or vertically with two fingers and pinch to zoom.
+
+### 📊 Troubleshoot stutters with data from both devices
+
+Moonbeam can request missing video packets from Sunbeam. When the picture freezes, use Sunbeam’s stream diagnostics to compare capture, encoding and transmission on the PC with packet arrivals and frame submissions on Android over the same interval. Packet loss and frame loss measure different stages of the stream.
+
+## Host compatibility
+
+If you already use Sunshine, you can keep it for basic streaming. The additional features below require a compatible Sunbeam release. Super Screen also requires a virtual display driver on the PC.
+
+| Feature | Stock Sunshine | Sunbeam |
+| --- | :---: | :---: |
+| Desktop and game streaming | ✅ | ✅ |
+| Touch, controller, keyboard and mouse input | ✅ | ✅ |
+| Remote Super Screen controls | — | ✅ |
+| On-demand video retransmission | — | ✅ |
+| Host and client diagnostics | — | ✅ |
+
+Compatible NVIDIA GameStream hosts also support basic streaming. If your host lacks Super Screen support, turn it off in the host menu before connecting.
 
 ## Building
-* Install Android Studio and the Android NDK
-* Run ‘git submodule update --init --recursive’ from within moonlight-android/
-* In moonlight-android/, create a file called ‘local.properties’. Add an ‘ndk.dir=’ property to the local.properties file and set it equal to your NDK directory.
-* Build the APK using Android Studio or gradle
 
-## Authors
+1. To reproduce a release, check out its [tag](https://github.com/waw1w1/moonlight-android/releases). Run `git submodule update --init --recursive` at the project root, including after updating an existing checkout.
+2. Configure the Android SDK in Android Studio or set `ANDROID_HOME`. Install the SDK and NDK versions specified in `app/build.gradle`.
+3. Run `./gradlew :app:assembleNonRootRelease` for a universal non-Root APK or use `:app:assembleRootRelease` for Root. On Windows, replace `./gradlew` with `gradlew.bat`.
 
-* [Cameron Gutman](https://github.com/cgutman)  
-* [Diego Waxemberg](https://github.com/dwaxemberg)  
-* [Aaron Neyer](https://github.com/Aaronneyer)  
+Add `-PsplitApks` to also build four single-architecture APKs. Non-Root builds compress native libraries by default. Use `-PdirectLoadLibs` for direct loading. Root builds always extract the input helper. Sign updates with the previous key for the same variant.
+
+## Credits
+
+Thanks to the original authors and contributors of [Moonlight Android](https://github.com/moonlight-stream/moonlight-android).
+
+* [Cameron Gutman](https://github.com/cgutman)
+* [Diego Waxemberg](https://github.com/dwaxemberg)
+* [Aaron Neyer](https://github.com/Aaronneyer)
 * [Andrew Hennessy](https://github.com/yetanothername)
 
 Moonlight is the work of students at [Case Western](http://case.edu) and was
 started as a project at [MHacks](http://mhacks.org).
+
+Both variants use the moonlight-common-c PSA backend with [Mbed TLS 3.6.8](https://github.com/Mbed-TLS/mbedtls/tree/mbedtls-3.6.8) (Apache-2.0 OR GPL-2.0-or-later). See [stream_crypto_config.h](https://github.com/waw1w1/moonlight-android/blob/v12.2.27/app/src/main/jni/moonlight-core/stream_crypto_config.h).
+
+## License
+
+Moonbeam follows the upstream [GNU General Public License v3](LICENSE.txt). Third-party components retain their respective licenses.
