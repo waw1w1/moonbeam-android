@@ -6,6 +6,20 @@ include $(call all-subdir-makefiles)
 LOCAL_PATH := $(MY_LOCAL_PATH)
 
 include $(CLEAR_VARS)
+LOCAL_MODULE := stream_crypto
+LOCAL_SRC_FILES := $(addprefix mbedtls/library/, \
+    aes.c aesce.c aesni.c block_cipher.c cipher.c cipher_wrap.c constant_time.c \
+    ctr_drbg.c entropy.c entropy_poll.c gcm.c md.c platform.c platform_util.c \
+    psa_crypto.c psa_crypto_aead.c psa_crypto_cipher.c psa_crypto_client.c \
+    psa_crypto_driver_wrappers_no_static.c psa_crypto_hash.c psa_crypto_mac.c \
+    psa_crypto_random.c psa_crypto_slot_management.c psa_util.c sha256.c threading.c)
+LOCAL_C_INCLUDES := $(LOCAL_PATH) $(LOCAL_PATH)/mbedtls/include
+LOCAL_EXPORT_C_INCLUDES := $(LOCAL_C_INCLUDES)
+LOCAL_CFLAGS := -DMBEDTLS_CONFIG_FILE=\"stream_crypto_config.h\"
+LOCAL_EXPORT_CFLAGS := $(LOCAL_CFLAGS) -DUSE_PSA_CRYPTO
+include $(BUILD_STATIC_LIBRARY)
+
+include $(CLEAR_VARS)
 LOCAL_MODULE    := moonlight-core
 
 LOCAL_SRC_FILES := moonlight-common-c/src/AudioStream.c \
@@ -57,9 +71,14 @@ endif
 
 LOCAL_LDLIBS := -llog
 
-LOCAL_STATIC_LIBRARIES := libopus libcrypto cpufeatures
+LOCAL_STATIC_LIBRARIES := libopus cpufeatures
+ifeq ($(STREAM_CRYPTO),psa)
+LOCAL_STATIC_LIBRARIES += stream_crypto
+else
+LOCAL_STATIC_LIBRARIES += libcrypto
+endif
 LOCAL_LDFLAGS += -Wl,--exclude-libs,ALL
-# Pack the large relocation table of the statically linked crypto provider.
+# Compact relocation tables without changing the supported ABIs.
 # Android packed relocations are supported from API 23 (our minSdk).
 ifeq ($(NDK_DEBUG),0)
 LOCAL_LDFLAGS += -Wl,--pack-dyn-relocs=android,--icf=safe

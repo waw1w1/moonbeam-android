@@ -36,7 +36,7 @@ android {
 
             externalNativeBuild {
                 ndkBuild {
-                    arguments "PRODUCT_FLAVOR=root"
+                    arguments "PRODUCT_FLAVOR=root", "STREAM_CRYPTO=psa"
                 }
             }
 
@@ -48,7 +48,7 @@ android {
         nonRoot {
             externalNativeBuild {
                 ndkBuild {
-                    arguments "PRODUCT_FLAVOR=nonRoot"
+                    arguments "PRODUCT_FLAVOR=nonRoot", "STREAM_CRYPTO=psa"
                 }
             }
 

@@ -9,6 +9,7 @@
 ## Building
 
 * Run `git submodule update --init --recursive` from the root of `moonbeam-android`.
+* Both Android flavors use the PSA backend in moonlight-common-c with [Mbed TLS 3.6.8](https://github.com/Mbed-TLS/mbedtls/tree/mbedtls-3.6.8) (Apache-2.0 OR GPL-2.0-or-later). Run the submodule command above after upgrading an existing checkout. The streaming configuration is in `app/src/main/jni/moonlight-core/stream_crypto_config.h`.
 * Configure the Android SDK in Android Studio or set `ANDROID_HOME`. Install the SDK and NDK versions specified in `app/build.gradle`.
 * Build the APK using Android Studio or gradle
 * `./gradlew :app:assembleNonRootRelease -PsplitApks` builds the universal APK plus standalone ARM64, ARMv7, x86 and x86_64 APKs. Use `:app:assembleRootRelease` for the separate Root channel. Sign updates with the previous key for the same channel.
