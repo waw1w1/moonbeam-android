@@ -1186,6 +1186,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                 if (conn != null) rebuildTouchContexts();
                 break;
             case "checkbox_absolute_mouse_mode": prefConfig.absoluteMouseMode = saved.absoluteMouseMode; break;
+            case "checkbox_keyboard_volume_to_host": prefConfig.keyboardVolumeToHost = saved.keyboardVolumeToHost; break;
             case "checkbox_mouse_nav_buttons": prefConfig.mouseNavButtons = saved.mouseNavButtons; break;
             case "checkbox_flip_face_buttons":
                 prefConfig.flipFaceButtons = saved.flipFaceButtons;
@@ -1732,15 +1733,15 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                 && (event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) == 0;
     }
 
-    private static boolean isLocalSystemKey(KeyEvent event) {
+    private boolean isLocalSystemKey(KeyEvent event) {
+        if (StreamInputKeyState.isSystemVolumeKey(event)) {
+            return !prefConfig.keyboardVolumeToHost || !physicalKeyboard(event);
+        }
         switch (event.getKeyCode()) {
             case KeyEvent.KEYCODE_MEDIA_NEXT:
             case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
             case KeyEvent.KEYCODE_MEDIA_STOP:
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
-            case KeyEvent.KEYCODE_VOLUME_MUTE:
-            case KeyEvent.KEYCODE_VOLUME_DOWN:
-            case KeyEvent.KEYCODE_VOLUME_UP:
             case KeyEvent.KEYCODE_FORWARD:
                 return !physicalKeyboard(event);
             default: return false;

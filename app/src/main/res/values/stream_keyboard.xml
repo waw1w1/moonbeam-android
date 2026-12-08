@@ -12,4 +12,7 @@
     <string name="stream_keyboard_off">Not captured</string>
     <string name="stream_keyboard_paused">Capture pauses while this panel is open and resumes when it closes.</string>
     <string name="stream_keyboard_basic_hint">Only keys received by the app are forwarded. Android may intercept shortcuts.</string>
+    <string name="stream_keyboard_pending_hint">Enabled. Waiting for Android to reconnect. If this persists, check background restrictions.</string>
+    <string name="keyboard_volume_to_host">Use keyboard volume keys for PC audio</string>
+    <string name="keyboard_volume_to_host_summary">When off, adjust Android media volume. Device volume buttons always control Android.</string>
 </resources>

@@ -20,28 +20,28 @@ public final class StreamKeyboardService extends AccessibilityService {
     static void capture(Game game, boolean enabled) {
         if (!enabled && target != game) return;
         target = enabled ? game : null;
-        if (service != null) service.updateFilter();
+        if (service != null) service.updateFilter(false);
     }
 
     @Override protected void onServiceConnected() {
         service = this;
-        updateFilter();
+        updateFilter(true);
     }
 
-    private void updateFilter() {
+    private void updateFilter(boolean reconnecting) {
         AccessibilityServiceInfo info = getServiceInfo();
         if (info == null) return;
         // The system's service authorization survives sessions. Only change the
         // temporary key filter, including when Android rebinds during a stream.
         int filter = AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
-        if (((info.flags & filter) != 0) == (target != null)) return;
+        if (!reconnecting && ((info.flags & filter) != 0) == (target != null)) return;
         if (target != null) info.flags |= filter;
         else info.flags &= ~filter;
         setServiceInfo(info);
     }
 
     @Override protected boolean onKeyEvent(KeyEvent event) {
-        return target != null && target.dispatchPhysicalKeyboard(event);
+        return service == this && target != null && target.dispatchPhysicalKeyboard(event);
     }
 
     @Override public void onDestroy() {

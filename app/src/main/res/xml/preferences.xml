@@ -141,6 +141,11 @@
             android:summary="@string/summary_checkbox_touchscreen_trackpad"
             android:defaultValue="true" />
         <CheckBoxPreference
+            android:key="checkbox_keyboard_volume_to_host"
+            android:title="@string/keyboard_volume_to_host"
+            android:summary="@string/keyboard_volume_to_host_summary"
+            android:defaultValue="false" />
+        <CheckBoxPreference
             android:key="checkbox_mouse_nav_buttons"
             android:title="@string/title_checkbox_mouse_nav_buttons"
             android:summary="@string/summary_checkbox_mouse_nav_buttons"

@@ -479,6 +479,12 @@ private fun SuperScreenNumber(host: StreamOverlayHost, key: String, labelRes: In
 @Composable
 private fun InputPage(host: StreamOverlayHost) {
     val entries = remember(host.catalog, host.revision) { host.catalog.entries.associateBy(SettingEntry::key) }
+    LaunchedEffect(host, host.keyboardServicePending) {
+        while (host.keyboardServicePending) {
+            delay(1_000L)
+            host.refreshKeyboardService()
+        }
+    }
     val mode = host.keyboardCaptureBeforePanel
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -489,8 +495,11 @@ private fun InputPage(host: StreamOverlayHost) {
         }
     }
     IslandRow(host, "island:keyboardAccessibility", stringResource(R.string.stream_keyboard_settings),
-        detail = stringResource(if (host.keyboardServiceEnabled) R.string.stream_keyboard_enabled_hint
-            else R.string.stream_keyboard_settings_hint),
+        detail = stringResource(when {
+            host.keyboardServicePending -> R.string.stream_keyboard_pending_hint
+            host.keyboardServiceEnabled -> R.string.stream_keyboard_enabled_hint
+            else -> R.string.stream_keyboard_settings_hint
+        }),
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 BasicText(stringResource(if (host.keyboardServiceEnabled) R.string.island_on else R.string.island_off),
@@ -498,6 +507,7 @@ private fun InputPage(host: StreamOverlayHost) {
                 LineIcon(Icon.ChevronRight)
             }
         }, onClick = host::openKeyboardSettings)
+    entries["checkbox_keyboard_volume_to_host"]?.let { SettingRow(host, it, live = true) }
     if (host.phoneKeyboardAvailable) {
         IslandRow(host, "island:phoneKeyboard", stringResource(R.string.island_phone_keyboard),
             trailing = { LineIcon(Icon.ChevronRight) }, onClick = host::openPhoneKeyboard)

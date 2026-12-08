@@ -91,11 +91,23 @@ class StreamOverlayHost private constructor(
     var keyboardServiceEnabled by mutableStateOf(false)
         private set
 
+    var keyboardServicePending by mutableStateOf(false)
+        private set
+
     fun refreshKeyboardService() {
         val service = ComponentName(activity, StreamKeyboardService::class.java)
-        keyboardServiceEnabled = activity.getSystemService(AccessibilityManager::class.java)
+        val connected = activity.getSystemService(AccessibilityManager::class.java)
             ?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
             ?.any { ComponentName.unflattenFromString(it.id) == service } == true
+        // Android may restore the saved grant before binding the service after startup.
+        val saved = try {
+            Settings.Secure.getString(activity.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+        } catch (_: SecurityException) {
+            null
+        }
+        keyboardServiceEnabled = saved?.split(':')?.any { ComponentName.unflattenFromString(it) == service }
+            ?: connected
+        keyboardServicePending = keyboardServiceEnabled && !connected
     }
 
     fun openKeyboardSettings() {

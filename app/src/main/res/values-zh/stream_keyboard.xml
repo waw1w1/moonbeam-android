@@ -12,4 +12,7 @@
     <string name="stream_keyboard_off">未接管</string>
     <string name="stream_keyboard_paused">打开控制岛时暂停接管，收起后恢复。</string>
     <string name="stream_keyboard_basic_hint">仅转发应用收到的按键，系统可能拦截快捷键。</string>
+    <string name="stream_keyboard_pending_hint">已授权，正在等待系统连接。若长时间未连接，请检查后台运行限制。</string>
+    <string name="keyboard_volume_to_host">外接键盘音量键控制电脑</string>
+    <string name="keyboard_volume_to_host_summary">关闭时调节本机媒体音量。机身音量键始终控制本机。</string>
 </resources>
