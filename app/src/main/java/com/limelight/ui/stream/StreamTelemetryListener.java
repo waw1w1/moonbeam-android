@@ -4,5 +4,7 @@ package com.limelight.ui.stream;
 public interface StreamTelemetryListener {
     void onStreamTelemetry(StreamTelemetry telemetry);
 
+    void onReceiveRate(float mbps);
+
     void onFirstFrameRendered();
 }

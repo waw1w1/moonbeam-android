@@ -236,8 +236,14 @@ private fun StatusPage(host: StreamOverlayHost) {
         Metric(stringResource(R.string.island_tab_picture), picture)
         val rate = if (host.configuredKbps > 0) reading(host.configuredKbps / 1000f) else stringResource(R.string.island_unavailable)
         Metric(stringResource(R.string.island_bitrate_configured), stringResource(R.string.island_mbps, rate))
+        Metric(stringResource(R.string.island_traffic), receiveRate(host.receiveMbps))
     }
     SwitchRow(host, "island:pin", stringResource(R.string.island_pin), host.pinned) { host.setPinned(!host.pinned) }
+    if (host.pinned) {
+        SwitchRow(host, "island:pinTraffic", stringResource(R.string.island_pin_traffic), host.trafficPinned) {
+            host.toggleTrafficPin()
+        }
+    }
 }
 
 @Composable

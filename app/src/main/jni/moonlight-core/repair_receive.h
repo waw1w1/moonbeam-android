@@ -147,6 +147,8 @@ static int receiveRepairDatagram(PRTP_VIDEO_QUEUE q, SOCKET s, char* data, int s
     }
 }
 
+void countStreamBytes(int size);
+
 static int receiveWithRepair(PRTP_VIDEO_QUEUE q, SOCKET s, char* data, int size, bool useSelect) {
     int result;
     if (repair.enabled) {
@@ -155,6 +157,7 @@ static int receiveWithRepair(PRTP_VIDEO_QUEUE q, SOCKET s, char* data, int size,
         videoRx.lastExitUs = PltGetMicroseconds();
     }
     else result = recvUdpSocket(s, data, size, useSelect);
+    countStreamBytes(result);
     if (reporter.running && result >= 0) {
         // UDP payload bytes, including encryption overhead, FEC and repeats.
         if (result > 0) feedback.window.bytes += result;

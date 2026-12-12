@@ -1,6 +1,46 @@
 // Keep the upstream submodule intact while using its private encrypted sender.
+#include "moonlight-common-c/src/Limelight-internal.h"
+
+#include <stdatomic.h>
+
+// Wire payload, independent of the optional feedback protocol. Only the
+// stream's video, audio and legacy TCP control receivers write this counter.
+static _Atomic uint32_t streamBytes;
+
+void countStreamBytes(int size) {
+    if (size > 0) atomic_fetch_add_explicit(&streamBytes, (uint32_t)size, memory_order_relaxed);
+}
+
+static ssize_t receiveControlTcp(SOCKET s, void* data, size_t size, int flags) {
+    ssize_t received = recv(s, data, size, flags);
+    countStreamBytes((int)received);
+    return received;
+}
+
+static bool decryptWithLocalUpdates(PPLT_CRYPTO_CONTEXT ctx, int algorithm, int flags,
+        unsigned char* key, int keyLength, unsigned char* iv, int ivLength,
+        unsigned char* tag, int tagLength, unsigned char* input, int inputLength,
+        unsigned char* output, int* length);
+#define recv receiveControlTcp
+#define PltDecryptMessage decryptWithLocalUpdates
 #include "moonlight-common-c/src/ControlStream.c"
+#undef PltDecryptMessage
+#undef recv
 #include <jni.h>
+
+// ENet counts complete UDP datagrams before unpacking any commands. This
+// includes retransmits, ACKs and encrypted patches exactly once. Only the
+// per-stream reporter samples it, discarding its first delta on each start.
+JNIEXPORT jlong JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_takeStreamBytes(JNIEnv* env, jclass clazz) {
+    static uint32_t previousControl;
+    PltLockMutex(&enetMutex);
+    uint32_t control = client ? client->totalReceivedData : 0;
+    PltUnlockMutex(&enetMutex);
+    uint32_t delta = control - previousControl;
+    previousControl = control;
+    return (jlong)delta + atomic_exchange_explicit(&streamBytes, 0, memory_order_relaxed);
+}
 
 // Reserved gap between UTF-8 and gamepad channels. Keep statistics ordered
 // independently of urgent control traffic. Older peers may only offer channel 0.
@@ -41,13 +81,57 @@ Java_com_limelight_nvstream_jni_MoonBridge_sendTelemetry(JNIEnv* env, jclass cla
     }
 }
 
-static bool repairAdvertised, feedbackAdvertised;
+static bool repairAdvertised, feedbackAdvertised, localUpdatesAdvertised;
 
 JNIEXPORT void JNICALL
-Java_com_limelight_nvstream_jni_MoonBridge_setVideoExtensions(JNIEnv* env, jclass clazz, jboolean enabled, jboolean feedback) {
+Java_com_limelight_nvstream_jni_MoonBridge_setVideoExtensions(JNIEnv* env, jclass clazz,
+        jboolean enabled, jboolean feedback, jboolean localUpdates) {
     // Set under MoonBridge's connection lock before native threads start.
     repairAdvertised = enabled;
     feedbackAdvertised = feedback;
+    localUpdatesAdvertised = localUpdates;
+}
+
+static bool localUpdatesAvailable(void) {
+    return localUpdatesAdvertised && IS_SUNSHINE() && encryptedControlStream &&
+           (EncryptionFeaturesEnabled & SS_ENC_CONTROL_V2) && peer != NULL;
+}
+
+void bridgeLocalUpdate(const unsigned char* payload, int length);
+
+// Inspect the authenticated V2 header before common-c removes its length field.
+// Leave all normal processing and ownership with the upstream control stream.
+static bool decryptWithLocalUpdates(PPLT_CRYPTO_CONTEXT ctx, int algorithm, int flags,
+        unsigned char* key, int keyLength, unsigned char* iv, int ivLength,
+        unsigned char* tag, int tagLength, unsigned char* input, int inputLength,
+        unsigned char* output, int* length) {
+    if (!PltDecryptMessage(ctx, algorithm, flags, key, keyLength, iv, ivLength,
+                           tag, tagLength, input, inputLength, output, length)) return false;
+    if (*length >= 4 && output[0] == 0x14 && output[1] == 0x55 && localUpdatesAvailable()) {
+        int size = output[2] | (output[3] << 8);
+        // A zero-length notification requests fallback without forwarding bad data.
+        bridgeLocalUpdate(output + 4, size == *length - 4 && size <= 1100 ? size : 0);
+    }
+    return true;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_canUseLocalUpdates(JNIEnv* env, jclass clazz) {
+    return localUpdatesAvailable();
+}
+
+JNIEXPORT void JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_sendLocalUpdateStatus(JNIEnv* env, jclass clazz,
+        jint status, jint seq, jint frame, jint width, jint height) {
+    if (!localUpdatesAvailable() || status < 1 || status > 3) return;
+    const uint8_t channel = 0x0C;
+    uint32_t fields[] = { BE32(1), BE32((uint32_t)status), BE32((uint32_t)seq),
+                          BE32((uint32_t)frame), BE32((uint32_t)width), BE32((uint32_t)height) };
+    if (controlChannelHasRoom(channel, 3) &&
+        sendMessageEnet(0x5515, sizeof(fields), fields, channel,
+                        status == 3 ? ENET_PACKET_FLAG_RELIABLE : ENET_PACKET_FLAG_UNSEQUENCED, true)) {
+        flushInputOnControlStream();
+    }
 }
 
 bool networkFeedbackAvailable(void) {

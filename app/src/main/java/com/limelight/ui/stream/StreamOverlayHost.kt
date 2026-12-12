@@ -146,6 +146,11 @@ class StreamOverlayHost private constructor(
         private set
     private var pinEnabled by mutableStateOf(false)
     val pinned get() = pinEnabled
+    private val controls = activity.getSharedPreferences("stream_controls", android.content.Context.MODE_PRIVATE)
+    var trafficPinned by mutableStateOf(controls.getBoolean("pinTraffic", true))
+        private set
+    var receiveMbps by mutableFloatStateOf(Float.NaN)
+        private set
     internal var coverSettled by mutableStateOf(false)
         private set
     var configuredKbps by mutableIntStateOf(0)
@@ -181,6 +186,7 @@ class StreamOverlayHost private constructor(
             closePanel()
             error = null
             lastStats = null
+            receiveMbps = Float.NaN
             stats = null
             poor = false
             alert = StreamAlert.NONE
@@ -207,6 +213,15 @@ class StreamOverlayHost private constructor(
             togglePanel()
             showMessage(activity.getString(R.string.stream_reconnected))
         }
+    }
+
+    fun updateReceiveRate(mbps: Float) {
+        if (phase == StreamPhase.LIVE || phase == StreamPhase.CONNECTING) receiveMbps = mbps
+    }
+
+    fun toggleTrafficPin() {
+        trafficPinned = !trafficPinned
+        controls.edit().putBoolean("pinTraffic", trafficPinned).apply()
     }
 
     fun updateStats(sample: StreamTelemetry) {

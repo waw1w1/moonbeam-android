@@ -411,7 +411,16 @@ public class MoonBridge {
     public static native String stringifyPortFlags(int portFlags, String separator);
 
     // The RTT is in the top 32 bits, and the RTT variance is in the bottom 32 bits
-    public static native void setVideoExtensions(boolean repair, boolean feedback);
+    public static native void setVideoExtensions(boolean repair, boolean feedback, boolean localUpdates);
+
+    public static native long takeStreamBytes();
+    public static native boolean canUseLocalUpdates();
+    public static native void sendLocalUpdateStatus(int status, int seq, int frame, int width, int height);
+
+    public static void bridgeLocalUpdate(byte[] packet) {
+        VideoDecoderRenderer renderer = videoRenderer;
+        if (renderer != null) renderer.receiveLocalUpdate(packet);
+    }
     public static native void sendRepairStats(int sequence);
     public static native void sendTelemetry(byte[] payload);
     public static native long getEstimatedRttInfo();

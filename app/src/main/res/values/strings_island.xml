@@ -24,7 +24,9 @@
     <string name="island_fps_detail">Received %1$s · Rendered %2$s</string>
     <string name="island_loss">Frame loss</string>
     <string name="island_bitrate_configured">Bitrate (configured)</string>
-    <string name="island_pin">Pin readings to a screen corner</string>
+    <string name="island_pin">Pin readings at the top left</string>
+    <string name="island_traffic">Live stream traffic</string>
+    <string name="island_pin_traffic">Include live stream traffic</string>
     <string name="island_ms_unit">ms</string>
     <string name="island_ms">%1$s ms</string>
     <string name="island_mbps">%1$s Mbps</string>

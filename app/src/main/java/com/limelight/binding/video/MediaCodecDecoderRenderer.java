@@ -38,6 +38,7 @@ import android.os.SystemClock;
 import android.util.Range;
 import android.view.Choreographer;
 import android.view.SurfaceHolder;
+import android.view.SurfaceView;
 
 public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements Choreographer.FrameCallback {
 
@@ -71,6 +72,34 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private int videoFormat;
     private SurfaceHolder renderTarget;
     private volatile boolean stopping;
+    private SurfaceView localUpdateTarget;
+    private boolean localUpdatesEnabled;
+    private volatile LocalUpdateSession localUpdates;
+    private volatile boolean hdrActive;
+
+    public void setLocalUpdateTarget(SurfaceView target) {
+        localUpdateTarget = target;
+    }
+
+    @Override public void setLocalUpdatesEnabled(boolean enabled) {
+        localUpdatesEnabled = enabled;
+    }
+
+    @Override public void receiveLocalUpdate(byte[] packet) {
+        LocalUpdateSession updates = localUpdates;
+        if (updates != null) updates.receive(packet);
+    }
+
+    public void stopLocalUpdates() {
+        LocalUpdateSession updates = localUpdates;
+        if (updates != null) updates.close();
+    }
+
+    public void resetLocalUpdates() {
+        LocalUpdateSession updates = localUpdates;
+        if (updates != null) updates.reset();
+    }
+
     private TelemetryWindow telemetry;
     private Thread reporter;
     private boolean reportRepair;
@@ -83,6 +112,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     private void reportTelemetry() {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        MoonBridge.takeStreamBytes(); // Discard setup traffic and the previous session's tail.
+        long sampledAt = SystemClock.elapsedRealtime();
         long deadline = SystemClock.uptimeMillis();
         int sequence = 0;
         if (telemetry != null) telemetry.begin(deadline);
@@ -94,6 +125,12 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 return;
             }
             if (stopping) return;
+            long received = MoonBridge.takeStreamBytes();
+            long now = SystemClock.elapsedRealtime();
+            if (telemetryListener != null && now > sampledAt) {
+                telemetryListener.onReceiveRate(received * 0.008f / (now - sampledAt));
+            }
+            sampledAt = now;
             if (telemetry != null) {
                 byte[] payload = telemetry.snapshot(MoonBridge.getEstimatedRttInfo());
                 if (!stopping) MoonBridge.sendTelemetry(payload);
@@ -516,7 +553,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         // Start the decoder
         videoDecoder.start();
-
+        installRenderListener();
     }
 
     private boolean tryConfigureDecoder(MediaCodecInfo selectedDecoderInfo, MediaFormat format, boolean throwOnCodecError) {
@@ -641,15 +678,27 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             }
         }
 
-        if (USE_FRAME_RENDER_TIME || (telemetryListener != null && !firstFrameReported.get())) {
+        return 0;
+    }
+
+    private void installRenderListener() {
+        LocalUpdateSession updates = localUpdates;
+        if (updates != null || USE_FRAME_RENDER_TIME || (telemetryListener != null && !firstFrameReported.get())) {
             try {
                 videoDecoder.setOnFrameRenderedListener((mediaCodec, presentationTimeUs, renderTimeNanos) -> {
+                    if (updates != null && !stopping && mediaCodec == videoDecoder) {
+                        // Some devices batch old callbacks. Such a timestamp
+                        // cannot safely identify the current visible surface.
+                        long age = System.nanoTime() - renderTimeNanos;
+                        if (renderTimeNanos <= 0 || age > 80_000_000L) updates.reset();
+                        else updates.rendered(presentationTimeUs);
+                    }
                     if (USE_FRAME_RENDER_TIME) {
                         long delta = (renderTimeNanos / 1000000L) - (presentationTimeUs / 1000);
                         if (delta >= 0 && delta < 1000) {
                             activeWindowVideoStats.totalTimeMs += delta;
                         }
-                    } else {
+                    } else if (updates == null || updates.isClosed()) {
                         try {
                             mediaCodec.setOnFrameRenderedListener(null, null);
                         } catch (IllegalStateException ignored) {
@@ -659,14 +708,14 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     reportFirstFrame();
                 }, new Handler(Looper.getMainLooper()));
             } catch (IllegalStateException ignored) {
+                if (updates != null) updates.close();
                 // The first submitted output provides a fallback if this codec omits the callback.
             }
         }
-
-        return 0;
     }
 
     private void onFirstOutputSubmitted() {
+        if (localUpdates != null) localUpdates.output();
         if (telemetryListener != null && !firstFrameSubmitted.get() && firstFrameSubmitted.compareAndSet(false, true)) {
             // Some codecs omit frame-rendered notifications. Let the first output reach the
             // surface before falling back to the already-submitted frame.
@@ -687,7 +736,14 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         this.videoFormat = format;
         this.refreshRate = redrawRate;
 
-        return initializeDecoder(false);
+        if (Build.VERSION.SDK_INT >= 29 && localUpdatesEnabled && localUpdateTarget != null &&
+                !stopping && MoonBridge.canUseLocalUpdates()) {
+            localUpdates = new LocalUpdateSession(localUpdateTarget, width, height);
+            localUpdates.setHdr(hdrActive);
+        }
+        int result = initializeDecoder(false);
+        if (result != 0 && localUpdates != null) localUpdates.join();
+        return result;
     }
 
     // All threads that interact with the MediaCodec instance must call this function regularly!
@@ -714,6 +770,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 nextInputBuffer = null;
                 nextInputBufferIndex = -1;
                 outputBufferQueue.clear();
+                resetLocalUpdates();
 
                 // If we just need a flush, do so now with all threads quiesced.
                 if (codecRecoveryType.get() == CR_RECOVERY_TYPE_FLUSH) {
@@ -1102,6 +1159,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                 case MediaCodec.INFO_OUTPUT_FORMAT_CHANGED:
                                     LimeLog.info("Output format changed");
                                     outputFormat = videoDecoder.getOutputFormat();
+                                    if (localUpdates != null) localUpdates.format(outputFormat);
                                     LimeLog.info("New output format: " + outputFormat);
                                     break;
                                 default:
@@ -1191,7 +1249,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public void start() {
         startRendererThread();
         startChoreographerThread();
-        if (telemetry != null || reportRepair) {
+        if (telemetryListener != null || telemetry != null || reportRepair) {
             reporter = new Thread(this::reportTelemetry, "StreamTelemetry");
             reporter.start();
         }
@@ -1201,6 +1259,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     public void prepareForStop() {
         // Let the decoding code know to ignore codec exceptions now
         stopping = true;
+        stopLocalUpdates();
 
         // Halt the rendering thread
         if (rendererThread != null) {
@@ -1234,6 +1293,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         prepareForStop();
 
         // Video stops before native control teardown. Drain the sender before returning.
+        if (localUpdates != null) localUpdates.join();
         if (reporter != null) {
             reporter.interrupt();
             boolean interrupted = false;
@@ -1276,11 +1336,14 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     @Override
     public void cleanup() {
+        if (localUpdates != null) localUpdates.join();
         videoDecoder.release();
     }
 
     @Override
     public void setHdrMode(boolean enabled, byte[] hdrMetadata) {
+        hdrActive = enabled;
+        if (localUpdates != null) localUpdates.setHdr(enabled);
         // HDR metadata is only supported in Android 7.0 and later, so don't bother
         // restarting the codec on anything earlier than that.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -1729,6 +1792,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         if (decodeUnitData == null) nextInputBuffer.position(start + decodeUnitLength);
         else nextInputBuffer.put(decodeUnitData, 0, decodeUnitLength);
 
+        if (localUpdates != null) localUpdates.record(timestampUs, frameNumber);
         if (!queueNextInputBuffer(timestampUs, codecFlags)) {
             return MoonBridge.DR_NEED_IDR;
         }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -64,7 +65,7 @@ internal fun StreamOverlay(host: StreamOverlayHost) {
                 StreamPhase.CONNECTING -> ConnectionCapsule(host, Modifier.align(Alignment.BottomCenter))
                 StreamPhase.ERROR -> ErrorPanel(host, Modifier.align(Alignment.Center))
                 StreamPhase.LIVE -> {
-                    if (host.pinned) PinnedStats(host, Modifier.align(Alignment.TopStart).padding(16.dp))
+                    if (host.pinned) PinnedStats(host, Modifier.align(AbsoluteAlignment.TopLeft).padding(16.dp))
                     if (host.coverSettled) ControlIsland(host)
                 }
                 StreamPhase.LEAVING -> Unit
@@ -126,14 +127,25 @@ private fun ErrorPanel(host: StreamOverlayHost, modifier: Modifier) {
 }
 
 @Composable
+internal fun receiveRate(mbps: Float): String {
+    if (!mbps.isFinite()) return stringResource(R.string.island_unavailable)
+    val value = String.format(Locale.getDefault(), if (mbps < 1f) "%.3f" else "%.2f", mbps)
+    return stringResource(R.string.island_mbps, value)
+}
+
+@Composable
 private fun PinnedStats(host: StreamOverlayHost, modifier: Modifier) {
-    val s = host.stats ?: return
+    val s = host.stats
+    if (s == null && !host.trafficPinned) return
     fun format(f: Float, digits: Int) = if (f.isFinite()) String.format(Locale.getDefault(), "%.${digits}f", f) else "—"
-    BasicText(stringResource(R.string.stream_pinned_format,
-        format(s.renderedFps, 0), format(s.networkMs, 0), format(s.lossPercent, 1)),
-        modifier.clearGlass({ 18.dp }, Color(0x17101620))
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-        style = Type.style(14.sp, FontWeight.SemiBold, tabular = true).onVideo())
+    val style = Type.style(14.sp, FontWeight.SemiBold, tabular = true).onVideo()
+    Column(modifier.clearGlass({ 18.dp }, Color(0x17101620))
+        .padding(horizontal = 14.dp, vertical = 7.dp)) {
+        if (s != null) BasicText(stringResource(R.string.stream_pinned_format,
+            format(s.renderedFps, 0), format(s.networkMs, 0), format(s.lossPercent, 1)), style = style)
+        if (host.trafficPinned) BasicText(
+            stringResource(R.string.island_traffic) + "  " + receiveRate(host.receiveMbps), style = style)
+    }
 }
 
 @Composable

@@ -1,0 +1,116 @@
+package com.limelight.binding.video;
+
+import android.annotation.TargetApi;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.view.SurfaceView;
+import android.view.View;
+import android.widget.FrameLayout;
+
+import static com.limelight.binding.video.LocalUpdatePacket.TILE;
+
+/** A transparent sibling below input controls. Never reads or replaces the video Surface. */
+@TargetApi(29)
+final class LocalUpdateLayer extends View {
+    private final SurfaceView video;
+    private final int width, height;
+    private final Paint paint = new Paint();
+    private final Rect src = new Rect(), dst = new Rect();
+    private Snapshot snapshot;
+    private DrawReceipt pending;
+
+    // Register before traversal so a single static update needs no second
+    // draw. A newer snapshot can replace an undrawn one, but cannot cancel
+    // confirmation for an earlier frame already submitted to RenderThread.
+    private final class DrawReceipt implements Runnable {
+        final Runnable callback;
+        boolean drawn;
+
+        DrawReceipt(Runnable callback) { this.callback = callback; }
+
+        @Override public void run() {
+            if (drawn && usable()) callback.run();
+        }
+    }
+    private int displayId, rotation;
+
+    static final class Snapshot {
+        final int sequence, base;
+        final int[] x, y;
+        final Bitmap atlas;
+
+        Snapshot(LocalUpdatePacket packet) {
+            sequence = packet.sequence;
+            base = packet.base;
+            x = packet.x;
+            y = packet.y;
+            atlas = x.length == 0 ? null : Bitmap.createBitmap(packet.pixels, TILE,
+                    TILE * x.length, Bitmap.Config.ARGB_8888);
+        }
+    }
+
+    LocalUpdateLayer(SurfaceView video, int width, int height) {
+        super(video.getContext());
+        this.video = video;
+        this.width = width;
+        this.height = height;
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        setFocusable(false);
+        setClickable(false);
+        paint.setFilterBitmap(false);
+        FrameLayout parent = (FrameLayout) video.getParent();
+        parent.addView(this, parent.indexOfChild(video) + 1, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    boolean bindDisplay() {
+        android.view.Display display = video.getDisplay();
+        if (display == null) return false;
+        displayId = display.getDisplayId();
+        rotation = display.getRotation();
+        return usable();
+    }
+
+    boolean usable() {
+        android.view.Display display = video.getDisplay();
+        return display != null && display.getDisplayId() == displayId && display.getRotation() == rotation &&
+                isShown() && isHardwareAccelerated() && video.isShown() &&
+                video.getHolder().getSurface().isValid() && video.getWidth() > 0 && video.getHeight() > 0;
+    }
+
+    void replace(Snapshot next, Runnable committed) {
+        if (next == null && snapshot == null && committed == null && pending == null) return;
+        snapshot = next;
+        pending = committed == null ? null : new DrawReceipt(committed);
+        if (pending != null) getViewTreeObserver().registerFrameCommitCallback(pending);
+        invalidate();
+    }
+
+    void remove() {
+        if (getParent() != null) ((FrameLayout) getParent()).removeView(this);
+    }
+
+    @Override protected void onDraw(Canvas canvas) {
+        if (!canvas.isHardwareAccelerated() || !usable()) return;
+        if (snapshot != null && snapshot.atlas != null) {
+            int save = canvas.save();
+            canvas.translate(video.getLeft() - getLeft(), video.getTop() - getTop());
+            canvas.concat(video.getMatrix());
+            canvas.scale((float) video.getWidth() / width, (float) video.getHeight() / height);
+            canvas.clipRect(0, 0, width, height);
+            for (int i = 0; i < snapshot.x.length; i++) {
+                int x = snapshot.x[i], y = snapshot.y[i];
+                src.set(0, i * TILE, TILE, (i + 1) * TILE);
+                dst.set(x, y, x + TILE, y + TILE);
+                canvas.drawBitmap(snapshot.atlas, src, dst, paint);
+            }
+            canvas.restoreToCount(save);
+        }
+        if (pending != null) {
+            pending.drawn = true;
+            pending = null;
+        }
+    }
+}

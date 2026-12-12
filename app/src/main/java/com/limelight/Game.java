@@ -483,6 +483,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                 willStreamHdr,
                 glPrefs.glRenderer,
                 next);
+        decoderRenderer.setLocalUpdateTarget(streamView);
 
         if (!decoderRenderer.isAvcSupported()) {
             showStreamError(next, getString(R.string.conn_error_title),
@@ -650,6 +651,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        if (decoderRenderer != null) decoderRenderer.resetLocalUpdates();
 
         // Set requested orientation for possible new screen size
         setPreferredOrientationForCurrentDisplay();
@@ -2800,6 +2802,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
             lastDecoder = old.decoder;
         }
         old.retired = true;
+        if (old.decoder != null) old.decoder.stopLocalUpdates();
         closeVirtualControllerEditor();
         updatePipAutoEnter();
         UiHelper.notifyStreamEnded(this);
@@ -2988,6 +2991,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         }
         if (applyingSuperScreen) return;
         applyingSuperScreen = true;
+        if (decoderRenderer != null) decoderRenderer.resetLocalUpdates();
         NvConnection connection = conn;
         Point size = getClientDesktopSize();
         new Thread(() -> {
@@ -3228,6 +3232,10 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
             if (!retired && controllers != null) controllers.handleSetControllerLED(controllerNumber, r, g, b);
         }
 
+        @Override public void onReceiveRate(float mbps) {
+            dispatch(() -> overlay.updateReceiveRate(mbps));
+        }
+
         @Override public void onStreamTelemetry(StreamTelemetry telemetry) {
             dispatch(() -> overlay.updateStats(telemetry));
         }
@@ -3276,6 +3284,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
         surfaceReady = holder.getSurface().isValid();
+        if (decoderRenderer != null) decoderRenderer.resetLocalUpdates();
         StreamAttempt session = attempt;
         if (session != null && session.waitingForOrientation == getResources().getConfiguration().orientation) {
             session.waitingForOrientation = Configuration.ORIENTATION_UNDEFINED;
