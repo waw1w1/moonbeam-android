@@ -191,14 +191,18 @@ Java_com_limelight_nvstream_jni_MoonBridge_sendLocalUpdateStatus(JNIEnv* env, jc
         uint64_t now = PltGetMillis();
         bool retry = lastApplied == (uint32_t)seq;
         lastApplied = (uint32_t)seq;
-        if (now >= nextReliableAck && peer->channelCount > LOCAL_RETRY_CHANNEL &&
-                (retry || localThrottle() <= 24) && controlChannelHasRoom(LOCAL_RETRY_CHANNEL, 1)) {
-            channel = LOCAL_RETRY_CHANNEL;
-            nextReliableAck = now + 32;
-        }
-        else {
-            channel = LOCAL_FAST_CHANNEL;
-            flags = ENET_PACKET_FLAG_UNSEQUENCED;
+        channel = LOCAL_FAST_CHANNEL;
+        flags = ENET_PACKET_FLAG_UNSEQUENCED;
+        if (now >= nextReliableAck && peer->channelCount > LOCAL_RETRY_CHANNEL) {
+            bool throttled = localThrottle() <= 24;
+            // At 65–75 Hz the previous ACK can still be in flight after a
+            // 14 ms RTT. Allow one overlapping V3 ACK, never wait for a slot.
+            bool rapid = localUpdateVersion == 3 && throttled;
+            if ((retry || throttled) && controlChannelHasRoom(LOCAL_RETRY_CHANNEL, rapid ? 2 : 1)) {
+                channel = LOCAL_RETRY_CHANNEL;
+                flags = ENET_PACKET_FLAG_RELIABLE;
+                nextReliableAck = now + (rapid ? 12 : 32);
+            }
         }
     }
     else {
