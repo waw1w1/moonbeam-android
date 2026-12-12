@@ -220,7 +220,7 @@ class DemoStreamActivity : ComponentActivity(), StreamOverlayHost.Callbacks {
                 "FORCE_H264" -> "H.264"
                 "FORCE_AV1" -> "AV1"
                 else -> "HEVC"
-            },
+            }, Float.NaN,
         ))
         overlay.updateConnectionPoor(scene == DemoStreamScene.NETWORK)
     }

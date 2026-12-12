@@ -250,9 +250,12 @@ class StreamOverlayHost private constructor(
         val s = lastStats
         alert = when {
             poor || (s != null && (s.lossPercent > 1f || s.jitterMs > 10f)) -> StreamAlert.NETWORK
-            s == null -> StreamAlert.NONE
+            s == null || (s.receivedFps == 0f && s.renderedFps == 0f) -> StreamAlert.NONE
             s.decodeMs > 10f || s.receivedFps - s.renderedFps > 10f -> StreamAlert.DECODE
-            s.hostMs > 12f || (diagnosticTargetFps > 0 && s.receivedFps < diagnosticTargetFps * 0.85f) -> StreamAlert.HOST
+            // A local-update host may intentionally send sparse video or just
+            // a base frame. Keep measured encode/decode and network warnings.
+            s.hostMs > 12f || (!s.localUpdatesPerSecond.isFinite() &&
+                diagnosticTargetFps > 0 && s.receivedFps < diagnosticTargetFps * 0.85f) -> StreamAlert.HOST
             else -> StreamAlert.NONE
         }
         val duration = when (alert) {

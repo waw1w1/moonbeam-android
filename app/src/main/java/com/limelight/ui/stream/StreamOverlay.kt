@@ -143,6 +143,9 @@ private fun PinnedStats(host: StreamOverlayHost, modifier: Modifier) {
         .padding(horizontal = 14.dp, vertical = 7.dp)) {
         if (s != null) BasicText(stringResource(R.string.stream_pinned_format,
             format(s.renderedFps, 0), format(s.networkMs, 0), format(s.lossPercent, 1)), style = style)
+        if (s != null && s.localUpdatesPerSecond.isFinite()) BasicText(
+            stringResource(R.string.island_local_updates) + "  " +
+                stringResource(R.string.island_local_rate, format(s.localUpdatesPerSecond, 0)), style = style)
         if (host.trafficPinned) BasicText(
             stringResource(R.string.island_traffic) + "  " + receiveRate(host.receiveMbps), style = style)
     }

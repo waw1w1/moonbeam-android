@@ -25,6 +25,8 @@
     <string name="island_loss">Frame loss</string>
     <string name="island_bitrate_configured">Bitrate (configured)</string>
     <string name="island_pin">Pin readings at the top left</string>
+    <string name="island_local_updates">Local updates</string>
+    <string name="island_local_rate">%1$s/s</string>
     <string name="island_traffic">Live stream traffic</string>
     <string name="island_pin_traffic">Include live stream traffic</string>
     <string name="island_ms_unit">ms</string>

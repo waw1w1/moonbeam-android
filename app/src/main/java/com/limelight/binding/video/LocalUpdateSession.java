@@ -14,6 +14,8 @@ import com.limelight.nvstream.jni.MoonBridge;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.DataFormatException;
 
 import static com.limelight.binding.video.LocalUpdatePacket.newer;
@@ -30,6 +32,11 @@ final class LocalUpdateSession {
     private final int width, height;
     private final long[] timestamps = new long[128];
     private final int[] frames = new int[128];
+    private final AtomicInteger drawn = new AtomicInteger();
+    private final AtomicReference<Snapshot> pendingUi = new AtomicReference<>();
+    private final LocalUpdateStats stats;
+    private final long[] recordedNs;
+    private long queuedNs;
     private int cursor;
     private volatile boolean closed, ready, hdr;
     private volatile int generation;
@@ -51,8 +58,30 @@ final class LocalUpdateSession {
         this.video = video;
         this.width = width;
         this.height = height;
+        stats = MoonBridge.canSendLocalUpdateStats() ? new LocalUpdateStats() : null;
+        recordedNs = stats == null ? null : new long[timestamps.length];
         thread.start();
         worker = new Handler(thread.getLooper());
+    }
+
+    void drawn() { drawn.incrementAndGet(); }
+
+    void committed(long receivedNs) {
+        if (stats != null) stats.patches.add(System.nanoTime() - receivedNs);
+    }
+
+    void replaced() {
+        if (stats != null) stats.replaced.incrementAndGet();
+    }
+
+    // Keep the local UI independent of the host's diagnostic capability.
+    int takeDrawn() {
+        int count = drawn.getAndSet(0);
+        return count > 0 || (ready && !closed) ? count : -1;
+    }
+
+    void reportStats(int windowMs, int count) {
+        if (stats != null) MoonBridge.sendLocalUpdateStats(stats.snapshot(windowMs, Math.max(0, count)));
     }
 
     // Record the same unique timestamp handed to MediaCodec. Decoder drops
@@ -61,12 +90,18 @@ final class LocalUpdateSession {
         int slot = cursor++ & 127;
         timestamps[slot] = pts;
         frames[slot] = frame;
+        if (stats != null) recordedNs[slot] = System.nanoTime();
     }
 
-    private synchronized int lookup(long pts) {
+    private synchronized int lookup(long pts, long renderNs) {
         for (int i = 1; i <= frames.length; i++) {
             int slot = (cursor - i) & 127;
-            if (timestamps[slot] == pts) return frames[slot];
+            if (timestamps[slot] == pts) {
+                int frame = frames[slot];
+                if (stats != null && frame != 0 && (displayed == 0 || newer(frame, displayed)))
+                    stats.video.add(renderNs - recordedNs[slot]);
+                return frame;
+            }
             if (timestamps[slot] < pts) break;
         }
         return 0;
@@ -80,9 +115,9 @@ final class LocalUpdateSession {
         }
     }
 
-    void rendered(long pts) {
+    void rendered(long pts, long renderNs) {
         if (closed || hdr) return;
-        int frame = lookup(pts);
+        int frame = lookup(pts, renderNs);
         if (frame == 0) {
             if (ready) reset();
             return;
@@ -92,7 +127,7 @@ final class LocalUpdateSession {
         displayed = frame;
         if (layer == null) {
             if (!video.isAttachedToWindow() || !video.isHardwareAccelerated()) return;
-            layer = new LocalUpdateLayer(video, width, height);
+            layer = new LocalUpdateLayer(video, width, height, this);
             video.addOnLayoutChangeListener(layout);
         }
         if (current != null) {
@@ -120,6 +155,7 @@ final class LocalUpdateSession {
             future = null;
             main.removeCallbacks(baseTimeout);
             if (next.base == frame) show(next);
+            else replaced();
         }
     }
 
@@ -138,13 +174,23 @@ final class LocalUpdateSession {
 
     // Coalesce before decompression and again before delivery to the UI.
     synchronized void receive(byte[] data) {
+        long receivedNs = stats == null ? 0 : System.nanoTime();
+        if (stats != null) stats.received.incrementAndGet();
         if (closed || !ready) return;
         int base = data.length >= 12 ? ByteBuffer.wrap(data).getInt(8) : 0;
-        if (base != 0 && newer(displayed, base)) return;
+        if (base != 0 && newer(displayed, base)) {
+            replaced();
+            return;
+        }
         if (queued != null && data.length >= 8 && queued.length >= 8 &&
-                !newer(sequence(data), sequence(queued))) return;
+                !newer(sequence(data), sequence(queued))) {
+            if (sequence(data) != sequence(queued)) replaced();
+            return;
+        }
         if (queued == null) worker.post(decode);
+        else replaced();
         queued = data;
+        queuedNs = receivedNs;
     }
 
     private static int sequence(byte[] data) {
@@ -154,31 +200,42 @@ final class LocalUpdateSession {
     private final Runnable decode = this::decodeNext;
     private void decodeNext() {
         byte[] packet;
+        long receivedNs;
         int epoch;
         synchronized (this) {
             packet = queued;
+            receivedNs = queuedNs;
             queued = null;
             epoch = generation;
         }
         if (packet == null || closed || !ready) return;
         try {
             LocalUpdatePacket parsed = LocalUpdatePacket.decode(packet, width, height);
-            if (newer(displayed, parsed.base)) return;
+            if (newer(displayed, parsed.base)) {
+                replaced();
+                return;
+            }
             if (parsed.sequence == applied && parsed.base == displayed) {
                 int sequence = parsed.sequence, base = parsed.base;
                 if (epoch == generation && ready && !closed)
-                    MoonBridge.sendLocalUpdateStatus(APPLIED, sequence, base, width, height);
+                    sendNow(APPLIED, sequence, base);
                 return;
             }
             // An older datagram may have arrived while the newer one was
             // inflating. Never evict its pending UI delivery in that case.
             if (decodedSequence != 0 && parsed.sequence != decodedSequence &&
-                    !newer(parsed.sequence, decodedSequence)) return;
+                    !newer(parsed.sequence, decodedSequence)) {
+                replaced();
+                return;
+            }
             decodedSequence = parsed.sequence;
-            Snapshot update = new Snapshot(parsed);
+            Snapshot update = new Snapshot(parsed, receivedNs);
+            Snapshot previous = pendingUi.getAndSet(update);
+            if (previous != null && previous.sequence != update.sequence) replaced();
             main.removeCallbacksAndMessages(decode);
             main.postAtTime(() -> {
-                if (epoch == generation && ready && !closed) accept(update);
+                if (pendingUi.compareAndSet(update, null) && epoch == generation && ready && !closed)
+                    accept(update);
             }, decode, SystemClock.uptimeMillis());
         } catch (DataFormatException | RuntimeException | OutOfMemoryError error) {
             main.post(() -> {
@@ -188,13 +245,17 @@ final class LocalUpdateSession {
     }
 
     private void accept(Snapshot update) {
-        if (newer(displayed, update.base)) return;
+        if (newer(displayed, update.base)) {
+            replaced();
+            return;
+        }
         if (update.sequence == applied && update.base == displayed) {
             send(APPLIED, applied, displayed);
             return;
         }
         if (latest != 0 && !newer(update.sequence, latest)) return;
         latest = update.sequence;
+        if (future != null) replaced();
         if (update.base == displayed) {
             future = null;
             main.removeCallbacks(baseTimeout);
@@ -235,8 +296,17 @@ final class LocalUpdateSession {
         int epoch = generation;
         worker.post(() -> {
             if (status == RESET || (!closed && epoch == generation))
-                MoonBridge.sendLocalUpdateStatus(status, sequence, frame, width, height);
+                sendNow(status, sequence, frame);
         });
+    }
+
+    private void sendNow(int status, int sequence, int frame) {
+        if (stats != null) {
+            if (status == APPLIED) stats.applied.incrementAndGet();
+            else if (status == READY) stats.ready.incrementAndGet();
+            else stats.resets.incrementAndGet();
+        }
+        MoonBridge.sendLocalUpdateStatus(status, sequence, frame, width, height);
     }
 
     void setHdr(boolean enabled) {

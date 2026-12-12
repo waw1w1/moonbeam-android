@@ -21,11 +21,13 @@ static bool decryptWithLocalUpdates(PPLT_CRYPTO_CONTEXT ctx, int algorithm, int 
         unsigned char* key, int keyLength, unsigned char* iv, int ivLength,
         unsigned char* tag, int tagLength, unsigned char* input, int inputLength,
         unsigned char* output, int* length);
+#define isControlDataInTransit upstreamControlDataInTransit
 #define recv receiveControlTcp
 #define PltDecryptMessage decryptWithLocalUpdates
 #include "moonlight-common-c/src/ControlStream.c"
 #undef PltDecryptMessage
 #undef recv
+#undef isControlDataInTransit
 #include <jni.h>
 
 // ENet counts complete UDP datagrams before unpacking any commands. This
@@ -81,20 +83,62 @@ Java_com_limelight_nvstream_jni_MoonBridge_sendTelemetry(JNIEnv* env, jclass cla
     }
 }
 
-static bool repairAdvertised, feedbackAdvertised, localUpdatesAdvertised;
+static bool repairAdvertised, feedbackAdvertised, localUpdatesAdvertised, localStatsAdvertised;
+
+// These channels are in the reserved range below CTRL_CHANNEL_GAMEPAD_BASE.
+#define LOCAL_STATE_CHANNEL  0x0C
+#define LOCAL_FAST_CHANNEL   0x0D
+#define LOCAL_RETRY_CHANNEL  0x0E
+#define LOCAL_STATS_CHANNEL  0x0F
+
+// Only the local update worker chooses the ACK route during a session.
+static uint32_t lastApplied;
+static uint64_t nextReliableAck;
 
 JNIEXPORT void JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_setVideoExtensions(JNIEnv* env, jclass clazz,
-        jboolean enabled, jboolean feedback, jboolean localUpdates) {
+        jboolean enabled, jboolean feedback, jboolean localUpdates, jboolean localStats) {
     // Set under MoonBridge's connection lock before native threads start.
     repairAdvertised = enabled;
     feedbackAdvertised = feedback;
     localUpdatesAdvertised = localUpdates;
+    localStatsAdvertised = localStats;
+    lastApplied = 0;
+    nextReliableAck = 0;
 }
 
 static bool localUpdatesAvailable(void) {
     return localUpdatesAdvertised && IS_SUNSHINE() && encryptedControlStream &&
            (EncryptionFeaturesEnabled & SS_ENC_CONTROL_V2) && peer != NULL;
+}
+
+// InputStream waits for reliable traffic before injecting UTF-8 text. A
+// stream of status packets must never extend that keyboard ordering barrier.
+bool isControlDataInTransit(void) {
+    if (!localUpdatesAvailable()) return upstreamControlDataInTransit();
+    bool pending = false;
+    PltLockMutex(&enetMutex);
+    if (peer->state == ENET_PEER_STATE_CONNECTED && peer->reliableDataInTransit) {
+        ENetList* list = &peer->sentReliableCommands;
+        for (ENetListIterator it = enet_list_begin(list); it != enet_list_end(list); it = enet_list_next(it)) {
+            ENetOutgoingCommand* cmd = (ENetOutgoingCommand*)it;
+            uint8_t channel = cmd->command.header.channelID;
+            if (cmd->packet && channel != LOCAL_STATE_CHANNEL && channel != LOCAL_RETRY_CHANNEL &&
+                channel != LOCAL_STATS_CHANNEL) {
+                pending = true;
+                break;
+            }
+        }
+    }
+    PltUnlockMutex(&enetMutex);
+    return pending;
+}
+
+static uint32_t localThrottle(void) {
+    PltLockMutex(&enetMutex);
+    uint32_t value = peer && peer->state == ENET_PEER_STATE_CONNECTED ? peer->packetThrottle : UINT32_MAX;
+    PltUnlockMutex(&enetMutex);
+    return value;
 }
 
 void bridgeLocalUpdate(const unsigned char* payload, int length);
@@ -124,14 +168,56 @@ JNIEXPORT void JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_sendLocalUpdateStatus(JNIEnv* env, jclass clazz,
         jint status, jint seq, jint frame, jint width, jint height) {
     if (!localUpdatesAvailable() || status < 1 || status > 3) return;
-    const uint8_t channel = 0x0C;
     uint32_t fields[] = { BE32(1), BE32((uint32_t)status), BE32((uint32_t)seq),
                           BE32((uint32_t)frame), BE32((uint32_t)width), BE32((uint32_t)height) };
-    if (controlChannelHasRoom(channel, 3) &&
-        sendMessageEnet(0x5515, sizeof(fields), fields, channel,
-                        status == 3 ? ENET_PACKET_FLAG_RELIABLE : ENET_PACKET_FLAG_UNSEQUENCED, true)) {
-        flushInputOnControlStream();
+    uint8_t channel = LOCAL_STATE_CHANNEL;
+    uint32_t flags = ENET_PACKET_FLAG_RELIABLE;
+    if (status == 2) {
+        // An already applied sequence arriving again is the host retrying
+        // its final snapshot. Upgrade one ACK, never delay or duplicate it.
+        uint64_t now = PltGetMillis();
+        bool retry = lastApplied == (uint32_t)seq;
+        lastApplied = (uint32_t)seq;
+        if (now >= nextReliableAck && peer->channelCount > LOCAL_RETRY_CHANNEL &&
+                (retry || localThrottle() <= 24) && controlChannelHasRoom(LOCAL_RETRY_CHANNEL, 1)) {
+            channel = LOCAL_RETRY_CHANNEL;
+            nextReliableAck = now + 32;
+        }
+        else {
+            channel = LOCAL_FAST_CHANNEL;
+            flags = ENET_PACKET_FLAG_UNSEQUENCED;
+        }
     }
+    else {
+        // Keep READY and RESET ordered. Reserve a second slot for RESET.
+        if (!controlChannelHasRoom(channel, status == 3 ? 2 : 1)) return;
+        if (status == 3) lastApplied = 0;
+    }
+    // Batch=true bypasses the reliable sender's optional 10 ms wait.
+    if (sendMessageEnet(0x5515, sizeof(fields), fields, channel, flags, true))
+        flushInputOnControlStream();
+}
+
+static bool localStatsAvailable(void) {
+    return localStatsAdvertised && localUpdatesAvailable() && peer->channelCount > LOCAL_STATS_CHANNEL;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_canSendLocalUpdateStats(JNIEnv* env, jclass clazz) {
+    return localStatsAvailable();
+}
+
+JNIEXPORT void JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_sendLocalUpdateStats(JNIEnv* env, jclass clazz, jintArray sample) {
+    if (!localStatsAvailable() || (*env)->GetArrayLength(env, sample) != 16 ||
+        !controlChannelHasRoom(LOCAL_STATS_CHANNEL, 1)) return;
+    jint values[16];
+    (*env)->GetIntArrayRegion(env, sample, 0, 16, values);
+    uint32_t fields[16];
+    for (unsigned i = 0; i < 16; i++) fields[i] = BE32((uint32_t)values[i]);
+    fields[9] = BE32(localThrottle());
+    if (sendMessageEnet(0x5516, sizeof(fields), fields, LOCAL_STATS_CHANNEL, ENET_PACKET_FLAG_RELIABLE, true))
+        flushInputOnControlStream();
 }
 
 bool networkFeedbackAvailable(void) {

@@ -15,6 +15,7 @@ import static com.limelight.binding.video.LocalUpdatePacket.TILE;
 @TargetApi(29)
 final class LocalUpdateLayer extends View {
     private final SurfaceView video;
+    private final LocalUpdateSession session;
     private final int width, height;
     private final Paint paint = new Paint();
     private final Rect src = new Rect(), dst = new Rect();
@@ -26,22 +27,30 @@ final class LocalUpdateLayer extends View {
     // confirmation for an earlier frame already submitted to RenderThread.
     private final class DrawReceipt implements Runnable {
         final Runnable callback;
+        final long receivedNs;
         boolean drawn;
 
-        DrawReceipt(Runnable callback) { this.callback = callback; }
+        DrawReceipt(Runnable callback) {
+            this.callback = callback;
+            receivedNs = snapshot == null ? 0 : snapshot.receivedNs;
+        }
 
         @Override public void run() {
-            if (drawn && usable()) callback.run();
+            if (!drawn) return;
+            if (receivedNs != 0) session.committed(receivedNs);
+            if (usable()) callback.run();
         }
     }
     private int displayId, rotation;
 
     static final class Snapshot {
         final int sequence, base;
+        final long receivedNs;
         final int[] x, y;
         final Bitmap atlas;
 
-        Snapshot(LocalUpdatePacket packet) {
+        Snapshot(LocalUpdatePacket packet, long receivedNs) {
+            this.receivedNs = receivedNs;
             sequence = packet.sequence;
             base = packet.base;
             x = packet.x;
@@ -51,8 +60,9 @@ final class LocalUpdateLayer extends View {
         }
     }
 
-    LocalUpdateLayer(SurfaceView video, int width, int height) {
+    LocalUpdateLayer(SurfaceView video, int width, int height, LocalUpdateSession session) {
         super(video.getContext());
+        this.session = session;
         this.video = video;
         this.width = width;
         this.height = height;
@@ -82,6 +92,7 @@ final class LocalUpdateLayer extends View {
 
     void replace(Snapshot next, Runnable committed) {
         if (next == null && snapshot == null && committed == null && pending == null) return;
+        if (pending != null && snapshot != null) session.replaced();
         snapshot = next;
         pending = committed == null ? null : new DrawReceipt(committed);
         if (pending != null) getViewTreeObserver().registerFrameCommitCallback(pending);
@@ -109,6 +120,7 @@ final class LocalUpdateLayer extends View {
             canvas.restoreToCount(save);
         }
         if (pending != null) {
+            if (snapshot != null) session.drawn();
             pending.drawn = true;
             pending = null;
         }

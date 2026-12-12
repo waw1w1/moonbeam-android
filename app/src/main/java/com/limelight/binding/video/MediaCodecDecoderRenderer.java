@@ -101,13 +101,16 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     }
 
     private TelemetryWindow telemetry;
+    private boolean reportVideo;
+    private String decoderName;
     private Thread reporter;
     private boolean reportRepair;
 
     @Override
     public void setTelemetryEnabled(boolean enabled, boolean repairEnabled) {
         reportRepair = repairEnabled;
-        telemetry = enabled ? new TelemetryWindow(SystemClock::uptimeMillis) : null;
+        reportVideo = enabled;
+        telemetry = enabled || telemetryListener != null ? new TelemetryWindow(SystemClock::uptimeMillis) : null;
     }
 
     private void reportTelemetry() {
@@ -130,11 +133,16 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             if (telemetryListener != null && now > sampledAt) {
                 telemetryListener.onReceiveRate(received * 0.008f / (now - sampledAt));
             }
-            sampledAt = now;
+            LocalUpdateSession updates = localUpdates;
+            int drawn = updates == null ? -1 : updates.takeDrawn();
             if (telemetry != null) {
-                byte[] payload = telemetry.snapshot(MoonBridge.getEstimatedRttInfo());
-                if (!stopping) MoonBridge.sendTelemetry(payload);
+                TelemetryWindow.Sample sample = telemetry.snapshot(MoonBridge.getEstimatedRttInfo(),
+                        drawn, initialWidth, initialHeight, decoderName);
+                if (telemetryListener != null && !stopping) telemetryListener.onStreamTelemetry(sample.ui);
+                if (reportVideo && !stopping) MoonBridge.sendTelemetry(sample.payload);
             }
+            if (updates != null && !stopping) updates.reportStats((int)Math.max(1, now - sampledAt), drawn);
+            sampledAt = now;
             if (reportRepair && !stopping) MoonBridge.sendRepairStats(sequence++);
             if (SystemClock.uptimeMillis() >= deadline + 1000) deadline = SystemClock.uptimeMillis();
         }
@@ -177,7 +185,6 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private static final int EXCEPTION_REPORT_DELAY_MS = 3000;
 
     private VideoStats activeWindowVideoStats;
-    private VideoStats lastWindowVideoStats;
     private VideoStats globalVideoStats;
 
     private long lastTimestampUs;
@@ -323,7 +330,6 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         this.telemetryListener = telemetryListener;
 
         this.activeWindowVideoStats = new VideoStats();
-        this.lastWindowVideoStats = new VideoStats();
         this.globalVideoStats = new VideoStats();
 
         avcDecoder = findAvcDecoder();
@@ -559,7 +565,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private boolean tryConfigureDecoder(MediaCodecInfo selectedDecoderInfo, MediaFormat format, boolean throwOnCodecError) {
         boolean configured = false;
         try {
-            videoDecoder = MediaCodec.createByCodecName(selectedDecoderInfo.getName());
+            decoderName = selectedDecoderInfo.getName();
+            videoDecoder = MediaCodec.createByCodecName(decoderName);
             configureAndStartDecoder(format);
             LimeLog.info("Using codec " + selectedDecoderInfo.getName() + " for hardware decoding " + format.getString(MediaFormat.KEY_MIME));
             configured = true;
@@ -691,7 +698,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                         // cannot safely identify the current visible surface.
                         long age = System.nanoTime() - renderTimeNanos;
                         if (renderTimeNanos <= 0 || age > 80_000_000L) updates.reset();
-                        else updates.rendered(presentationTimeUs);
+                        else updates.rendered(presentationTimeUs, renderTimeNanos);
                     }
                     if (USE_FRAME_RENDER_TIME) {
                         long delta = (renderTimeNanos / 1000000L) - (presentationTimeUs / 1000);
@@ -1463,42 +1470,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         lastFrameNumber = frameNumber;
 
-        // Flip stats windows roughly every second
+        // Session totals remain decoder-owned. The overlay and 0x5510 tick
+        // independently of video arrivals, including during a static desktop.
         if (SystemClock.uptimeMillis() >= activeWindowVideoStats.measurementStartTimestamp + 1000) {
-            if (telemetryListener != null) {
-                VideoStats lastTwo = new VideoStats();
-                lastTwo.add(lastWindowVideoStats);
-                lastTwo.add(activeWindowVideoStats);
-                VideoStatsFps fps = lastTwo.getFps();
-                String decoder;
-
-                if ((videoFormat & MoonBridge.VIDEO_FORMAT_MASK_H264) != 0) {
-                    decoder = avcDecoder.getName();
-                } else if ((videoFormat & MoonBridge.VIDEO_FORMAT_MASK_H265) != 0) {
-                    decoder = hevcDecoder.getName();
-                } else if ((videoFormat & MoonBridge.VIDEO_FORMAT_MASK_AV1) != 0) {
-                    decoder = av1Decoder.getName();
-                } else {
-                    decoder = "(unknown)";
-                }
-
-                float decodeTimeMs = (float)lastTwo.decoderTimeMs / lastTwo.totalFramesReceived;
-                long rttInfo = MoonBridge.getEstimatedRttInfo();
-                float hostMs = lastTwo.framesWithHostProcessingLatency > 0 ?
-                        (float) lastTwo.totalHostProcessingLatency / (10 * lastTwo.framesWithHostProcessingLatency) : Float.NaN;
-                float lossPercent = lastTwo.totalFrames > 0 ?
-                        100f * lastTwo.framesLost / lastTwo.totalFrames : Float.NaN;
-                telemetryListener.onStreamTelemetry(new StreamTelemetry(hostMs,
-                        rttInfo == -1 ? Float.NaN : (int) (rttInfo >> 32),
-                        rttInfo == -1 ? Float.NaN : (int) rttInfo,
-                        lastTwo.totalFramesReceived > 0 ? decodeTimeMs : Float.NaN,
-                        fps.receivedFps, fps.renderedFps, lossPercent,
-                        fps.renderedFps > 0 ? 1000f / fps.renderedFps : Float.NaN,
-                        initialWidth, initialHeight, decoder));
-            }
-
             globalVideoStats.add(activeWindowVideoStats);
-            lastWindowVideoStats.copy(activeWindowVideoStats);
             activeWindowVideoStats.clear();
             activeWindowVideoStats.measurementStartTimestamp = SystemClock.uptimeMillis();
         }
@@ -1725,7 +1700,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         activeWindowVideoStats.totalHostProcessingLatency += frameHostProcessingLatency;
 
         activeWindowVideoStats.totalFramesReceived++;
-        if (telemetry != null) telemetry.received();
+        if (telemetry != null) telemetry.received(frameHostProcessingLatency);
         activeWindowVideoStats.totalFrames++;
 
         if (!FRAME_RENDER_TIME_ONLY) {

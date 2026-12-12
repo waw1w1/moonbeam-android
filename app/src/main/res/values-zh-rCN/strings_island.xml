@@ -25,6 +25,8 @@
     <string name="island_loss">丢帧</string>
     <string name="island_bitrate_configured">码率（设定值）</string>
     <string name="island_pin">把读数钉在左上角</string>
+    <string name="island_local_updates">局部更新</string>
+    <string name="island_local_rate">%1$s 次/秒</string>
     <string name="island_traffic">实时串流流量</string>
     <string name="island_pin_traffic">钉选实时串流流量</string>
     <string name="island_ms_unit">ms</string>

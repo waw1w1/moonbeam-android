@@ -227,6 +227,10 @@ private fun StatusPage(host: StreamOverlayHost) {
         if (host.alert == StreamAlert.NONE) Palette.VideoInk else severity)
     Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Metric(stringResource(R.string.island_fps), stringResource(R.string.island_fps_detail, received, rendered))
+        if (stats != null && stats.localUpdatesPerSecond.isFinite()) {
+            Metric(stringResource(R.string.island_local_updates),
+                stringResource(R.string.island_local_rate, reading(stats.localUpdatesPerSecond, whole = true)))
+        }
         Metric(stringResource(R.string.island_loss), stringResource(R.string.island_percent, loss))
         val picture = if (stats != null && stats.width > 0 && stats.height > 0) {
             val decoder = stats.decoder.orEmpty()
