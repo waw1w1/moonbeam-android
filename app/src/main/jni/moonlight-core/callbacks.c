@@ -190,6 +190,8 @@ invalid:
     return NULL;
 }
 
+void feedbackSubmitted(uint32_t frame);
+
 int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     JNIEnv* env = GetThreadEnv();
     int ret;
@@ -225,6 +227,7 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
                                        decodeUnit->frameNumber, decodeUnit->frameType, (jchar)decodeUnit->frameHostProcessingLatency,
                                        (jlong)decodeUnit->receiveTimeUs, (jlong)decodeUnit->enqueueTimeUs);
     CurrentPicture = NULL;
+    if (ret == DR_OK && !(*env)->ExceptionCheck(env)) feedbackSubmitted(decodeUnit->frameNumber);
     if ((*env)->ExceptionCheck(env)) {
         // We will crash here
         (*JVM)->DetachCurrentThread(JVM);

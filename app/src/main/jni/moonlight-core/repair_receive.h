@@ -148,9 +148,17 @@ static int receiveRepairDatagram(PRTP_VIDEO_QUEUE q, SOCKET s, char* data, int s
 }
 
 static int receiveWithRepair(PRTP_VIDEO_QUEUE q, SOCKET s, char* data, int size, bool useSelect) {
-    if (!repair.enabled) return recvUdpSocket(s, data, size, useSelect);
-    if (videoRx.lastExitUs) videoRx.outsideUs += PltGetMicroseconds() - videoRx.lastExitUs;
-    int result = receiveRepairDatagram(q, s, data, size);
-    videoRx.lastExitUs = PltGetMicroseconds();
+    int result;
+    if (repair.enabled) {
+        if (videoRx.lastExitUs) videoRx.outsideUs += PltGetMicroseconds() - videoRx.lastExitUs;
+        result = receiveRepairDatagram(q, s, data, size);
+        videoRx.lastExitUs = PltGetMicroseconds();
+    }
+    else result = recvUdpSocket(s, data, size, useSelect);
+    if (reporter.running && result >= 0) {
+        // UDP payload bytes, including encryption overhead, FEC and repeats.
+        if (result > 0) feedback.window.bytes += result;
+        feedbackPoll(PltGetMillis());
+    }
     return result;
 }

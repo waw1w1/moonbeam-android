@@ -41,12 +41,25 @@ Java_com_limelight_nvstream_jni_MoonBridge_sendTelemetry(JNIEnv* env, jclass cla
     }
 }
 
-static bool repairAdvertised;
+static bool repairAdvertised, feedbackAdvertised;
 
 JNIEXPORT void JNICALL
-Java_com_limelight_nvstream_jni_MoonBridge_setVideoRepairEnabled(JNIEnv* env, jclass clazz, jboolean enabled) {
+Java_com_limelight_nvstream_jni_MoonBridge_setVideoExtensions(JNIEnv* env, jclass clazz, jboolean enabled, jboolean feedback) {
     // Set under MoonBridge's connection lock before native threads start.
     repairAdvertised = enabled;
+    feedbackAdvertised = feedback;
+}
+
+bool networkFeedbackAvailable(void) {
+    return feedbackAdvertised && encryptedControlStream && IS_SUNSHINE() && peer != NULL;
+}
+
+void sendNetworkFeedback(const uint32_t fields[16]) {
+    const uint8_t channel = 0x0B;
+    if (networkFeedbackAvailable() && controlChannelHasRoom(channel, 2) &&
+        sendMessageEnet(0x5513, 64, fields, channel, ENET_PACKET_FLAG_RELIABLE, true)) {
+        flushInputOnControlStream();
+    }
 }
 
 bool videoRepairAvailable(void) {

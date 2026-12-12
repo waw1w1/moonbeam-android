@@ -47,8 +47,12 @@ static void* repairSenderLoop(void* unused) {
         if (retry && !takeRepair(&repairSender.retry, &request)) continue;
         if (PltGetMillis() >= request.deadline)
             atomic_fetch_add(&repairSender.expired, request.packets);
-        else if (!sendVideoRepairNow(request.bytes, retry, request.deadline))
-            atomic_fetch_add(&repairSender.refused, request.packets);
+        else {
+            uint64_t sent = PltGetMillis();
+            if (sendVideoRepairNow(request.bytes, retry, request.deadline))
+                feedbackRequested(request.bytes, sent);
+            else atomic_fetch_add(&repairSender.refused, request.packets);
+        }
     }
     return NULL;
 }

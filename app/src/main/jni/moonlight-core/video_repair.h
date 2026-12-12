@@ -40,7 +40,15 @@ void snapshotVideoRepair(uint32_t sequence, uint32_t fields[8]) {
 #define REPAIR_IDLE_RETENTION_MS 90
 
 static unsigned repairBudget(uint32_t rtt) {
-    return rtt >= REPAIR_MAX_WAIT_MS - 12 ? REPAIR_MAX_WAIT_MS : rtt + 12;
+    unsigned margin = 12;
+    if (reporter.running) {
+        uint32_t jitter = 0;
+        LiGetEstimatedRttInfo(NULL, &jitter);
+        // Preserve room for one retry on stable links. Do not extend the
+        // 42 ms ceiling on paths with high RTT variation.
+        margin = jitter >= 6 ? 20 : 8 + 2 * jitter;
+    }
+    return rtt >= REPAIR_MAX_WAIT_MS - margin ? REPAIR_MAX_WAIT_MS : rtt + margin;
 }
 
 // Single owner: VideoRecv. Keep the original packet allocation and queue entry.
@@ -51,7 +59,8 @@ typedef struct {
     uint8_t block, lastBlock, attempts, gapAttempts, rtt;
     bool requested, gapRequested;
     uint64_t gapRequestAt;
-    uint64_t seen[16], deadline, requestAt;
+    uint64_t seen[16], matched[16], deadline, requestAt;
+    unsigned highest;
     PRTPV_QUEUE_ENTRY first, last;
 } RepairGroup;
 
@@ -150,6 +159,11 @@ static uint64_t repairMask(unsigned bits) {
     return bits >= 64 ? UINT64_MAX : (UINT64_C(1) << bits) - 1;
 }
 
+static bool repairBeyondParity(const RepairGroup* g) {
+    unsigned holes = g->highest + 1 - g->count;
+    return holes > (unsigned)(g->span - g->data);
+}
+
 static uint64_t repairRetryAt(RepairGroup* g, uint64_t now) {
     // Prefer one RTT, but leave enough time for the second response.
     if (g->deadline <= now + g->rtt + 3) return g->deadline;
@@ -161,6 +175,7 @@ static uint64_t repairRetryAt(RepairGroup* g, uint64_t now) {
 // Advance the depacketizer exactly as on a normal timeout. Keep the hint
 // live during notifyFrameLost() so the same RFI is not transmitted twice.
 static void discardRepairFrame(PRTP_VIDEO_QUEUE q) {
+    if (reporter.running) feedbackFinish(false, q->currentFrameNumber);
     if (q->pendingFecBlockList.count) reportFinalFrameFecStatus(q);
     RtpvCleanupQueue(q);
     notifyFrameLost(q->currentFrameNumber, false);
@@ -210,7 +225,9 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
             // existing reordering mode to suppress speculative RFI until expiry.
             q->receivedOosData = true;
             q->lastOosFramePresentationTimestamp = (uint64_t)e->packet->timestamp * 1000 / PTS_DIVISOR;
-            accepted = RtpvAddPacket(q, e->packet, e->length, e) == RTPF_RET_QUEUED;
+            unsigned index = (uint16_t)(e->packet->sequenceNumber - g->base);
+            bool matched = index < g->data && (g->matched[index / 64] & (UINT64_C(1) << (index % 64)));
+            accepted = feedbackAdd(q, e->packet, e->length, e, matched) == RTPF_RET_QUEUED;
             if (!accepted) free(e->packet);
         }
         if (q->pendingFecBlockList.count && !repairStale(q, g->frame, g->block)) {
@@ -280,11 +297,15 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
             // Smaller margins lost recoverable groups under heavy return-path
             // loss. Keep small masks intact and trim only large excesses.
             unsigned budget = 3 * need + (g->attempts ? 12 : 10);
-            unsigned words = (g->data + 63) / 64;
+            unsigned limit = g->data;
+            if (reporter.running && !g->attempts && g->highest + 1 < g->data &&
+                repairBeyondParity(g) && i + 1 == repair.count)
+                limit = g->highest + 1; // Early NACK: exclude the unobserved tail.
+            unsigned words = (limit + 63) / 64;
             for (unsigned k = 0; k < words && budget; k++) {
                 unsigned word = g->attempts ? words - 1 - k : k;
                 unsigned j = word * 64;
-                uint64_t missing = repairMask(g->data - j) & ~g->seen[word];
+                uint64_t missing = repairMask(limit - j) & ~g->seen[word];
                 unsigned count = __builtin_popcountll(missing);
                 while (count > budget) {
                     if (g->attempts) missing &= missing - 1;
@@ -303,7 +324,7 @@ static int repairTick(PRTP_VIDEO_QUEUE q, uint64_t now) {
 }
 
 static int repairAdd(PRTP_VIDEO_QUEUE q, PRTP_PACKET p, int length, PRTPV_QUEUE_ENTRY e) {
-    if (!repair.enabled) return RtpvAddPacket(q, p, length, e);
+    if (!repair.enabled) return feedbackAdd(q, p, length, e, false);
     // Use the timestamp of this datagram, not the time decryption finished.
     uint64_t now = repair.haveArrival ? repair.arrivalMs : PltGetMillis();
     repair.haveArrival = false;
@@ -320,9 +341,12 @@ static int repairAdd(PRTP_VIDEO_QUEUE q, PRTP_PACKET p, int length, PRTPV_QUEUE_
     unsigned data = fec >> 22, index = (fec >> 12) & 1023;
     unsigned parity = (data * ((fec >> 4) & 255) + 99) / 100;
     uint16_t base = (uint16_t)(p->sequenceNumber - index);
-    if (!data || block > lastBlock || index >= data + parity ||
-        repairStale(q, frame, block) || isBefore16(p->sequenceNumber, q->nextContiguousSequenceNumber))
+    if (!data || block > lastBlock || index >= data + parity) return RTPF_RET_REJECTED;
+    bool matched = reporter.running && index < data && feedbackMatch(p->sequenceNumber, now);
+    if (repairStale(q, frame, block) || isBefore16(p->sequenceNumber, q->nextContiguousSequenceNumber)) {
+        if (matched) feedback.window.late++;
         return RTPF_RET_REJECTED;
+    }
 
     if (repair.passiveUntil) {
         if (frame != q->currentFrameNumber || block != q->multiFecCurrentBlockNumber) {
@@ -379,11 +403,22 @@ static int repairAdd(PRTP_VIDEO_QUEUE q, PRTP_PACKET p, int length, PRTPV_QUEUE_
     uint64_t bit = UINT64_C(1) << (index % 64);
     if (g->base != base || g->data != data || g->span != data + parity || g->lastBlock != lastBlock ||
         (g->seen[index / 64] & bit)) return RTPF_RET_REJECTED;
+    if (matched) g->matched[index / 64] |= bit;
     g->seen[index / 64] |= bit;
+    if (index > g->highest) g->highest = index;
     g->count++;
     if (!g->attempts && i + 1 == repair.count) {
         // Allow FEC a short quiet interval. Request immediately at the end of the block.
-        g->requestAt = now + (index + 1 == data + parity ? 0 : 3);
+        if (!reporter.running) g->requestAt = now + (index + 1 == data + parity ? 0 : 3);
+        else {
+            // When even all remaining parity cannot cover the holes, allow
+            // 1 ms for reordering. Later packets must not push this timer out.
+            if (g->highest + 1 == g->span) g->requestAt = now;
+            else if (repairBeyondParity(g)) {
+                if (g->requestAt > now + 1) g->requestAt = now + 1;
+            }
+            else g->requestAt = now + 3;
+        }
     }
     e->packet = p;
     e->length = length;

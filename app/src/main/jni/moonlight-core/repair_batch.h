@@ -47,6 +47,14 @@ static bool batchProbeExpired(void) {
 // Called only at the ordinary RtpvAddPacket site: after AES-GCM verification
 // (when negotiated), size checks and RTP byte-order conversion.
 static int addWithRepairBatch(PRTP_VIDEO_QUEUE q, PRTP_PACKET p, int length, PRTPV_QUEUE_ENTRY e) {
+    if (reporter.running) {
+        if (feedback.haveHighest && isBefore16(p->sequenceNumber, feedback.highest))
+            feedback.window.reordered++;
+        else {
+            feedback.highest = p->sequenceNumber;
+            feedback.haveHighest = true;
+        }
+    }
     if (!repair.passiveUntil || !repair.haveArrival || !videoRx.lastKernelUs ||
         !(p->header & FLAG_EXTENSION) || length < MAX_RTP_HEADER_SIZE + (int)sizeof(NV_VIDEO_PACKET)) {
         if (repairBatch.count) flushRepairBatch(q);
