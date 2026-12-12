@@ -43,9 +43,8 @@ public class NvConnection {
     private boolean telemetrySupported;
     private boolean videoRepairSupported;
     private boolean networkFeedbackSupported;
-    private boolean localUpdatesSupported;
+    private int localUpdateVersion;
     private boolean localUpdateStatsSupported;
-    private boolean adaptiveUpdatesSupported;
     private static final String PREVIOUS_STREAM_STOPPING = "The previous stream is still stopping";
     private static final int RECONNECT_RETRY_DELAY_MS = 250;
     // The retry budget includes the host's display setup and encoder probes once /resume is accepted.
@@ -285,9 +284,8 @@ public class NvConnection {
         context.isNvidiaServerSoftware = details.nvidiaServer;
         videoRepairSupported = h.supportsVideoRepair(serverInfo);
         networkFeedbackSupported = h.supportsNetworkFeedback(serverInfo);
-        localUpdatesSupported = h.supportsLocalUpdates(serverInfo);
-        localUpdateStatsSupported = localUpdatesSupported && h.supportsLocalUpdateStats(serverInfo);
-        adaptiveUpdatesSupported = localUpdatesSupported && h.supportsAdaptiveUpdates(serverInfo);
+        localUpdateVersion = h.localUpdateVersion(serverInfo);
+        localUpdateStatsSupported = localUpdateVersion != 0 && h.supportsLocalUpdateStats(serverInfo);
         telemetrySupported = h.supportsTelemetry(serverInfo);
         context.supportsAudioExitPolicy = h.supportsAudioExitPolicy(serverInfo);
         if (context.streamConfig.getMuteHostAudioOnExit() && !context.supportsAudioExitPolicy) {
@@ -529,9 +527,9 @@ public class NvConnection {
                         return;
                     }
                     videoDecoderRenderer.setTelemetryEnabled(telemetrySupported, videoRepairSupported);
-                    videoDecoderRenderer.setLocalUpdatesEnabled(localUpdatesSupported);
+                    videoDecoderRenderer.setLocalUpdatesEnabled(localUpdateVersion != 0);
                     MoonBridge.setVideoExtensions(videoRepairSupported, networkFeedbackSupported,
-                            localUpdatesSupported, localUpdateStatsSupported, adaptiveUpdatesSupported);
+                            localUpdateVersion, localUpdateStatsSupported);
                     MoonBridge.setupBridge(videoDecoderRenderer, audioRenderer, connectionListener);
                     int ret = MoonBridge.startConnection(context.serverAddress.address,
                             context.serverAppVersion, context.serverGfeVersion, context.rtspSessionUrl,

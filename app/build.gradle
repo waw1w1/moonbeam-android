@@ -12,8 +12,8 @@ android {
         minSdk 23
         targetSdk 36
 
-        versionName "12.2.33"
-        versionCode = 348
+        versionName "12.2.34"
+        versionCode = 349
         testInstrumentationRunner "com.limelight.test.ReviewInstrumentation"
 
         // Generate native debug symbols to allow Google Play to symbolicate our native crashes

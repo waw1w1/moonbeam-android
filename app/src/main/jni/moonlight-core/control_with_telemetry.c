@@ -83,8 +83,8 @@ Java_com_limelight_nvstream_jni_MoonBridge_sendTelemetry(JNIEnv* env, jclass cla
     }
 }
 
-static bool repairAdvertised, feedbackAdvertised, localUpdatesAdvertised, localStatsAdvertised;
-static bool adaptiveUpdatesAdvertised;
+static bool repairAdvertised, feedbackAdvertised, localStatsAdvertised;
+static uint32_t localUpdateVersion;
 
 // These channels are in the reserved range below CTRL_CHANNEL_GAMEPAD_BASE.
 #define LOCAL_STATE_CHANNEL  0x0C
@@ -98,19 +98,18 @@ static uint64_t nextReliableAck;
 
 JNIEXPORT void JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_setVideoExtensions(JNIEnv* env, jclass clazz,
-        jboolean enabled, jboolean feedback, jboolean localUpdates, jboolean localStats, jboolean adaptive) {
+        jboolean enabled, jboolean feedback, jint version, jboolean localStats) {
     // Set under MoonBridge's connection lock before native threads start.
     repairAdvertised = enabled;
     feedbackAdvertised = feedback;
-    localUpdatesAdvertised = localUpdates;
+    localUpdateVersion = version >= 1 && version <= 3 ? (uint32_t)version : 0;
     localStatsAdvertised = localStats;
-    adaptiveUpdatesAdvertised = localUpdates && adaptive;
     lastApplied = 0;
     nextReliableAck = 0;
 }
 
 static bool localUpdatesAvailable(void) {
-    return localUpdatesAdvertised && IS_SUNSHINE() && encryptedControlStream &&
+    return localUpdateVersion != 0 && IS_SUNSHINE() && encryptedControlStream &&
            (EncryptionFeaturesEnabled & SS_ENC_CONTROL_V2) && peer != NULL;
 }
 
@@ -156,7 +155,7 @@ static bool decryptWithLocalUpdates(PPLT_CRYPTO_CONTEXT ctx, int algorithm, int 
     if (*length >= 4 && output[0] == 0x14 && output[1] == 0x55 && localUpdatesAvailable()) {
         int size = output[2] | (output[3] << 8);
         // A zero-length notification requests fallback without forwarding bad data.
-        int limit = adaptiveUpdatesAdvertised ? 832 : 1100;
+        int limit = localUpdateVersion >= 2 ? 832 : 1100;
         bridgeLocalUpdate(output + 4, size == *length - 4 && size <= limit ? size : 0);
     }
     return true;
@@ -167,17 +166,16 @@ Java_com_limelight_nvstream_jni_MoonBridge_canUseLocalUpdates(JNIEnv* env, jclas
     return localUpdatesAvailable();
 }
 
-JNIEXPORT jboolean JNICALL
-Java_com_limelight_nvstream_jni_MoonBridge_canUseAdaptiveUpdates(JNIEnv* env, jclass clazz) {
-    return adaptiveUpdatesAdvertised && localUpdatesAvailable();
+JNIEXPORT jint JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_localUpdateVersion(JNIEnv* env, jclass clazz) {
+    return localUpdatesAvailable() ? (jint)localUpdateVersion : 0;
 }
 
 JNIEXPORT void JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_sendLocalUpdateStatus(JNIEnv* env, jclass clazz,
         jint status, jint seq, jint frame, jint width, jint height) {
-    if (!localUpdatesAvailable() || status < 1 || status > (adaptiveUpdatesAdvertised ? 4 : 3)) return;
-    uint32_t version = adaptiveUpdatesAdvertised ? 2 : 1;
-    uint32_t fields[] = { BE32(version), BE32((uint32_t)status), BE32((uint32_t)seq),
+    if (!localUpdatesAvailable() || status < 1 || status > (localUpdateVersion >= 2 ? 4 : 3)) return;
+    uint32_t fields[] = { BE32(localUpdateVersion), BE32((uint32_t)status), BE32((uint32_t)seq),
                           BE32((uint32_t)frame), BE32((uint32_t)width), BE32((uint32_t)height) };
     uint8_t channel = LOCAL_STATE_CHANNEL;
     uint32_t flags = ENET_PACKET_FLAG_RELIABLE;

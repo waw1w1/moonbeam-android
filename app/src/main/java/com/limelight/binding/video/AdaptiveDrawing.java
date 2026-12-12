@@ -1,9 +1,12 @@
 package com.limelight.binding.video;
 
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.Shader;
+import android.os.Build;
 
 import com.limelight.binding.video.AdaptiveImage.Region;
 
@@ -15,6 +18,7 @@ final class AdaptiveDrawing {
     private static final int SIDE = 256;
     final AdaptiveImage image;
     private final ArrayList<Region> fills = new ArrayList<>();
+    private ArrayList<Pattern> patterns;
     private final Bitmap atlas;
     private final Rect[] sources, destinations;
     private final int dx, dy;
@@ -24,7 +28,11 @@ final class AdaptiveDrawing {
         int bitmaps = 0;
         for (Region r : image.regions) {
             if (r.pixels == null) addFill(r);
-            else bitmaps++;
+            else if (r.isBitmap()) bitmaps++;
+            else {
+                if (patterns == null) patterns = new ArrayList<>();
+                patterns.add(new Pattern(r));
+            }
         }
         if (bitmaps == 0) {
             atlas = null;
@@ -49,7 +57,7 @@ final class AdaptiveDrawing {
 
         ArrayList<Group> groups = new ArrayList<>();
         for (Region r : image.regions) {
-            if (r.pixels == null) continue;
+            if (!r.isBitmap()) continue;
             for (int y = r.y; y < r.y + r.h; y += SIDE) {
                 for (int x = r.x; x < r.x + r.w; x += SIDE) {
                     Piece piece = new Piece(r, x, y);
@@ -97,21 +105,52 @@ final class AdaptiveDrawing {
         atlas = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888);
     }
 
+    boolean hasReferences() {
+        return atlas != null;
+    }
+
+    // Construct both texture and paint on the update worker. A private paint
+    // prevents the repeating shader from affecting solid fills or the atlas.
+    private static final class Pattern {
+        final Region region;
+        final Paint paint = new Paint();
+
+        Pattern(Region region) {
+            this.region = region;
+            Bitmap tile = Bitmap.createBitmap(region.pixels, region.patternWidth,
+                    region.pixels.length / region.patternWidth, Bitmap.Config.ARGB_8888);
+            BitmapShader shader = new BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+            paint.setFilterBitmap(false);
+            paint.setAntiAlias(false);
+            if (Build.VERSION.SDK_INT >= 33) shader.setFilterMode(BitmapShader.FILTER_MODE_NEAREST);
+            paint.setShader(shader);
+        }
+
+        void draw(Canvas canvas) {
+            // The tile starts at the region's top left, before the existing
+            // video-to-view transform. drawRect clips the partial final tile.
+            int save = canvas.save();
+            canvas.translate(region.x, region.y);
+            canvas.drawRect(0, 0, region.w, region.h, paint);
+            canvas.restoreToCount(save);
+        }
+    }
+
     private static Region firstBitmap(AdaptiveImage image) {
-        for (Region r : image.regions) if (r.pixels != null) return r;
+        for (Region r : image.regions) if (r.isBitmap()) return r;
         throw new IllegalStateException("Missing bitmap");
     }
 
     private boolean isTranslation(AdaptiveImage old, int x, int y) {
         int j = 0;
         for (Region r : image.regions) {
-            if (r.pixels == null) continue;
-            while (j < old.regions.length && old.regions[j].pixels == null) j++;
+            if (!r.isBitmap()) continue;
+            while (j < old.regions.length && !old.regions[j].isBitmap()) j++;
             if (j == old.regions.length) return false;
             Region source = old.regions[j++];
             if (r.pixels != source.pixels || r.x != source.x + x || r.y != source.y + y) return false;
         }
-        while (j < old.regions.length) if (old.regions[j++].pixels != null) return false;
+        while (j < old.regions.length) if (old.regions[j++].isBitmap()) return false;
         return true;
     }
 
@@ -134,6 +173,9 @@ final class AdaptiveDrawing {
             Region r = fills.get(i);
             paint.setColor(r.color);
             canvas.drawRect(r.x, r.y, r.x + r.w, r.y + r.h, paint);
+        }
+        if (patterns != null) {
+            for (int i = 0; i < patterns.size(); i++) patterns.get(i).draw(canvas);
         }
         if (atlas != null) {
             canvas.translate(dx, dy);

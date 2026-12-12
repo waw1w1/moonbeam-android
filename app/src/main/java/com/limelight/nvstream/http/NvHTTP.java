@@ -701,12 +701,10 @@ public class NvHTTP {
         return new String(hexChars);
     }
 
-    public boolean supportsLocalUpdates(String serverInfo) throws IOException, XmlPullParserException {
-        return "1".equals(serverField(serverInfo, "SunshineLocalUpdateVersion", false));
-    }
-
-    public boolean supportsAdaptiveUpdates(String serverInfo) throws IOException, XmlPullParserException {
-        return "2".equals(serverField(serverInfo, "SunshineAdaptiveUpdateVersion", false));
+    public int localUpdateVersion(String serverInfo) throws IOException, XmlPullParserException {
+        if (!"1".equals(serverField(serverInfo, "SunshineLocalUpdateVersion", false))) return 0;
+        if (!"2".equals(serverField(serverInfo, "SunshineAdaptiveUpdateVersion", false))) return 1;
+        return "1".equals(serverField(serverInfo, "SunshinePatternUpdateVersion", false)) ? 3 : 2;
     }
 
     public boolean supportsLocalUpdateStats(String serverInfo) throws IOException, XmlPullParserException {

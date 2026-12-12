@@ -6,11 +6,11 @@ import java.util.zip.DataFormatException;
 
 import static com.limelight.binding.video.LocalUpdatePacket.newer;
 
-/** One V2 update. The control receiver only retains the authenticated slices.
+/** One V2 or V3 update. The control receiver only retains the authenticated slices.
  * The worker owns a complete set exclusively and performs XOR and inflation. */
 final class AdaptiveUpdate {
     private static final int HEADER = 32, MAX_BODY = 12800;
-    final int sequence, base, reference, rectCount;
+    final int version, sequence, base, reference, rectCount;
     final long firstNs;
     private final int flags, rawSize, packedSize, stride, count;
     private final byte[][] parts;
@@ -18,6 +18,7 @@ final class AdaptiveUpdate {
     int missing;
 
     private AdaptiveUpdate(ByteBuffer h, long now) throws DataFormatException {
+        version = h.getInt(0);
         sequence = h.getInt(4);
         base = h.getInt(8);
         rectCount = h.getChar(16);
@@ -88,7 +89,13 @@ final class AdaptiveUpdate {
     // sequence never invalidates an older, otherwise usable complete image.
     static final class Assembler {
         private final AdaptiveUpdate[] slots = new AdaptiveUpdate[4];
+        private final int version;
         private int newestComplete, lastRequest;
+
+        Assembler(int version) {
+            if (version != 2 && version != 3) throw new IllegalArgumentException("local update version");
+            this.version = version;
+        }
 
         void clear() {
             Arrays.fill(slots, null);
@@ -100,7 +107,7 @@ final class AdaptiveUpdate {
             if (data.length < HEADER || data.length > 832) throw new DataFormatException("fragment size");
             ByteBuffer h = ByteBuffer.wrap(data);
             int sequence = h.getInt(4), base = h.getInt(8);
-            if (h.getInt(0) != 2 || sequence == 0 || base == 0 || h.getChar(12) != width ||
+            if (h.getInt(0) != version || sequence == 0 || base == 0 || h.getChar(12) != width ||
                     h.getChar(14) != height) throw new DataFormatException("canvas");
             if ((displayed != 0 && newer(displayed, base)) ||
                     (newestComplete != 0 && newer(newestComplete, sequence))) return null;
