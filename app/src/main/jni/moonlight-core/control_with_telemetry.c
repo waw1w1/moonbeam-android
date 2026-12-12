@@ -83,8 +83,8 @@ Java_com_limelight_nvstream_jni_MoonBridge_sendTelemetry(JNIEnv* env, jclass cla
     }
 }
 
-static bool repairAdvertised, feedbackAdvertised, localStatsAdvertised;
-static uint32_t localUpdateVersion;
+static bool repairAdvertised, feedbackAdvertised;
+static uint32_t localUpdateVersion, localStatsVersion;
 
 // These channels are in the reserved range below CTRL_CHANNEL_GAMEPAD_BASE.
 #define LOCAL_STATE_CHANNEL  0x0C
@@ -98,12 +98,12 @@ static uint64_t nextReliableAck;
 
 JNIEXPORT void JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_setVideoExtensions(JNIEnv* env, jclass clazz,
-        jboolean enabled, jboolean feedback, jint version, jboolean localStats) {
+        jboolean enabled, jboolean feedback, jint version, jint statsVersion) {
     // Set under MoonBridge's connection lock before native threads start.
     repairAdvertised = enabled;
     feedbackAdvertised = feedback;
     localUpdateVersion = version >= 1 && version <= 3 ? (uint32_t)version : 0;
-    localStatsAdvertised = localStats;
+    localStatsVersion = statsVersion == 1 ? 1 : (statsVersion == 2 && localUpdateVersion == 3 ? 2 : 0);
     lastApplied = 0;
     nextReliableAck = 0;
 }
@@ -216,12 +216,12 @@ Java_com_limelight_nvstream_jni_MoonBridge_sendLocalUpdateStatus(JNIEnv* env, jc
 }
 
 static bool localStatsAvailable(void) {
-    return localStatsAdvertised && localUpdatesAvailable() && peer->channelCount > LOCAL_STATS_CHANNEL;
+    return localStatsVersion != 0 && localUpdatesAvailable() && peer->channelCount > LOCAL_STATS_CHANNEL;
 }
 
-JNIEXPORT jboolean JNICALL
-Java_com_limelight_nvstream_jni_MoonBridge_canSendLocalUpdateStats(JNIEnv* env, jclass clazz) {
-    return localStatsAvailable();
+JNIEXPORT jint JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_localUpdateStatsVersion(JNIEnv* env, jclass clazz) {
+    return localStatsAvailable() ? (jint)localStatsVersion : 0;
 }
 
 JNIEXPORT void JNICALL
@@ -230,6 +230,7 @@ Java_com_limelight_nvstream_jni_MoonBridge_sendLocalUpdateStats(JNIEnv* env, jcl
         !controlChannelHasRoom(LOCAL_STATS_CHANNEL, 1)) return;
     jint values[16];
     (*env)->GetIntArrayRegion(env, sample, 0, 16, values);
+    if ((*env)->ExceptionCheck(env) || (uint32_t)values[0] != localStatsVersion) return;
     uint32_t fields[16];
     for (unsigned i = 0; i < 16; i++) fields[i] = BE32((uint32_t)values[i]);
     fields[9] = BE32(localThrottle());

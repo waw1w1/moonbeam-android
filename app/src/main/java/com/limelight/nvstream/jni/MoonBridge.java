@@ -412,12 +412,12 @@ public class MoonBridge {
 
     // The RTT is in the top 32 bits, and the RTT variance is in the bottom 32 bits
     public static native void setVideoExtensions(boolean repair, boolean feedback,
-                                                 int localUpdateVersion, boolean localUpdateStats);
+                                                 int localUpdateVersion, int localUpdateStatsVersion);
 
     public static native long takeStreamBytes();
     public static native boolean canUseLocalUpdates();
     public static native int localUpdateVersion();
-    public static native boolean canSendLocalUpdateStats();
+    public static native int localUpdateStatsVersion();
     public static native void sendLocalUpdateStats(int[] fields);
     public static native void sendLocalUpdateStatus(int status, int seq, int frame, int width, int height);
 

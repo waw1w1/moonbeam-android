@@ -29,17 +29,18 @@ final class LocalUpdateLayer extends View {
     // confirmation for an earlier frame already submitted to RenderThread.
     private final class DrawReceipt implements Runnable {
         final Runnable callback;
-        final long receivedNs;
+        final long receivedNs, baseWaitNs;
         boolean drawn;
 
-        DrawReceipt(Runnable callback) {
+        DrawReceipt(Runnable callback, long baseWaitNs) {
             this.callback = callback;
+            this.baseWaitNs = baseWaitNs;
             receivedNs = snapshot == null ? 0 : snapshot.receivedNs;
         }
 
         @Override public void run() {
             if (!drawn) return;
-            if (receivedNs != 0) session.committed(receivedNs);
+            if (receivedNs != 0) session.committed(receivedNs, baseWaitNs);
             if (usable()) callback.run();
         }
     }
@@ -138,13 +139,17 @@ final class LocalUpdateLayer extends View {
     }
 
     void replace(Snapshot next, Runnable committed) {
+        replace(next, 0, committed);
+    }
+
+    void replace(Snapshot next, long baseWaitNs, Runnable committed) {
         if (next == null && snapshot == null && committed == null && pending == null) return;
         if (pending != null) {
             getViewTreeObserver().unregisterFrameCommitCallback(pending);
             if (snapshot != null) session.replaced();
         }
         snapshot = next;
-        pending = committed == null ? null : new DrawReceipt(committed);
+        pending = committed == null ? null : new DrawReceipt(committed, baseWaitNs);
         if (pending != null) getViewTreeObserver().registerFrameCommitCallback(pending);
         invalidate();
     }

@@ -698,9 +698,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     if (updates != null && !stopping && mediaCodec == videoDecoder) {
                         // Some devices batch old callbacks. Such a timestamp
                         // cannot safely identify the current visible surface.
-                        long age = System.nanoTime() - renderTimeNanos;
+                        long callbackNs = System.nanoTime();
+                        long age = callbackNs - renderTimeNanos;
                         if (renderTimeNanos <= 0 || age > 80_000_000L) updates.reset();
-                        else updates.rendered(presentationTimeUs, renderTimeNanos);
+                        else updates.rendered(presentationTimeUs, renderTimeNanos, callbackNs);
                     }
                     if (USE_FRAME_RENDER_TIME) {
                         long delta = (renderTimeNanos / 1000000L) - (presentationTimeUs / 1000);

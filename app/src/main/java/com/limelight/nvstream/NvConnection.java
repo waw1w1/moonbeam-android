@@ -45,7 +45,7 @@ public class NvConnection {
     private boolean networkFeedbackSupported;
     private int localUpdateVersion;
     private int patternUpdateVersion;
-    private boolean localUpdateStatsSupported;
+    private int localUpdateStatsVersion;
     private static final String PREVIOUS_STREAM_STOPPING = "The previous stream is still stopping";
     private static final int RECONNECT_RETRY_DELAY_MS = 250;
     // The retry budget includes the host's display setup and encoder probes once /resume is accepted.
@@ -287,7 +287,7 @@ public class NvConnection {
         networkFeedbackSupported = h.supportsNetworkFeedback(serverInfo);
         localUpdateVersion = h.localUpdateVersion(serverInfo);
         patternUpdateVersion = localUpdateVersion == 3 ? h.patternUpdateVersion(serverInfo) : 0;
-        localUpdateStatsSupported = localUpdateVersion != 0 && h.supportsLocalUpdateStats(serverInfo);
+        localUpdateStatsVersion = h.localUpdateStatsVersion(serverInfo, localUpdateVersion);
         telemetrySupported = h.supportsTelemetry(serverInfo);
         context.supportsAudioExitPolicy = h.supportsAudioExitPolicy(serverInfo);
         if (context.streamConfig.getMuteHostAudioOnExit() && !context.supportsAudioExitPolicy) {
@@ -531,7 +531,7 @@ public class NvConnection {
                     videoDecoderRenderer.setTelemetryEnabled(telemetrySupported, videoRepairSupported);
                     videoDecoderRenderer.setLocalUpdatesEnabled(localUpdateVersion != 0, patternUpdateVersion);
                     MoonBridge.setVideoExtensions(videoRepairSupported, networkFeedbackSupported,
-                            localUpdateVersion, localUpdateStatsSupported);
+                            localUpdateVersion, localUpdateStatsVersion);
                     MoonBridge.setupBridge(videoDecoderRenderer, audioRenderer, connectionListener);
                     int ret = MoonBridge.startConnection(context.serverAddress.address,
                             context.serverAppVersion, context.serverGfeVersion, context.rtspSessionUrl,

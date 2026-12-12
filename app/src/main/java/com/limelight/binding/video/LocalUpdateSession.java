@@ -51,6 +51,7 @@ final class LocalUpdateSession {
     private int latest;
     private int decodedSequence; // Worker only.
     private Snapshot future, current;
+    private long futureSinceNs; // Main looper only, valid for the current future snapshot.
     private boolean probing;
     private byte[] queued;
     private final AdaptiveUpdate.Assembler assembler;
@@ -70,7 +71,8 @@ final class LocalUpdateSession {
         this.height = height;
         int version = MoonBridge.localUpdateVersion();
         assembler = version >= 2 ? new AdaptiveUpdate.Assembler(version, patternVersion) : null;
-        stats = MoonBridge.canSendLocalUpdateStats() ? new LocalUpdateStats() : null;
+        int statsVersion = MoonBridge.localUpdateStatsVersion();
+        stats = statsVersion == 0 ? null : new LocalUpdateStats(statsVersion);
         recordedNs = stats == null ? null : new long[timestamps.length];
         thread.start();
         worker = new Handler(thread.getLooper());
@@ -78,8 +80,8 @@ final class LocalUpdateSession {
 
     void drawn() { drawn.incrementAndGet(); }
 
-    void committed(long receivedNs) {
-        if (stats != null) stats.patches.add(System.nanoTime() - receivedNs);
+    void committed(long receivedNs, long baseWaitNs) {
+        if (stats != null) stats.patches.add(System.nanoTime() - receivedNs, baseWaitNs);
     }
 
     void replaced() {
@@ -107,18 +109,13 @@ final class LocalUpdateSession {
         }
     }
 
-    private int lookup(long pts, long renderNs) {
+    private int lookupSlot(long pts) {
         for (int i = 1; i <= frames.length; i++) {
             int slot = (cursor - i) & 127;
-            if (timestamps[slot] == pts) {
-                int frame = frames[slot];
-                if (stats != null && frame != 0 && (displayed == 0 || newer(frame, displayed)))
-                    stats.video.add(renderNs - recordedNs[slot]);
-                return frame;
-            }
+            if (timestamps[slot] == pts) return slot;
             if (timestamps[slot] < pts) break;
         }
-        return 0;
+        return -1;
     }
 
     void output() {
@@ -129,17 +126,21 @@ final class LocalUpdateSession {
         }
     }
 
-    void rendered(long pts, long renderNs) {
+    void rendered(long pts, long renderNs, long callbackNs) {
         if (closed || hdr) return;
         int frame;
+        long inputNs;
         synchronized (timingLock) {
-            frame = lookup(pts, renderNs);
+            int slot = lookupSlot(pts);
+            frame = slot < 0 ? 0 : frames[slot];
+            inputNs = slot < 0 || stats == null ? 0 : recordedNs[slot];
         }
         if (frame == 0) {
             if (ready) reset();
             return;
         }
         if (displayed != 0 && !newer(frame, displayed)) return;
+        if (stats != null) stats.video.add(renderNs - inputNs);
         lastRender = SystemClock.uptimeMillis();
         displayed = frame;
         clearReferences();
@@ -172,8 +173,15 @@ final class LocalUpdateSession {
             Snapshot next = future;
             future = null;
             main.removeCallbacks(baseTimeout);
-            if (next.base == frame) show(next);
-            else replaced();
+            if (next.base == frame) {
+                // Deduct only the interval after staging and before MediaCodec's
+                // render timestamp. Keep callback and UI queue delays.
+                long waitNs = pts > 0 && futureSinceNs > 0 && futureSinceNs >= next.receivedNs &&
+                        inputNs > 0 && renderNs >= inputNs && renderNs > futureSinceNs &&
+                        renderNs <= callbackNs ? renderNs - futureSinceNs : 0;
+                show(next, waitNs);
+            } else replaced();
+            futureSinceNs = 0;
         }
     }
 
@@ -360,15 +368,17 @@ final class LocalUpdateSession {
         if (future != null) replaced();
         if (update.base == displayed) {
             future = null;
+            futureSinceNs = 0;
             main.removeCallbacks(baseTimeout);
-            show(update);
+            show(update, 0);
         } else if (newer(update.base, displayed)) {
             if (future == null) main.postDelayed(baseTimeout, WAIT_MS);
             future = update;
+            futureSinceNs = stats != null && stats.timing ? System.nanoTime() : 0;
         }
     }
 
-    private void show(Snapshot update) {
+    private void show(Snapshot update, long baseWaitNs) {
         if (!layer.usable()) {
             reset();
             return;
@@ -377,7 +387,7 @@ final class LocalUpdateSession {
         watchOutput = update.visible();
         int epoch = generation;
         int sequence = update.sequence, base = update.base;
-        layer.replace(update, () -> {
+        layer.replace(update, baseWaitNs, () -> {
             if (closed || !ready || generation != epoch || displayed != base ||
                     (applied != 0 && !newer(sequence, applied))) return;
             if (current != null && current.sequence == sequence) main.removeCallbacks(commitTimeout);
@@ -411,9 +421,11 @@ final class LocalUpdateSession {
 
     private void sendNow(int status, int sequence, int frame) {
         if (stats != null) {
-            if (status == APPLIED) stats.applied.incrementAndGet();
-            else if (status == READY) stats.ready.incrementAndGet();
-            else stats.resets.incrementAndGet();
+            if (status == RESET) stats.resets.incrementAndGet();
+            else if (!stats.timing) {
+                if (status == APPLIED) stats.applied.incrementAndGet();
+                else if (status == READY) stats.ready.incrementAndGet();
+            }
         }
         MoonBridge.sendLocalUpdateStatus(status, sequence, frame, width, height);
     }
@@ -476,6 +488,7 @@ final class LocalUpdateSession {
         main.removeCallbacks(baseTimeout);
         main.removeCallbacks(commitTimeout);
         future = current = null;
+        futureSinceNs = 0;
         pendingUi.set(null);
         clearReferences();
         displayed = applied = 0;

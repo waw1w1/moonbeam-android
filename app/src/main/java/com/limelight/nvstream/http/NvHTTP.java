@@ -714,8 +714,11 @@ public class NvHTTP {
         return "1".equals(value) ? 1 : 0;
     }
 
-    public boolean supportsLocalUpdateStats(String serverInfo) throws IOException, XmlPullParserException {
-        return "1".equals(serverField(serverInfo, "SunshineLocalUpdateStatsVersion", false));
+    public int localUpdateStatsVersion(String serverInfo, int updateVersion) throws IOException, XmlPullParserException {
+        if (updateVersion == 0 || !"1".equals(serverField(serverInfo, "SunshineLocalUpdateStatsVersion", false)))
+            return 0;
+        return updateVersion == 3 && "1".equals(serverField(serverInfo, "SunshineLocalUpdateTimingVersion", false))
+                ? 2 : 1;
     }
 
     public boolean supportsNetworkFeedback(String serverInfo) throws IOException, XmlPullParserException {
