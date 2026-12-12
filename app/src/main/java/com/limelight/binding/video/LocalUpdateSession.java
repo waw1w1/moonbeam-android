@@ -64,12 +64,12 @@ final class LocalUpdateSession {
         if (l != ol || t != ot || r != or || b != ob) reset();
     };
 
-    LocalUpdateSession(SurfaceView video, int width, int height, boolean patternReferences) {
+    LocalUpdateSession(SurfaceView video, int width, int height, int patternVersion) {
         this.video = video;
         this.width = width;
         this.height = height;
         int version = MoonBridge.localUpdateVersion();
-        assembler = version >= 2 ? new AdaptiveUpdate.Assembler(version, patternReferences) : null;
+        assembler = version >= 2 ? new AdaptiveUpdate.Assembler(version, patternVersion) : null;
         stats = MoonBridge.canSendLocalUpdateStats() ? new LocalUpdateStats() : null;
         recordedNs = stats == null ? null : new long[timestamps.length];
         thread.start();
@@ -196,12 +196,12 @@ final class LocalUpdateSession {
         cacheCursor = 0;
     }
 
-    private AdaptiveDrawing reference(AdaptiveUpdate update) throws DataFormatException {
+    private Snapshot reference(AdaptiveUpdate update) throws DataFormatException {
         if (update.reference == 0) return null;
         for (int i = 0; i < committedImages.length(); i++) {
             Snapshot saved = committedImages.get(i);
             if (saved != null && saved.sequence == update.reference && saved.base == update.base)
-                return saved.adaptive;
+                return saved;
         }
         throw new DataFormatException("uncommitted reference");
     }
@@ -317,9 +317,7 @@ final class LocalUpdateSession {
             }
             Snapshot update;
             if (complete != null) {
-                AdaptiveDrawing ref = reference(complete);
-                AdaptiveImage image = new AdaptiveImage(complete, ref == null ? null : ref.image, width, height);
-                update = new Snapshot(complete, new AdaptiveDrawing(image, ref));
+                update = new Snapshot(complete, reference(complete), width, height);
             } else {
                 update = new Snapshot(v1, receivedNs);
             }
@@ -387,7 +385,8 @@ final class LocalUpdateSession {
             if (update.adaptive != null) {
                 // Advance even for an unreferenceable update, so only the
                 // last eight committed snapshots can remain addressable.
-                committedImages.set(cacheCursor++ & 7, update.adaptive.hasReferences() ? update : null);
+                boolean reusable = update.background != null || update.adaptive.hasReferences();
+                committedImages.set(cacheCursor++ & 7, reusable ? update : null);
             }
             applied = sequence;
             send(APPLIED, sequence, base);

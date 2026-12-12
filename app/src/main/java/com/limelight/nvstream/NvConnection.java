@@ -44,7 +44,7 @@ public class NvConnection {
     private boolean videoRepairSupported;
     private boolean networkFeedbackSupported;
     private int localUpdateVersion;
-    private boolean patternReferences;
+    private int patternUpdateVersion;
     private boolean localUpdateStatsSupported;
     private static final String PREVIOUS_STREAM_STOPPING = "The previous stream is still stopping";
     private static final int RECONNECT_RETRY_DELAY_MS = 250;
@@ -286,7 +286,7 @@ public class NvConnection {
         videoRepairSupported = h.supportsVideoRepair(serverInfo);
         networkFeedbackSupported = h.supportsNetworkFeedback(serverInfo);
         localUpdateVersion = h.localUpdateVersion(serverInfo);
-        patternReferences = localUpdateVersion == 3 && h.supportsPatternReferences(serverInfo);
+        patternUpdateVersion = localUpdateVersion == 3 ? h.patternUpdateVersion(serverInfo) : 0;
         localUpdateStatsSupported = localUpdateVersion != 0 && h.supportsLocalUpdateStats(serverInfo);
         telemetrySupported = h.supportsTelemetry(serverInfo);
         context.supportsAudioExitPolicy = h.supportsAudioExitPolicy(serverInfo);
@@ -529,7 +529,7 @@ public class NvConnection {
                         return;
                     }
                     videoDecoderRenderer.setTelemetryEnabled(telemetrySupported, videoRepairSupported);
-                    videoDecoderRenderer.setLocalUpdatesEnabled(localUpdateVersion != 0, patternReferences);
+                    videoDecoderRenderer.setLocalUpdatesEnabled(localUpdateVersion != 0, patternUpdateVersion);
                     MoonBridge.setVideoExtensions(videoRepairSupported, networkFeedbackSupported,
                             localUpdateVersion, localUpdateStatsSupported);
                     MoonBridge.setupBridge(videoDecoderRenderer, audioRenderer, connectionListener);

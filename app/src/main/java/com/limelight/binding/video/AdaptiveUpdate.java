@@ -11,37 +11,42 @@ import static com.limelight.binding.video.LocalUpdatePacket.newer;
 final class AdaptiveUpdate {
     private static final int HEADER = 32, MAX_BODY = 12800;
     final int version, sequence, base, reference, rectCount;
-    final boolean patternReferences;
+    private static final int ZLIB = 1, FOREGROUND = 2;
+    final boolean patternReferences, foreground;
     final long firstNs;
     private final int flags, rawSize, packedSize, stride, count;
     private final byte[][] parts;
     private boolean requested;
     int missing;
 
-    private AdaptiveUpdate(ByteBuffer h, long now, boolean patternReferences) throws DataFormatException {
-        this.patternReferences = patternReferences;
+    private AdaptiveUpdate(ByteBuffer h, long now, int patternVersion) throws DataFormatException {
+        patternReferences = patternVersion >= 2;
         version = h.getInt(0);
         sequence = h.getInt(4);
         base = h.getInt(8);
         rectCount = h.getChar(16);
         flags = h.getChar(18);
+        foreground = (flags & FOREGROUND) != 0;
         reference = h.getInt(20);
         int rawMinusOne = h.getChar(24);
         packedSize = h.getChar(26);
         count = h.getChar(30);
         firstNs = now;
-        if (count < 1 || count > 16 || rectCount > 256 || flags > 1 || packedSize > MAX_BODY)
-            throw new DataFormatException("limits");
+        if (count < 1 || count > 16 || rectCount > 256 || (flags & ~(ZLIB | FOREGROUND)) != 0 ||
+                packedSize > MAX_BODY) throw new DataFormatException("limits");
+        if (foreground && (patternVersion != 3 || reference == 0))
+            throw new DataFormatException("foreground capability or reference");
+        if (reference != 0 && (!newer(sequence, reference) || sequence - reference > 8))
+            throw new DataFormatException("reference age");
         stride = (packedSize + count - 1) / count;
         if (rectCount == 0) {
-            if (packedSize != 0 || rawMinusOne != 0 || flags != 0 || reference != 0 ||
+            if (packedSize != 0 || rawMinusOne != 0 || (flags & ZLIB) != 0 || (!foreground && reference != 0) ||
                     count != 1 || h.getChar(28) != 0) throw new DataFormatException("clear");
             rawSize = 0;
         } else {
             rawSize = rawMinusOne + 1;
             if (stride > 800 || stride * (count - 1) >= packedSize || rawSize < rectCount * 11 ||
-                    (flags == 0 && packedSize != rawSize) ||
-                    (reference != 0 && (!newer(sequence, reference) || sequence - reference > 8)))
+                    ((flags & ZLIB) == 0 && packedSize != rawSize))
                 throw new DataFormatException("layout");
         }
         missing = (1 << count) - 1;
@@ -65,7 +70,7 @@ final class AdaptiveUpdate {
 
     ByteBuffer body() throws DataFormatException {
         if (count == 1 && missing == 0) {
-            return flags == 1 ? LocalUpdatePacket.inflate(parts[0], HEADER, rawSize) :
+            return (flags & ZLIB) != 0 ? LocalUpdatePacket.inflate(parts[0], HEADER, rawSize) :
                     ByteBuffer.wrap(parts[0], HEADER, rawSize).slice();
         }
         byte[] packed = new byte[packedSize];
@@ -84,21 +89,20 @@ final class AdaptiveUpdate {
                 else if (value != 0) throw new DataFormatException("padding");
             }
         }
-        return flags == 1 ? LocalUpdatePacket.inflate(packed, 0, rawSize) : ByteBuffer.wrap(packed);
+        return (flags & ZLIB) != 0 ? LocalUpdatePacket.inflate(packed, 0, rawSize) : ByteBuffer.wrap(packed);
     }
 
     // Keep a few overlapping updates for reordering. An incomplete higher
     // sequence never invalidates an older, otherwise usable complete image.
     static final class Assembler {
         private final AdaptiveUpdate[] slots = new AdaptiveUpdate[4];
-        private final int version;
-        private final boolean patternReferences;
+        private final int version, patternVersion;
         private int newestComplete, lastRequest;
 
-        Assembler(int version, boolean patternReferences) {
+        Assembler(int version, int patternVersion) {
             if (version != 2 && version != 3) throw new IllegalArgumentException("local update version");
             this.version = version;
-            this.patternReferences = version == 3 && patternReferences;
+            this.patternVersion = version == 3 ? patternVersion : 0;
         }
 
         void clear() {
@@ -130,7 +134,7 @@ final class AdaptiveUpdate {
             if (slot < 0) {
                 if (free < 0 && !newer(sequence, slots[oldest].sequence)) return null;
                 slot = free >= 0 ? free : oldest;
-                slots[slot] = new AdaptiveUpdate(h, now, patternReferences);
+                slots[slot] = new AdaptiveUpdate(h, now, patternVersion);
             }
             AdaptiveUpdate update = slots[slot];
             if (!update.add(h)) return null;

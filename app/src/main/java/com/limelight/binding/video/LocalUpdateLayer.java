@@ -9,6 +9,8 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.widget.FrameLayout;
 
+import java.util.zip.DataFormatException;
+
 import static com.limelight.binding.video.LocalUpdatePacket.TILE;
 
 /** A transparent sibling below input controls. Never reads or replaces the video Surface. */
@@ -48,34 +50,52 @@ final class LocalUpdateLayer extends View {
         final long receivedNs;
         final int[] x, y;
         final Bitmap atlas;
-        final AdaptiveDrawing adaptive;
+        final AdaptiveDrawing adaptive, background;
 
         Snapshot(LocalUpdatePacket packet, long receivedNs) {
             this.receivedNs = receivedNs;
             sequence = packet.sequence;
             base = packet.base;
-            adaptive = null;
+            adaptive = background = null;
             x = packet.x;
             y = packet.y;
             atlas = x.length == 0 ? null : Bitmap.createBitmap(packet.pixels, TILE,
                     TILE * x.length, Bitmap.Config.ARGB_8888);
         }
 
-        Snapshot(AdaptiveUpdate update, AdaptiveDrawing drawing) {
+        Snapshot(AdaptiveUpdate update, Snapshot reference, int width, int height) throws DataFormatException {
             receivedNs = update.firstNs;
             sequence = update.sequence;
             base = update.base;
-            adaptive = drawing;
+            // Only the referenced snapshot's own commands are indexable.
+            // Flatten the background now: never keep a previous Snapshot or
+            // replay its foreground, even when the new foreground is empty.
+            AdaptiveDrawing local = reference == null ? null : reference.adaptive;
+            if (update.foreground) {
+                if (local == null) throw new DataFormatException("missing background");
+                background = reference.background != null ? reference.background : local;
+                if (!background.image.cachePatterns) throw new DataFormatException("background without pattern");
+            } else {
+                background = null;
+            }
+            AdaptiveImage image = new AdaptiveImage(update, local == null ? null : local.image, width, height);
+            adaptive = new AdaptiveDrawing(image, local);
             atlas = null;
             x = y = null;
         }
 
         boolean visible() {
-            return adaptive != null ? adaptive.image.regions.length != 0 : atlas != null;
+            return background != null || (adaptive != null ? adaptive.image.regions.length != 0 : atlas != null);
         }
 
         void draw(Canvas canvas, Paint paint, Rect src, Rect dst) {
             if (adaptive != null) {
+                if (background != null) {
+                    // An atlas translation belongs to its own layer only.
+                    int save = canvas.save();
+                    background.draw(canvas, paint);
+                    canvas.restoreToCount(save);
+                }
                 adaptive.draw(canvas, paint);
                 return;
             }

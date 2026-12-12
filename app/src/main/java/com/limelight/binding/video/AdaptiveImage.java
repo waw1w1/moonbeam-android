@@ -49,7 +49,7 @@ final class AdaptiveImage {
         ByteBuffer body = update.body();
         regions = new Region[update.rectCount];
         int budget = 16384, patterns = 0;
-        boolean referenced = false;
+        boolean referenced = update.foreground;
         int maxOp = update.patternReferences ? 7 : update.version == 3 ? 5 : 4;
         for (int i = 0; i < regions.length; i++) {
             if (body.remaining() < 9) throw new DataFormatException("region prefix");
