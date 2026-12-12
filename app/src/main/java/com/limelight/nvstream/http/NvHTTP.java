@@ -705,6 +705,10 @@ public class NvHTTP {
         return "1".equals(serverField(serverInfo, "SunshineLocalUpdateVersion", false));
     }
 
+    public boolean supportsAdaptiveUpdates(String serverInfo) throws IOException, XmlPullParserException {
+        return "2".equals(serverField(serverInfo, "SunshineAdaptiveUpdateVersion", false));
+    }
+
     public boolean supportsLocalUpdateStats(String serverInfo) throws IOException, XmlPullParserException {
         return "1".equals(serverField(serverInfo, "SunshineLocalUpdateStatsVersion", false));
     }

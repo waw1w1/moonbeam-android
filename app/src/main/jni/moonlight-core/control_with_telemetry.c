@@ -84,6 +84,7 @@ Java_com_limelight_nvstream_jni_MoonBridge_sendTelemetry(JNIEnv* env, jclass cla
 }
 
 static bool repairAdvertised, feedbackAdvertised, localUpdatesAdvertised, localStatsAdvertised;
+static bool adaptiveUpdatesAdvertised;
 
 // These channels are in the reserved range below CTRL_CHANNEL_GAMEPAD_BASE.
 #define LOCAL_STATE_CHANNEL  0x0C
@@ -97,12 +98,13 @@ static uint64_t nextReliableAck;
 
 JNIEXPORT void JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_setVideoExtensions(JNIEnv* env, jclass clazz,
-        jboolean enabled, jboolean feedback, jboolean localUpdates, jboolean localStats) {
+        jboolean enabled, jboolean feedback, jboolean localUpdates, jboolean localStats, jboolean adaptive) {
     // Set under MoonBridge's connection lock before native threads start.
     repairAdvertised = enabled;
     feedbackAdvertised = feedback;
     localUpdatesAdvertised = localUpdates;
     localStatsAdvertised = localStats;
+    adaptiveUpdatesAdvertised = localUpdates && adaptive;
     lastApplied = 0;
     nextReliableAck = 0;
 }
@@ -123,8 +125,8 @@ bool isControlDataInTransit(void) {
         for (ENetListIterator it = enet_list_begin(list); it != enet_list_end(list); it = enet_list_next(it)) {
             ENetOutgoingCommand* cmd = (ENetOutgoingCommand*)it;
             uint8_t channel = cmd->command.header.channelID;
-            if (cmd->packet && channel != LOCAL_STATE_CHANNEL && channel != LOCAL_RETRY_CHANNEL &&
-                channel != LOCAL_STATS_CHANNEL) {
+            if (cmd->packet && channel != LOCAL_STATE_CHANNEL && channel != LOCAL_FAST_CHANNEL &&
+                channel != LOCAL_RETRY_CHANNEL && channel != LOCAL_STATS_CHANNEL) {
                 pending = true;
                 break;
             }
@@ -154,7 +156,8 @@ static bool decryptWithLocalUpdates(PPLT_CRYPTO_CONTEXT ctx, int algorithm, int 
     if (*length >= 4 && output[0] == 0x14 && output[1] == 0x55 && localUpdatesAvailable()) {
         int size = output[2] | (output[3] << 8);
         // A zero-length notification requests fallback without forwarding bad data.
-        bridgeLocalUpdate(output + 4, size == *length - 4 && size <= 1100 ? size : 0);
+        int limit = adaptiveUpdatesAdvertised ? 832 : 1100;
+        bridgeLocalUpdate(output + 4, size == *length - 4 && size <= limit ? size : 0);
     }
     return true;
 }
@@ -164,15 +167,27 @@ Java_com_limelight_nvstream_jni_MoonBridge_canUseLocalUpdates(JNIEnv* env, jclas
     return localUpdatesAvailable();
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_canUseAdaptiveUpdates(JNIEnv* env, jclass clazz) {
+    return adaptiveUpdatesAdvertised && localUpdatesAvailable();
+}
+
 JNIEXPORT void JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_sendLocalUpdateStatus(JNIEnv* env, jclass clazz,
         jint status, jint seq, jint frame, jint width, jint height) {
-    if (!localUpdatesAvailable() || status < 1 || status > 3) return;
-    uint32_t fields[] = { BE32(1), BE32((uint32_t)status), BE32((uint32_t)seq),
+    if (!localUpdatesAvailable() || status < 1 || status > (adaptiveUpdatesAdvertised ? 4 : 3)) return;
+    uint32_t version = adaptiveUpdatesAdvertised ? 2 : 1;
+    uint32_t fields[] = { BE32(version), BE32((uint32_t)status), BE32((uint32_t)seq),
                           BE32((uint32_t)frame), BE32((uint32_t)width), BE32((uint32_t)height) };
     uint8_t channel = LOCAL_STATE_CHANNEL;
     uint32_t flags = ENET_PACKET_FLAG_RELIABLE;
-    if (status == 2) {
+    if (status == 4) {
+        // Missing data mask shares a channel only with unsequenced APPLIEDs.
+        if (width <= 0 || width > UINT16_MAX || height || peer->channelCount <= LOCAL_FAST_CHANNEL ||
+            !controlChannelHasRoom(LOCAL_FAST_CHANNEL, 2)) return;
+        channel = LOCAL_FAST_CHANNEL;
+    }
+    else if (status == 2) {
         // An already applied sequence arriving again is the host retrying
         // its final snapshot. Upgrade one ACK, never delay or duplicate it.
         uint64_t now = PltGetMillis();

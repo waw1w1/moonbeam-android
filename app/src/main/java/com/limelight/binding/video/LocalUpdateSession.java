@@ -14,8 +14,10 @@ import com.limelight.nvstream.jni.MoonBridge;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.zip.DataFormatException;
 
 import static com.limelight.binding.video.LocalUpdatePacket.newer;
@@ -23,7 +25,8 @@ import static com.limelight.binding.video.LocalUpdatePacket.newer;
 /** Per-connection lifetime. UI owns presentation, worker owns zlib and ENet. */
 @TargetApi(29)
 final class LocalUpdateSession {
-    private static final int READY = 1, APPLIED = 2, RESET = 3;
+    private static final int READY = 1, APPLIED = 2, RESET = 3, MISSING = 4;
+    private static final long REORDER_NS = 6_000_000L;
     private static final int WAIT_MS = 180;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final HandlerThread thread = new HandlerThread("LocalUpdates");
@@ -50,6 +53,13 @@ final class LocalUpdateSession {
     private Snapshot future, current;
     private boolean probing;
     private byte[] queued;
+    private final AdaptiveUpdate.Assembler assembler;
+    private AdaptiveUpdate assembled;
+    private boolean checkingFragments;
+    private final AtomicBoolean failurePosted = new AtomicBoolean();
+    private final AtomicReferenceArray<Snapshot> committedImages = new AtomicReferenceArray<>(8);
+    private int cacheCursor;
+    private final Object timingLock = new Object();
     private final View.OnLayoutChangeListener layout = (v, l, t, r, b, ol, ot, or, ob) -> {
         if (l != ol || t != ot || r != or || b != ob) reset();
     };
@@ -58,6 +68,7 @@ final class LocalUpdateSession {
         this.video = video;
         this.width = width;
         this.height = height;
+        assembler = MoonBridge.canUseAdaptiveUpdates() ? new AdaptiveUpdate.Assembler() : null;
         stats = MoonBridge.canSendLocalUpdateStats() ? new LocalUpdateStats() : null;
         recordedNs = stats == null ? null : new long[timestamps.length];
         thread.start();
@@ -86,14 +97,16 @@ final class LocalUpdateSession {
 
     // Record the same unique timestamp handed to MediaCodec. Decoder drops
     // and frame pacing make a FIFO of frame numbers incorrect.
-    synchronized void record(long pts, int frame) {
-        int slot = cursor++ & 127;
-        timestamps[slot] = pts;
-        frames[slot] = frame;
-        if (stats != null) recordedNs[slot] = System.nanoTime();
+    void record(long pts, int frame) {
+        synchronized (timingLock) {
+            int slot = cursor++ & 127;
+            timestamps[slot] = pts;
+            frames[slot] = frame;
+            if (stats != null) recordedNs[slot] = System.nanoTime();
+        }
     }
 
-    private synchronized int lookup(long pts, long renderNs) {
+    private int lookup(long pts, long renderNs) {
         for (int i = 1; i <= frames.length; i++) {
             int slot = (cursor - i) & 127;
             if (timestamps[slot] == pts) {
@@ -117,7 +130,10 @@ final class LocalUpdateSession {
 
     void rendered(long pts, long renderNs) {
         if (closed || hdr) return;
-        int frame = lookup(pts, renderNs);
+        int frame;
+        synchronized (timingLock) {
+            frame = lookup(pts, renderNs);
+        }
         if (frame == 0) {
             if (ready) reset();
             return;
@@ -125,6 +141,7 @@ final class LocalUpdateSession {
         if (displayed != 0 && !newer(frame, displayed)) return;
         lastRender = SystemClock.uptimeMillis();
         displayed = frame;
+        clearReferences();
         if (layer == null) {
             if (!video.isAttachedToWindow() || !video.isHardwareAccelerated()) return;
             layer = new LocalUpdateLayer(video, width, height, this);
@@ -172,9 +189,77 @@ final class LocalUpdateSession {
         }
     };
 
+    private void clearReferences() {
+        if (cacheCursor == 0) return;
+        for (int i = 0; i < committedImages.length(); i++) committedImages.set(i, null);
+        cacheCursor = 0;
+    }
+
+    private AdaptiveDrawing reference(AdaptiveUpdate update) throws DataFormatException {
+        if (update.reference == 0) return null;
+        for (int i = 0; i < committedImages.length(); i++) {
+            Snapshot saved = committedImages.get(i);
+            if (saved != null && saved.sequence == update.reference && saved.base == update.base)
+                return saved.adaptive;
+        }
+        throw new DataFormatException("uncommitted reference");
+    }
+
+    private final Runnable checkFragments = this::requestMissing;
+
+    private void requestMissing() {
+        int sequence, base, mask, epoch;
+        synchronized (this) {
+            checkingFragments = false;
+            if (!ready || closed) return;
+            long now = System.nanoTime();
+            AdaptiveUpdate update = assembler.pending(displayed, now);
+            if (update == null) return;
+            if (now - update.firstNs < REORDER_NS) {
+                scheduleCheck(update, now);
+                return;
+            }
+            assembler.markRequested(update);
+            sequence = update.sequence;
+            base = update.base;
+            mask = update.missing;
+            epoch = generation;
+        }
+        if (ready && !closed && generation == epoch && !newer(displayed, base))
+            MoonBridge.sendLocalUpdateStatus(MISSING, sequence, base, mask, 0);
+    }
+
+    private void scheduleCheck(AdaptiveUpdate update, long now) {
+        if (checkingFragments || update == null) return;
+        checkingFragments = true;
+        long delayNs = Math.max(0, REORDER_NS - (now - update.firstNs));
+        worker.postDelayed(checkFragments, (delayNs + 999_999L) / 1_000_000L);
+    }
+
     // Coalesce before decompression and again before delivery to the UI.
     synchronized void receive(byte[] data) {
-        long receivedNs = stats == null ? 0 : System.nanoTime();
+        long receivedNs = stats == null && assembler == null ? 0 : System.nanoTime();
+        if (assembler != null) {
+            if (closed || !ready) return;
+            AdaptiveUpdate complete;
+            try {
+                complete = assembler.receive(data, width, height, displayed, receivedNs);
+            } catch (DataFormatException badPacket) {
+                failUpdate(generation, data.length >= 12 ? ByteBuffer.wrap(data).getInt(8) : 0,
+                        data.length >= 8 ? sequence(data) : 0);
+                return;
+            }
+            if (complete == null) {
+                if (!checkingFragments) scheduleCheck(assembler.pending(displayed, receivedNs), receivedNs);
+                return;
+            }
+            if (stats != null) stats.received.incrementAndGet();
+            if (assembled == null) worker.post(decode);
+            else if (assembled.sequence != complete.sequence) replaced();
+            else return;
+            assembled = complete;
+            return;
+        }
         if (stats != null) stats.received.incrementAndGet();
         if (closed || !ready) return;
         int base = data.length >= 12 ? ByteBuffer.wrap(data).getInt(8) : 0;
@@ -200,36 +285,45 @@ final class LocalUpdateSession {
     private final Runnable decode = this::decodeNext;
     private void decodeNext() {
         byte[] packet;
+        AdaptiveUpdate complete;
         long receivedNs;
         int epoch;
         synchronized (this) {
             packet = queued;
+            complete = assembled;
             receivedNs = queuedNs;
             queued = null;
+            assembled = null;
             epoch = generation;
         }
-        if (packet == null || closed || !ready) return;
+        if ((packet == null && complete == null) || closed || !ready) return;
+        int base = 0, sequence = 0;
         try {
-            LocalUpdatePacket parsed = LocalUpdatePacket.decode(packet, width, height);
-            if (newer(displayed, parsed.base)) {
+            LocalUpdatePacket v1 = complete == null ? LocalUpdatePacket.decode(packet, width, height) : null;
+            base = complete == null ? v1.base : complete.base;
+            sequence = complete == null ? v1.sequence : complete.sequence;
+            if (newer(displayed, base)) {
                 replaced();
                 return;
             }
-            if (parsed.sequence == applied && parsed.base == displayed) {
-                int sequence = parsed.sequence, base = parsed.base;
-                if (epoch == generation && ready && !closed)
-                    sendNow(APPLIED, sequence, base);
+            if (sequence == applied && base == displayed) {
+                if (epoch == generation && ready && !closed) sendNow(APPLIED, sequence, base);
                 return;
             }
-            // An older datagram may have arrived while the newer one was
-            // inflating. Never evict its pending UI delivery in that case.
-            if (decodedSequence != 0 && parsed.sequence != decodedSequence &&
-                    !newer(parsed.sequence, decodedSequence)) {
-                replaced();
+            if (decodedSequence != 0 && !newer(sequence, decodedSequence)) {
+                if (sequence != decodedSequence) replaced();
                 return;
             }
-            decodedSequence = parsed.sequence;
-            Snapshot update = new Snapshot(parsed, receivedNs);
+            Snapshot update;
+            if (complete != null) {
+                AdaptiveDrawing ref = reference(complete);
+                AdaptiveImage image = new AdaptiveImage(complete, ref == null ? null : ref.image, width, height);
+                update = new Snapshot(complete, new AdaptiveDrawing(image, ref));
+            } else {
+                update = new Snapshot(v1, receivedNs);
+            }
+            if (epoch != generation || !ready || closed) return;
+            decodedSequence = sequence;
             Snapshot previous = pendingUi.getAndSet(update);
             if (previous != null && previous.sequence != update.sequence) replaced();
             main.removeCallbacksAndMessages(decode);
@@ -238,10 +332,19 @@ final class LocalUpdateSession {
                     accept(update);
             }, decode, SystemClock.uptimeMillis());
         } catch (DataFormatException | RuntimeException | OutOfMemoryError error) {
-            main.post(() -> {
-                if (epoch == generation && ready) reset();
-            });
+            failUpdate(epoch, base, sequence);
         }
+    }
+
+    private void failUpdate(int epoch, int base, int sequence) {
+        if (!failurePosted.compareAndSet(false, true)) return;
+        main.post(() -> {
+            failurePosted.set(false);
+            if (epoch != generation || !ready || closed ||
+                    (base != 0 && newer(displayed, base)) ||
+                    (sequence != 0 && latest != 0 && !newer(sequence, latest))) return;
+            reset(sequence, base);
+        });
     }
 
     private void accept(Snapshot update) {
@@ -272,13 +375,15 @@ final class LocalUpdateSession {
             return;
         }
         current = update;
-        watchOutput = update.atlas != null;
+        watchOutput = update.visible();
         int epoch = generation;
         int sequence = update.sequence, base = update.base;
         layer.replace(update, () -> {
             if (closed || !ready || generation != epoch || displayed != base ||
                     (applied != 0 && !newer(sequence, applied))) return;
             if (current != null && current.sequence == sequence) main.removeCallbacks(commitTimeout);
+            // Publish a reference only after this exact draw has committed.
+            if (update.adaptive != null) committedImages.set(cacheCursor++ & 7, update);
             applied = sequence;
             send(APPLIED, sequence, base);
         });
@@ -287,7 +392,7 @@ final class LocalUpdateSession {
     }
 
     private final Runnable outputTimeout = () -> {
-        if (current != null && current.atlas != null && !watchOutput) reset();
+        if (current != null && current.visible() && !watchOutput) reset();
     };
     private final Runnable baseTimeout = this::reset;
     private final Runnable commitTimeout = this::reset;
@@ -330,17 +435,33 @@ final class LocalUpdateSession {
             main.post(this::reset);
             return;
         }
+        reset(0, 0);
+    }
+
+    private void discardInput() {
+        queued = null;
+        assembled = null;
+        if (assembler != null) assembler.clear();
+        checkingFragments = false;
+        worker.removeCallbacks(checkFragments);
+    }
+
+    private void reset(int sequence, int base) {
         if (closed) return;
         boolean active = ready || probing;
         ready = probing = false;
         synchronized (this) {
             generation++;
-            queued = null;
+            discardInput();
+        }
+        synchronized (timingLock) {
             Arrays.fill(timestamps, 0);
         }
         Snapshot failed = future != null ? future : current;
-        if (active) send(RESET, failed != null ? failed.sequence : 0,
-                failed != null ? failed.base : displayed);
+        if (active) {
+            if (sequence != 0 && base != 0) send(RESET, sequence, base);
+            else send(RESET, failed != null ? failed.sequence : 0, failed != null ? failed.base : displayed);
+        }
         clear();
     }
 
@@ -351,6 +472,8 @@ final class LocalUpdateSession {
         main.removeCallbacks(baseTimeout);
         main.removeCallbacks(commitTimeout);
         future = current = null;
+        pendingUi.set(null);
+        clearReferences();
         displayed = applied = 0;
         if (layer != null) layer.replace(null, null);
     }
@@ -361,6 +484,7 @@ final class LocalUpdateSession {
         synchronized (this) {
             if (closed) return;
             closed = true;
+            discardInput();
         }
         if (ready) send(RESET, 0, 0);
         thread.quitSafely();

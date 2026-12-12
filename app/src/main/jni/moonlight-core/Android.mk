@@ -12,7 +12,7 @@ LOCAL_SRC_FILES := $(addprefix mbedtls/library/, \
     ctr_drbg.c entropy.c entropy_poll.c gcm.c md.c platform.c platform_util.c \
     psa_crypto.c psa_crypto_aead.c psa_crypto_cipher.c psa_crypto_client.c \
     psa_crypto_driver_wrappers_no_static.c psa_crypto_hash.c psa_crypto_mac.c \
-    psa_crypto_random.c psa_crypto_slot_management.c psa_util.c sha256.c threading.c)
+    psa_crypto_random.c psa_crypto_rsa.c psa_crypto_slot_management.c psa_util.c sha256.c threading.c)
 LOCAL_C_INCLUDES := $(LOCAL_PATH) $(LOCAL_PATH)/mbedtls/include
 LOCAL_EXPORT_C_INCLUDES := $(LOCAL_C_INCLUDES)
 LOCAL_CFLAGS := -DMBEDTLS_CONFIG_FILE=\"stream_crypto_config.h\"

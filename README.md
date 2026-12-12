@@ -43,6 +43,12 @@ Desktop and video resolutions are independent. Reconnect after changing the desk
 
 Play on your phone with the on-screen controller or connect a keyboard and mouse to your tablet. On a trackpad, scroll horizontally or vertically with two fingers and pinch to zoom.
 
+### 🖥️ Local desktop updates
+
+A compatible Sunbeam host can switch between video and lossless local updates as the desktop changes. For example, Moonbeam can reuse the cursor pixels when the cursor moves. It applies only complete updates to the matching video frame. If a fragment is missing, the previous picture stays visible while video continues without waiting for the fragment.
+
+This feature requires Android 10 or later, SDR, hardware frame commit callbacks and encrypted control V2. Older hosts can still use single-packet updates or ordinary video. In the stream controls, open **Status** to see video FPS, local updates per second and incoming traffic. Video FPS can reach zero on a still desktop. The two update rates are measured separately.
+
 ### 📊 Troubleshoot stutters with data from both devices
 
 Moonbeam can request missing video packets from Sunbeam. When the picture freezes, use Sunbeam’s stream diagnostics to compare capture, encoding and transmission on the PC with packet arrivals and frame submissions on Android over the same interval. Packet loss and frame loss measure different stages of the stream.
@@ -57,6 +63,7 @@ If you already use Sunshine, you can keep it for basic streaming. The additional
 | Touch, controller, keyboard and mouse input | ✅ | ✅ |
 | Remote Super Screen controls | — | ✅ |
 | On-demand video retransmission | — | ✅ |
+| Adaptive local updates | — | ✅ |
 | Host and client diagnostics | — | ✅ |
 
 Compatible NVIDIA GameStream hosts also support basic streaming. If your host lacks Super Screen support, turn it off in the host menu before connecting.

@@ -48,15 +48,42 @@ final class LocalUpdateLayer extends View {
         final long receivedNs;
         final int[] x, y;
         final Bitmap atlas;
+        final AdaptiveDrawing adaptive;
 
         Snapshot(LocalUpdatePacket packet, long receivedNs) {
             this.receivedNs = receivedNs;
             sequence = packet.sequence;
             base = packet.base;
+            adaptive = null;
             x = packet.x;
             y = packet.y;
             atlas = x.length == 0 ? null : Bitmap.createBitmap(packet.pixels, TILE,
                     TILE * x.length, Bitmap.Config.ARGB_8888);
+        }
+
+        Snapshot(AdaptiveUpdate update, AdaptiveDrawing drawing) {
+            receivedNs = update.firstNs;
+            sequence = update.sequence;
+            base = update.base;
+            adaptive = drawing;
+            atlas = null;
+            x = y = null;
+        }
+
+        boolean visible() {
+            return adaptive != null ? adaptive.image.regions.length != 0 : atlas != null;
+        }
+
+        void draw(Canvas canvas, Paint paint, Rect src, Rect dst) {
+            if (adaptive != null) {
+                adaptive.draw(canvas, paint);
+                return;
+            }
+            for (int i = 0; i < x.length; i++) {
+                src.set(0, i * TILE, TILE, (i + 1) * TILE);
+                dst.set(x[i], y[i], x[i] + TILE, y[i] + TILE);
+                canvas.drawBitmap(atlas, src, dst, paint);
+            }
         }
     }
 
@@ -92,7 +119,10 @@ final class LocalUpdateLayer extends View {
 
     void replace(Snapshot next, Runnable committed) {
         if (next == null && snapshot == null && committed == null && pending == null) return;
-        if (pending != null && snapshot != null) session.replaced();
+        if (pending != null) {
+            getViewTreeObserver().unregisterFrameCommitCallback(pending);
+            if (snapshot != null) session.replaced();
+        }
         snapshot = next;
         pending = committed == null ? null : new DrawReceipt(committed);
         if (pending != null) getViewTreeObserver().registerFrameCommitCallback(pending);
@@ -105,18 +135,13 @@ final class LocalUpdateLayer extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         if (!canvas.isHardwareAccelerated() || !usable()) return;
-        if (snapshot != null && snapshot.atlas != null) {
+        if (snapshot != null && snapshot.visible()) {
             int save = canvas.save();
             canvas.translate(video.getLeft() - getLeft(), video.getTop() - getTop());
             canvas.concat(video.getMatrix());
             canvas.scale((float) video.getWidth() / width, (float) video.getHeight() / height);
             canvas.clipRect(0, 0, width, height);
-            for (int i = 0; i < snapshot.x.length; i++) {
-                int x = snapshot.x[i], y = snapshot.y[i];
-                src.set(0, i * TILE, TILE, (i + 1) * TILE);
-                dst.set(x, y, x + TILE, y + TILE);
-                canvas.drawBitmap(snapshot.atlas, src, dst, paint);
-            }
+            snapshot.draw(canvas, paint, src, dst);
             canvas.restoreToCount(save);
         }
         if (pending != null) {

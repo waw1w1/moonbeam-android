@@ -37,24 +37,7 @@ final class LocalUpdatePacket {
             return result;
         }
 
-        // A single spare byte distinguishes a full stream from excess output.
-        byte[] data = new byte[count * TILE_BYTES + 1];
-        Inflater inflater = new Inflater();
-        try {
-            inflater.setInput(packet, 20, packet.length - 20);
-            int size = 0;
-            while (!inflater.finished() && size < data.length) {
-                int n = inflater.inflate(data, size, data.length - size);
-                if (n == 0) break;
-                size += n;
-            }
-            if (!inflater.finished() || size != data.length - 1 || inflater.getRemaining() != 0)
-                throw new DataFormatException("zlib");
-        } finally {
-            inflater.end();
-        }
-
-        ByteBuffer tiles = ByteBuffer.wrap(data);
+        ByteBuffer tiles = inflate(packet, 20, count * TILE_BYTES);
         for (int i = 0; i < count; i++) {
             int x = result.x[i] = tiles.getChar(), y = result.y[i] = tiles.getChar();
             if (((x | y) & 15) != 0 || x >= w || y >= h ||
@@ -69,5 +52,25 @@ final class LocalUpdatePacket {
             }
         }
         return result;
+    }
+
+    // Callers validate the expected size against the format's decoded limit.
+    static ByteBuffer inflate(byte[] packet, int offset, int expected) throws DataFormatException {
+        byte[] data = new byte[expected + 1]; // Detect excess output too.
+        Inflater inflater = new Inflater();
+        try {
+            inflater.setInput(packet, offset, packet.length - offset);
+            int size = 0;
+            while (!inflater.finished() && size < data.length) {
+                int n = inflater.inflate(data, size, data.length - size);
+                if (n == 0) break;
+                size += n;
+            }
+            if (!inflater.finished() || size != expected || inflater.getRemaining() != 0)
+                throw new DataFormatException("zlib");
+            return ByteBuffer.wrap(data, 0, size);
+        } finally {
+            inflater.end();
+        }
     }
 }
