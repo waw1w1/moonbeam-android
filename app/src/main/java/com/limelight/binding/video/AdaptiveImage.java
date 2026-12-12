@@ -27,9 +27,22 @@ final class AdaptiveImage {
         boolean isBitmap() {
             return pixels != null && patternWidth == 0;
         }
+
+        int patternHeight() {
+            return pixels.length / patternWidth;
+        }
+
+        // Delta prediction uses the old image at this desktop coordinate.
+        // A repeated tile stops at the old rectangle, even at cropped edges.
+        int predict(int screenX, int screenY) {
+            int sx = screenX - x, sy = screenY - y;
+            if (sx < 0 || sx >= w || sy < 0 || sy >= h) return 0;
+            return pixels[(sy % patternHeight()) * patternWidth + sx % patternWidth];
+        }
     }
 
     final Region[] regions;
+    final boolean cachePatterns;
 
     AdaptiveImage(AdaptiveUpdate update, AdaptiveImage reference, int width, int height)
             throws DataFormatException {
@@ -37,12 +50,13 @@ final class AdaptiveImage {
         regions = new Region[update.rectCount];
         int budget = 16384, patterns = 0;
         boolean referenced = false;
+        int maxOp = update.patternReferences ? 7 : update.version == 3 ? 5 : 4;
         for (int i = 0; i < regions.length; i++) {
             if (body.remaining() < 9) throw new DataFormatException("region prefix");
             int x = body.getChar(), y = body.getChar(), w = body.getChar(), h = body.getChar();
             int op = body.get() & 255;
             if (w == 0 || h == 0 || x + w > width || y + h > height ||
-                    op < 1 || op > (update.version == 3 ? 5 : 4))
+                    op < 1 || op > maxOp)
                 throw new DataFormatException("region");
             for (int j = 0; j < i; j++) {
                 Region other = regions[j];
@@ -56,11 +70,31 @@ final class AdaptiveImage {
                 continue;
             }
 
+            Region previous = null;
+            if (op == 3 || op == 4 || op == 6 || op == 7) {
+                if (body.remaining() < 2 || reference == null) throw new DataFormatException("reference");
+                int index = body.getChar();
+                if (index >= reference.regions.length) throw new DataFormatException("index");
+                previous = reference.regions[index];
+                if (op >= 6) {
+                    if (previous.patternWidth == 0) throw new DataFormatException("expected pattern");
+                } else if (!previous.isBitmap() || previous.w != w || previous.h != h) {
+                    throw new DataFormatException("expected matching bitmap");
+                }
+                referenced = true;
+            }
+
             int sourceW = w, sourceH = h;
-            if (op == 5) {
-                if (++patterns > 32 || body.remaining() < 4) throw new DataFormatException("pattern count or size");
-                sourceW = body.getChar();
-                sourceH = body.getChar();
+            if (op >= 5) {
+                if (++patterns > 32) throw new DataFormatException("pattern count");
+                if (op == 6) {
+                    sourceW = previous.patternWidth;
+                    sourceH = previous.patternHeight();
+                } else {
+                    if (body.remaining() < 4) throw new DataFormatException("pattern size");
+                    sourceW = body.getChar();
+                    sourceH = body.getChar();
+                }
                 if (sourceW == 0 || sourceW > Math.min(w, 2048) ||
                         sourceH == 0 || sourceH > Math.min(h, 2048) || (sourceW == w && sourceH == h))
                     throw new DataFormatException("pattern dimensions");
@@ -69,30 +103,27 @@ final class AdaptiveImage {
             if ((long)sourceW * sourceH > budget) throw new DataFormatException("pixel budget");
             int sourcePixels = sourceW * sourceH;
             budget -= sourcePixels;
-            int[] previous = null;
-            if (op == 3 || op == 4) {
-                if (body.remaining() < 2 || reference == null) throw new DataFormatException("reference");
-                int index = body.getChar();
-                if (index >= reference.regions.length) throw new DataFormatException("index");
-                Region source = reference.regions[index];
-                if (!source.isBitmap() || source.w != w || source.h != h)
-                    throw new DataFormatException("reference size");
-                previous = source.pixels;
-                referenced = true;
-            }
-            int[] pixels = previous;
-            if (op != 3) {
+            int[] pixels;
+            if (op == 3 || op == 6) {
+                // Already validated when the referenced snapshot was decoded.
+                pixels = previous.pixels;
+            } else {
                 if (body.remaining() < sourcePixels * 4) throw new DataFormatException("bitmap");
                 pixels = new int[sourcePixels];
                 for (int j = 0; j < pixels.length; j++) {
                     int argb = Integer.rotateRight(body.getInt(), 8);
-                    if (previous != null) argb = addBytes(previous[j], argb);
+                    if (op == 4) argb = addBytes(previous.pixels[j], argb);
+                    if (op == 7) {
+                        int prediction = previous.predict(x + j % sourceW, y + j / sourceW);
+                        argb = addBytes(prediction, argb);
+                    }
                     if (argb != 0 && (argb >>> 24) != 255) throw new DataFormatException("alpha");
                     pixels[j] = argb;
                 }
             }
-            regions[i] = new Region(x, y, w, h, 0, pixels, op == 5 ? sourceW : 0);
+            regions[i] = new Region(x, y, w, h, 0, pixels, op >= 5 ? sourceW : 0);
         }
+        cachePatterns = update.patternReferences && patterns != 0;
         if (body.hasRemaining() || referenced != (update.reference != 0))
             throw new DataFormatException("trailing data or unused reference");
     }

@@ -704,7 +704,12 @@ public class NvHTTP {
     public int localUpdateVersion(String serverInfo) throws IOException, XmlPullParserException {
         if (!"1".equals(serverField(serverInfo, "SunshineLocalUpdateVersion", false))) return 0;
         if (!"2".equals(serverField(serverInfo, "SunshineAdaptiveUpdateVersion", false))) return 1;
-        return "1".equals(serverField(serverInfo, "SunshinePatternUpdateVersion", false)) ? 3 : 2;
+        String patterns = serverField(serverInfo, "SunshinePatternUpdateVersion", false);
+        return "1".equals(patterns) || "2".equals(patterns) ? 3 : 2;
+    }
+
+    public boolean supportsPatternReferences(String serverInfo) throws IOException, XmlPullParserException {
+        return "2".equals(serverField(serverInfo, "SunshinePatternUpdateVersion", false));
     }
 
     public boolean supportsLocalUpdateStats(String serverInfo) throws IOException, XmlPullParserException {

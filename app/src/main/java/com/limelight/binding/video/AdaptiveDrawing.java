@@ -31,7 +31,7 @@ final class AdaptiveDrawing {
             else if (r.isBitmap()) bitmaps++;
             else {
                 if (patterns == null) patterns = new ArrayList<>();
-                patterns.add(new Pattern(r));
+                patterns.add(new Pattern(r, reference));
             }
         }
         if (bitmaps == 0) {
@@ -106,7 +106,7 @@ final class AdaptiveDrawing {
     }
 
     boolean hasReferences() {
-        return atlas != null;
+        return atlas != null || image.cachePatterns;
     }
 
     // Construct both texture and paint on the update worker. A private paint
@@ -115,15 +115,29 @@ final class AdaptiveDrawing {
         final Region region;
         final Paint paint = new Paint();
 
-        Pattern(Region region) {
+        final BitmapShader shader;
+
+        Pattern(Region region, AdaptiveDrawing reference) {
             this.region = region;
-            Bitmap tile = Bitmap.createBitmap(region.pixels, region.patternWidth,
-                    region.pixels.length / region.patternWidth, Bitmap.Config.ARGB_8888);
-            BitmapShader shader = new BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+            shader = texture(region, reference);
             paint.setFilterBitmap(false);
             paint.setAntiAlias(false);
-            if (Build.VERSION.SDK_INT >= 33) shader.setFilterMode(BitmapShader.FILTER_MODE_NEAREST);
             paint.setShader(shader);
+        }
+
+        private static BitmapShader texture(Region region, AdaptiveDrawing reference) {
+            // Only op 6 shares the decoded pixel array. The shader's matrix
+            // never changes: draw() translates the canvas for each rectangle.
+            if (reference != null && reference.patterns != null) {
+                for (Pattern old : reference.patterns) {
+                    if (old.region.pixels == region.pixels) return old.shader;
+                }
+            }
+            Bitmap tile = Bitmap.createBitmap(region.pixels, region.patternWidth,
+                    region.patternHeight(), Bitmap.Config.ARGB_8888);
+            BitmapShader shader = new BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+            if (Build.VERSION.SDK_INT >= 33) shader.setFilterMode(BitmapShader.FILTER_MODE_NEAREST);
+            return shader;
         }
 
         void draw(Canvas canvas) {

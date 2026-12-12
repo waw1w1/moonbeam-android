@@ -11,13 +11,15 @@ import static com.limelight.binding.video.LocalUpdatePacket.newer;
 final class AdaptiveUpdate {
     private static final int HEADER = 32, MAX_BODY = 12800;
     final int version, sequence, base, reference, rectCount;
+    final boolean patternReferences;
     final long firstNs;
     private final int flags, rawSize, packedSize, stride, count;
     private final byte[][] parts;
     private boolean requested;
     int missing;
 
-    private AdaptiveUpdate(ByteBuffer h, long now) throws DataFormatException {
+    private AdaptiveUpdate(ByteBuffer h, long now, boolean patternReferences) throws DataFormatException {
+        this.patternReferences = patternReferences;
         version = h.getInt(0);
         sequence = h.getInt(4);
         base = h.getInt(8);
@@ -90,11 +92,13 @@ final class AdaptiveUpdate {
     static final class Assembler {
         private final AdaptiveUpdate[] slots = new AdaptiveUpdate[4];
         private final int version;
+        private final boolean patternReferences;
         private int newestComplete, lastRequest;
 
-        Assembler(int version) {
+        Assembler(int version, boolean patternReferences) {
             if (version != 2 && version != 3) throw new IllegalArgumentException("local update version");
             this.version = version;
+            this.patternReferences = version == 3 && patternReferences;
         }
 
         void clear() {
@@ -126,7 +130,7 @@ final class AdaptiveUpdate {
             if (slot < 0) {
                 if (free < 0 && !newer(sequence, slots[oldest].sequence)) return null;
                 slot = free >= 0 ? free : oldest;
-                slots[slot] = new AdaptiveUpdate(h, now);
+                slots[slot] = new AdaptiveUpdate(h, now, patternReferences);
             }
             AdaptiveUpdate update = slots[slot];
             if (!update.add(h)) return null;

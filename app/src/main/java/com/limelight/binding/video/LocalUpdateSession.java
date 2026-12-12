@@ -64,12 +64,12 @@ final class LocalUpdateSession {
         if (l != ol || t != ot || r != or || b != ob) reset();
     };
 
-    LocalUpdateSession(SurfaceView video, int width, int height) {
+    LocalUpdateSession(SurfaceView video, int width, int height, boolean patternReferences) {
         this.video = video;
         this.width = width;
         this.height = height;
         int version = MoonBridge.localUpdateVersion();
-        assembler = version >= 2 ? new AdaptiveUpdate.Assembler(version) : null;
+        assembler = version >= 2 ? new AdaptiveUpdate.Assembler(version, patternReferences) : null;
         stats = MoonBridge.canSendLocalUpdateStats() ? new LocalUpdateStats() : null;
         recordedNs = stats == null ? null : new long[timestamps.length];
         thread.start();
@@ -385,8 +385,8 @@ final class LocalUpdateSession {
             if (current != null && current.sequence == sequence) main.removeCallbacks(commitTimeout);
             // Publish a reference only after this exact draw has committed.
             if (update.adaptive != null) {
-                // A pattern or fill cannot be referenced. Still advance the
-                // eight-commit window without pinning an unusable texture.
+                // Advance even for an unreferenceable update, so only the
+                // last eight committed snapshots can remain addressable.
                 committedImages.set(cacheCursor++ & 7, update.adaptive.hasReferences() ? update : null);
             }
             applied = sequence;

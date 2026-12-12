@@ -5,7 +5,7 @@ public abstract class VideoDecoderRenderer {
 
     public void setTelemetryEnabled(boolean enabled, boolean repairEnabled) {}
 
-    public void setLocalUpdatesEnabled(boolean enabled) {}
+    public void setLocalUpdatesEnabled(boolean enabled, boolean patternReferences) {}
 
     public void receiveLocalUpdate(byte[] packet) {}
 

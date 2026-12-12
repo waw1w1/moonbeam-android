@@ -73,7 +73,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private SurfaceHolder renderTarget;
     private volatile boolean stopping;
     private SurfaceView localUpdateTarget;
-    private boolean localUpdatesEnabled;
+    private boolean localUpdatesEnabled, patternReferences;
     private volatile LocalUpdateSession localUpdates;
     private volatile boolean hdrActive;
 
@@ -81,8 +81,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         localUpdateTarget = target;
     }
 
-    @Override public void setLocalUpdatesEnabled(boolean enabled) {
+    @Override public void setLocalUpdatesEnabled(boolean enabled, boolean patternReferences) {
         localUpdatesEnabled = enabled;
+        this.patternReferences = patternReferences;
     }
 
     @Override public void receiveLocalUpdate(byte[] packet) {
@@ -745,7 +746,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         if (Build.VERSION.SDK_INT >= 29 && localUpdatesEnabled && localUpdateTarget != null &&
                 !stopping && MoonBridge.canUseLocalUpdates()) {
-            localUpdates = new LocalUpdateSession(localUpdateTarget, width, height);
+            localUpdates = new LocalUpdateSession(localUpdateTarget, width, height, patternReferences);
             localUpdates.setHdr(hdrActive);
         }
         int result = initializeDecoder(false);
