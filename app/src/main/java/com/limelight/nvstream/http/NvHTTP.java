@@ -701,6 +701,10 @@ public class NvHTTP {
         return new String(hexChars);
     }
 
+    public boolean supportsStreamAssist(String serverInfo) throws IOException, XmlPullParserException {
+        return "1".equals(serverField(serverInfo, "SunshineStreamAssistVersion", false));
+    }
+
     public int localUpdateVersion(String serverInfo) throws IOException, XmlPullParserException {
         if (!"1".equals(serverField(serverInfo, "SunshineLocalUpdateVersion", false))) return 0;
         if (!"2".equals(serverField(serverInfo, "SunshineAdaptiveUpdateVersion", false))) return 1;

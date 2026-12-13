@@ -43,6 +43,7 @@ public class NvConnection {
     private boolean telemetrySupported;
     private boolean videoRepairSupported;
     private boolean networkFeedbackSupported;
+    private boolean streamAssistSupported;
     private int localUpdateVersion;
     private int patternUpdateVersion;
     private int localUpdateStatsVersion;
@@ -285,6 +286,7 @@ public class NvConnection {
         context.isNvidiaServerSoftware = details.nvidiaServer;
         videoRepairSupported = h.supportsVideoRepair(serverInfo);
         networkFeedbackSupported = h.supportsNetworkFeedback(serverInfo);
+        streamAssistSupported = h.supportsStreamAssist(serverInfo);
         localUpdateVersion = h.localUpdateVersion(serverInfo);
         patternUpdateVersion = localUpdateVersion == 3 ? h.patternUpdateVersion(serverInfo) : 0;
         localUpdateStatsVersion = h.localUpdateStatsVersion(serverInfo, localUpdateVersion);
@@ -531,7 +533,7 @@ public class NvConnection {
                     videoDecoderRenderer.setTelemetryEnabled(telemetrySupported, videoRepairSupported);
                     videoDecoderRenderer.setLocalUpdatesEnabled(localUpdateVersion != 0, patternUpdateVersion);
                     MoonBridge.setVideoExtensions(videoRepairSupported, networkFeedbackSupported,
-                            localUpdateVersion, localUpdateStatsVersion);
+                            localUpdateVersion, localUpdateStatsVersion, streamAssistSupported);
                     MoonBridge.setupBridge(videoDecoderRenderer, audioRenderer, connectionListener);
                     int ret = MoonBridge.startConnection(context.serverAddress.address,
                             context.serverAppVersion, context.serverGfeVersion, context.rtspSessionUrl,

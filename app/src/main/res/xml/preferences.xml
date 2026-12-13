@@ -44,6 +44,11 @@
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_audio_settings">
         <CheckBoxPreference
+            android:key="checkbox_stream_microphone"
+            android:title="@string/assist_mic_default"
+            android:summary="@string/assist_mic_default_hint"
+            android:defaultValue="false" />
+        <CheckBoxPreference
             android:key="checkbox_mute_host_audio_on_exit"
             android:title="@string/title_mute_host_audio_on_exit"
             android:summary="@string/summary_mute_host_audio_on_exit"
@@ -139,6 +144,11 @@
             android:key="checkbox_touchscreen_trackpad"
             android:title="@string/title_checkbox_touchscreen_trackpad"
             android:summary="@string/summary_checkbox_touchscreen_trackpad"
+            android:defaultValue="true" />
+        <CheckBoxPreference
+            android:key="checkbox_auto_keyboard"
+            android:title="@string/assist_auto"
+            android:summary="@string/assist_auto_hint"
             android:defaultValue="true" />
         <CheckBoxPreference
             android:key="checkbox_keyboard_volume_to_host"

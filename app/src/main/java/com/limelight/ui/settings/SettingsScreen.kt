@@ -381,7 +381,7 @@ private fun SettingCard(hub: FocusHub, entry: SettingEntry, value: String, label
 
 private val AdvancedVideoKeys = setOf("checkbox_unlock_fps", "checkbox_reduce_refresh_rate", "video_format", "checkbox_enable_hdr", "checkbox_full_range")
 private val InterfaceKeys = setOf("list_languages", "checkbox_small_icon_mode", "checkbox_unlock_fps")
-private val ImmediateKeys = setOf("checkbox_enable_perf_overlay", "checkbox_stretch_video", "checkbox_touchscreen_trackpad",
+private val ImmediateKeys = setOf("checkbox_auto_keyboard", "checkbox_enable_perf_overlay", "checkbox_stretch_video", "checkbox_touchscreen_trackpad",
     "checkbox_absolute_mouse_mode", "checkbox_show_onscreen_controls", "seekbar_osc_opacity",
     "checkbox_keyboard_volume_to_host", "checkbox_mouse_nav_buttons", "checkbox_flip_face_buttons", "checkbox_mouse_emulation", "analog_scrolling",
     "checkbox_vibrate_fallback", "seekbar_vibrate_fallback_strength", "checkbox_vibrate_osc")

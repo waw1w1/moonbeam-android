@@ -53,6 +53,13 @@ This feature requires Android 10 or later, SDR, hardware frame commit callbacks 
 
 Moonbeam can request missing video packets from Sunbeam. When the picture freezes, use Sunbeam’s stream diagnostics to compare capture, encoding and transmission on the PC with packet arrivals and frame submissions on Android over the same interval. Packet loss and frame loss measure different stages of the stream.
 
+### Phone microphone and automatic keyboard
+
+Both features require Windows Sunbeam with `SunshineStreamAssistVersion=1` and an encrypted control connection.
+
+- **Microphone** – Install VB-CABLE on the PC and select **CABLE Output** as your chat app’s microphone. Open the floating control on the right, go to **Status → Phone microphone** and allow recording. Sunbeam sends your voice to **CABLE Input**. The microphone starts off and mutes on backgrounding or disconnect. To start new streams unmuted, use **Settings → Audio**.
+- **Keyboard** – Tap a recognized editable field to show the keyboard. The video moves up if needed and returns when the keyboard closes. A physical keyboard on Android pauses automatic opening and video movement. Once Android reports it disabled, folded away or disconnected, the next tap on an editable field restores both. Manually opened keyboards stay open. On OPPO tablets a folded cover can still appear connected, so a finger tap on an editable field lets Android try showing the keyboard. If needed, check the last tap in **Controls** and turn on **Prefer on-screen keyboard**. Physical typing or ending the stream clears this preference. Games and custom editors may not expose the caret. In the floating control’s input tab, use **Phone keyboard** to open it manually or turn off automatic activation.
+
 ## Host compatibility
 
 If you already use Sunshine, you can keep it for basic streaming. The additional features below require a compatible Sunbeam release. Super Screen also requires a virtual display driver on the PC.
@@ -61,6 +68,8 @@ If you already use Sunshine, you can keep it for basic streaming. The additional
 | --- | :---: | :---: |
 | Desktop and game streaming | ✅ | ✅ |
 | Touch, controller, keyboard and mouse input | ✅ | ✅ |
+| Automatic keyboard and video positioning | — | ✅ |
+| Phone microphone forwarding (requires VB-CABLE) | — | ✅ |
 | Remote Super Screen controls | — | ✅ |
 | On-demand video retransmission | — | ✅ |
 | Adaptive local updates | — | ✅ |

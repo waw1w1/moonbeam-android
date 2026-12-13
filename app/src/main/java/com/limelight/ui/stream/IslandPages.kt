@@ -180,6 +180,17 @@ private fun IslandTabs(host: StreamOverlayHost) {
 
 @Composable
 private fun StatusPage(host: StreamOverlayHost) {
+    (host.activity as? com.limelight.Game)?.streamAssist?.let { assist ->
+        IslandRow(host, "island:mic", stringResource(R.string.assist_mic),
+            enabled = assist.available,
+            detail = when {
+                !assist.available -> stringResource(R.string.assist_update)
+                assist.micEnabled && !assist.recording -> stringResource(R.string.assist_connecting)
+                assist.recording -> stringResource(R.string.assist_active)
+                else -> null
+            },
+            trailing = { GlassSwitch(assist.micEnabled) }, onClick = assist::toggleMic)
+    }
     val stats = host.stats
     val hostMs = reading(stats?.hostMs)
     val networkMs = reading(stats?.networkMs, whole = true)
@@ -518,6 +529,30 @@ private fun InputPage(host: StreamOverlayHost) {
             }
         }, onClick = host::openKeyboardSettings)
     entries["checkbox_keyboard_volume_to_host"]?.let { SettingRow(host, it, live = true) }
+    (host.activity as? com.limelight.Game)?.streamAssist?.let { assist ->
+        if (assist.available) {
+            LaunchedEffect(assist, host.panel) {
+                if (host.panel) assist.refreshKeyboard()
+            }
+            val autoState = stringResource(if (assist.automatic) R.string.island_on else R.string.island_off)
+            IslandRow(host, "island:autoKeyboard", stringResource(R.string.assist_auto),
+                modifier = Modifier.semantics { stateDescription = autoState },
+                detail = stringResource(assist.keyboardMode),
+                trailing = { GlassSwitch(assist.automatic) }, onClick = assist::toggleAutomatic)
+            if (assist.automatic) {
+                val softState = stringResource(if (assist.preferSoft) R.string.island_on else R.string.island_off)
+                IslandRow(host, "island:preferSoft", stringResource(R.string.assist_prefer),
+                    modifier = Modifier.semantics { stateDescription = softState },
+                    detail = stringResource(R.string.assist_prefer_hint),
+                    trailing = { GlassSwitch(assist.preferSoft) }, onClick = assist::togglePreferSoft)
+                BasicText(stringResource(R.string.assist_last_click, stringResource(assist.keyboardResult)),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = Type.Caption.onVideo(Palette.VideoSecondary))
+            }
+        } else {
+            BasicText(stringResource(R.string.assist_update), style = Type.Caption.onVideo(Palette.VideoSecondary))
+        }
+    }
     if (host.phoneKeyboardAvailable) {
         IslandRow(host, "island:phoneKeyboard", stringResource(R.string.island_phone_keyboard),
             trailing = { LineIcon(Icon.ChevronRight) }, onClick = host::openPhoneKeyboard)

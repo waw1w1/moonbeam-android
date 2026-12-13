@@ -36,6 +36,7 @@ import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamView;
+import com.limelight.ui.stream.StreamAssist;
 import com.limelight.ui.stream.StreamOverlayHost;
 import com.limelight.ui.stream.KeyboardCaptureMode;
 import com.limelight.ui.stream.StreamCutoutPolicy;
@@ -135,6 +136,9 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
 
     private volatile NvConnection conn;
     private StreamOverlayHost overlay;
+    private StreamAssist streamAssist;
+
+    public StreamAssist getStreamAssist() { return streamAssist; }
     private volatile StreamAttempt attempt;
     private boolean reconnectPending;
     private StreamStartRequest streamStartRequest;
@@ -306,6 +310,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         streamView.setOnGenericMotionListener(this);
         streamView.setOnKeyListener(this);
         streamView.setInputCallbacks(this);
+        streamAssist = new StreamAssist(this, streamView, this::requestStreamKeyboard, this::hideStreamKeyboard);
 
         // Listen for touch events on the background touch view to enable trackpad mode
         // to work on areas outside of the StreamView itself. We use a separate View
@@ -582,7 +587,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         next.targetFrameRate = config.getRefreshRate();
 
         // Initialize the connection
-        next.connection = conn = new StreamConnection(getApplicationContext(),
+        next.connection = conn = new StreamConnection(next, getApplicationContext(),
                 new ComputerDetails.AddressTuple(host, port),
                 httpsPort, uniqueId, config,
                 serverCert, reconnect ? StreamStartPolicy.RECONNECT : streamStartRequest.nextAttempt());
@@ -651,6 +656,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        if (streamAssist != null) streamAssist.refreshKeyboard();
         if (decoderRenderer != null) decoderRenderer.resetLocalUpdates();
 
         // Set requested orientation for possible new screen size
@@ -1054,6 +1060,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     protected void onDestroy() {
         touchpad.reset();
         closeVirtualControllerEditor();
+        if (streamAssist != null) streamAssist.destroy();
         super.onDestroy();
 
         if (controllerHandler != null) {
@@ -1084,12 +1091,14 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     protected void onResume() {
         super.onResume();
         streamResumed = true;
+        if (streamAssist != null) streamAssist.refreshKeyboard();
         updateKeyboardCapture();
     }
 
     @Override
     protected void onPause() {
         streamResumed = false;
+        if (streamAssist != null) streamAssist.pause();
         StreamKeyboardService.capture(this, false);
         if (connected) releaseHeldKeyboard();
         if (isFinishing()) {
@@ -1299,6 +1308,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     }
 
     private void cancelTouchContexts() {
+        if (streamAssist != null) streamAssist.setScreenFinger(false);
         for (TouchContext touchContext : touchContextMap) {
             if (touchContext != null) {
                 touchContext.cancelTouch();
@@ -1903,6 +1913,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         if (handleSpecialKeys(key, down)) return true;
         if (!grabbedInput) return false;
 
+        if (down && event.getRepeatCount() == 0) streamAssist.physicalKey(event);
         short translated = keyboardTranslator.translate(key, event.getDeviceId());
         if (translated == 0) {
             // UTF-8 has no host-side key repeat. Send each down, consume its up.
@@ -1968,6 +1979,13 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     }
 
     private void showStreamKeyboard() {
+        if (!canSendImeInput()) return;
+        // A manual request takes ownership even while an automatic request is pending.
+        streamAssist.keyboardClosed();
+        requestStreamKeyboard();
+    }
+
+    private void requestStreamKeyboard() {
         if (!canSendImeInput() || !streamView.requestFocus()) return;
         streamView.setImeEnabled(true);
         InputMethodManager inputManager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -1977,6 +1995,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     }
 
     private void hideStreamKeyboard() {
+        if (streamAssist != null) streamAssist.keyboardClosed();
         if (streamView == null || !streamView.onCheckIsTextEditor()) return;
         streamView.setImeEnabled(false);
         new WindowInsetsControllerCompat(getWindow(), streamView).hide(WindowInsetsCompat.Type.ime());
@@ -2614,6 +2633,9 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                 {
                 case MotionEvent.ACTION_POINTER_DOWN:
                 case MotionEvent.ACTION_DOWN:
+                    streamAssist.setScreenFinger(event.getActionMasked() == MotionEvent.ACTION_DOWN &&
+                            event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) &&
+                            event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER);
                     for (TouchContext touchContext : touchContextMap) {
                         touchContext.setPointerCount(event.getPointerCount());
                     }
@@ -2627,6 +2649,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                     else {
                         context.touchUpEvent(eventX, eventY, event.getEventTime());
                     }
+                    streamAssist.setScreenFinger(false);
 
                     for (TouchContext touchContext : touchContextMap) {
                         touchContext.setPointerCount(event.getPointerCount() - 1);
@@ -2668,6 +2691,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                     }
                     break;
                 case MotionEvent.ACTION_CANCEL:
+                    streamAssist.setScreenFinger(false);
                     for (TouchContext aTouchContext : touchContextMap) {
                         aTouchContext.cancelTouch();
                         aTouchContext.setPointerCount(0);
@@ -2797,6 +2821,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         }
         boolean wasConnected = connected;
         connected = false;
+        streamAssist.disconnected();
         if (wasConnected) {
             releaseRemoteInput();
             lastDecoder = old.decoder;
@@ -3022,6 +3047,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
 
     private void onConnectionStarted(StreamAttempt session) {
         connected = true;
+        streamAssist.connected(!everConnected && streamResumed);
         streamStartRequest.markConnected();
         if (!everConnected) wantsInputCapture = true;
         everConnected = true;
@@ -3195,6 +3221,14 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
             if (!reconnect && !retired) reportShortcuts();
         }
 
+        void primaryButton(boolean down) {
+            dispatch(() -> streamAssist.primaryButton(down, streamResumed && canSendImeInput()));
+        }
+
+        @Override public void streamAssistStatus(int tap, int bottom, int micStatus) {
+            dispatch(() -> streamAssist.status(tap, bottom, micStatus));
+        }
+
         @Override public void connectionTerminated(int errorCode) {
             dispatch(() -> onConnectionTerminated(this, errorCode));
         }
@@ -3255,11 +3289,23 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         private final String uniqueId;
         private final X509Certificate certificate;
         private volatile boolean cancelled;
+        private final StreamAttempt session;
 
-        StreamConnection(Context context, ComputerDetails.AddressTuple address, int httpsPort,
+        @Override public void sendMouseButtonDown(byte button) {
+            super.sendMouseButtonDown(button);
+            if (button == MouseButtonPacket.BUTTON_LEFT) session.primaryButton(true);
+        }
+
+        @Override public void sendMouseButtonUp(byte button) {
+            super.sendMouseButtonUp(button);
+            if (button == MouseButtonPacket.BUTTON_LEFT) session.primaryButton(false);
+        }
+
+        StreamConnection(StreamAttempt session, Context context, ComputerDetails.AddressTuple address, int httpsPort,
                          String uniqueId, StreamConfiguration config, X509Certificate certificate,
                          StreamStartPolicy startPolicy) {
             super(context, address, httpsPort, uniqueId, config, PlatformBinding.getCryptoProvider(context), certificate, startPolicy);
+            this.session = session;
             this.context = context;
             this.address = address;
             this.httpsPort = httpsPort;
@@ -3425,6 +3471,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
             }
 
             if (buttonDown && !alreadyDown) {
+                streamAssist.physicalKey(keyCode);
                 heldEvdevKeys.put(keyCode, keyMap);
                 target.sendKeyboardInput(keyMap, KeyboardPacket.KEY_DOWN, getModifierState(keyCode), (byte)0);
             }

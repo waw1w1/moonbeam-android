@@ -83,7 +83,7 @@ Java_com_limelight_nvstream_jni_MoonBridge_sendTelemetry(JNIEnv* env, jclass cla
     }
 }
 
-static bool repairAdvertised, feedbackAdvertised;
+static bool repairAdvertised, feedbackAdvertised, assistAdvertised;
 static uint32_t localUpdateVersion, localStatsVersion;
 
 // These channels are in the reserved range below CTRL_CHANNEL_GAMEPAD_BASE.
@@ -98,8 +98,9 @@ static uint64_t nextReliableAck;
 
 JNIEXPORT void JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_setVideoExtensions(JNIEnv* env, jclass clazz,
-        jboolean enabled, jboolean feedback, jint version, jint statsVersion) {
+        jboolean enabled, jboolean feedback, jint version, jint statsVersion, jboolean assist) {
     // Set under MoonBridge's connection lock before native threads start.
+    assistAdvertised = assist;
     repairAdvertised = enabled;
     feedbackAdvertised = feedback;
     localUpdateVersion = version >= 1 && version <= 3 ? (uint32_t)version : 0;
@@ -107,6 +108,37 @@ Java_com_limelight_nvstream_jni_MoonBridge_setVideoExtensions(JNIEnv* env, jclas
     lastApplied = 0;
     nextReliableAck = 0;
 }
+
+static bool assistAvailable(void) {
+    return assistAdvertised && IS_SUNSHINE() && encryptedControlStream &&
+           (EncryptionFeaturesEnabled & SS_ENC_CONTROL_V2) && peer != NULL;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_canUseStreamAssist(JNIEnv* env, jclass clazz) {
+    return assistAvailable();
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_configureStreamAssist(JNIEnv* env, jclass clazz,
+        jint flags, jint tap) {
+    if (!assistAvailable() || (flags & ~3)) return false;
+    uint32_t fields[] = { BE32(1), BE32((uint32_t)flags), BE32((uint32_t)tap) };
+    return sendMessageEnet(0x5517, sizeof(fields), fields, CTRL_CHANNEL_MOUSE,
+                           ENET_PACKET_FLAG_RELIABLE, false);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_sendMicrophone(JNIEnv* env, jclass clazz, jbyteArray frame) {
+    // One independent 20 ms IMA block fits common-c's 256-byte plaintext buffer.
+    jbyte bytes[168];
+    if (!assistAvailable() || (*env)->GetArrayLength(env, frame) != sizeof(bytes)) return false;
+    (*env)->GetByteArrayRegion(env, frame, 0, sizeof(bytes), bytes);
+    return sendMessageEnet(0x5518, sizeof(bytes), bytes, LOCAL_FAST_CHANNEL,
+                           ENET_PACKET_FLAG_UNSEQUENCED, false);
+}
+
+void bridgeStreamAssist(jint tap, jint bottom, jint micStatus);
 
 static bool localUpdatesAvailable(void) {
     return localUpdateVersion != 0 && IS_SUNSHINE() && encryptedControlStream &&
@@ -152,6 +184,13 @@ static bool decryptWithLocalUpdates(PPLT_CRYPTO_CONTEXT ctx, int algorithm, int 
         unsigned char* output, int* length) {
     if (!PltDecryptMessage(ctx, algorithm, flags, key, keyLength, iv, ivLength,
                            tag, tagLength, input, inputLength, output, length)) return false;
+    if (*length == 20 && output[0] == 0x19 && output[1] == 0x55 &&
+            output[2] == 16 && output[3] == 0 && assistAvailable()) {
+        uint32_t fields[4];
+        memcpy(fields, output + 4, sizeof(fields));
+        if (BE32(fields[0]) == 1 && BE32(fields[2]) <= 10000 && BE32(fields[3]) <= 2)
+            bridgeStreamAssist((jint)BE32(fields[1]), BE32(fields[2]), BE32(fields[3]));
+    }
     if (*length >= 4 && output[0] == 0x14 && output[1] == 0x55 && localUpdatesAvailable()) {
         int size = output[2] | (output[3] << 8);
         // A zero-length notification requests fallback without forwarding bad data.

@@ -6,6 +6,7 @@ public interface NvConnectionListener {
     void stageFailed(String stage, int portFlags, int errorCode);
     
     void connectionStarted();
+    default void streamAssistStatus(int tap, int bottom, int micStatus) {}
     void connectionTerminated(int errorCode);
     void connectionStatusUpdate(int connectionStatus);
     

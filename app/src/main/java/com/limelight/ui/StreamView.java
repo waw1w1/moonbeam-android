@@ -30,6 +30,10 @@ public class StreamView extends SurfaceView {
         if (!enabled) imeConnection = null;
     }
 
+    public boolean hasImeConnection() {
+        return imeConnection != null;
+    }
+
     @Override
     public boolean onCheckIsTextEditor() {
         return imeEnabled && inputCallbacks != null;

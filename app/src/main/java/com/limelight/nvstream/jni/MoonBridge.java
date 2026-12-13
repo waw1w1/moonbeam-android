@@ -412,7 +412,17 @@ public class MoonBridge {
 
     // The RTT is in the top 32 bits, and the RTT variance is in the bottom 32 bits
     public static native void setVideoExtensions(boolean repair, boolean feedback,
-                                                 int localUpdateVersion, int localUpdateStatsVersion);
+                                                 int localUpdateVersion, int localUpdateStatsVersion,
+                                                 boolean streamAssist);
+
+    public static native boolean canUseStreamAssist();
+    public static native boolean configureStreamAssist(int flags, int tap);
+    public static native boolean sendMicrophone(byte[] frame);
+
+    public static void bridgeStreamAssist(int tap, int bottom, int micStatus) {
+        NvConnectionListener listener = connectionListener;
+        if (listener != null) listener.streamAssistStatus(tap, bottom, micStatus);
+    }
 
     public static native long takeStreamBytes();
     public static native boolean canUseLocalUpdates();
