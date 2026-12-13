@@ -28,7 +28,7 @@ LOCAL_SRC_FILES := audio_with_traffic.c \
                    moonlight-common-c/src/ConnectionTester.c \
                    control_with_telemetry.c \
                    moonlight-common-c/src/FakeCallbacks.c \
-                   moonlight-common-c/src/InputStream.c \
+                   input_with_assist.c \
                    moonlight-common-c/src/LinkedBlockingQueue.c \
                    moonlight-common-c/src/Misc.c \
                    moonlight-common-c/src/Platform.c \

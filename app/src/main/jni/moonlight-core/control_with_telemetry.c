@@ -119,13 +119,18 @@ Java_com_limelight_nvstream_jni_MoonBridge_canUseStreamAssist(JNIEnv* env, jclas
     return assistAvailable();
 }
 
+bool queueStreamAssistConfig(uint32_t flags, uint32_t tap);
+
+int sendStreamAssistConfig(const unsigned char* fields, bool moreData) {
+    return sendMessageEnet(0x5517, 3 * sizeof(uint32_t), fields, CTRL_CHANNEL_MOUSE,
+                           ENET_PACKET_FLAG_RELIABLE, moreData) ? 0 : -1;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_configureStreamAssist(JNIEnv* env, jclass clazz,
         jint flags, jint tap) {
     if (!assistAvailable() || (flags & ~3)) return false;
-    uint32_t fields[] = { BE32(1), BE32((uint32_t)flags), BE32((uint32_t)tap) };
-    return sendMessageEnet(0x5517, sizeof(fields), fields, CTRL_CHANNEL_MOUSE,
-                           ENET_PACKET_FLAG_RELIABLE, false);
+    return queueStreamAssistConfig((uint32_t)flags, (uint32_t)tap);
 }
 
 JNIEXPORT jboolean JNICALL

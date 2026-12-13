@@ -195,7 +195,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private int refreshRate;
     private PreferenceConfiguration prefs;
 
-    private LinkedBlockingQueue<Integer> outputBufferQueue = new LinkedBlockingQueue<>();
+    private record PendingOutput(int index, long pts) {}
+    private final LinkedBlockingQueue<PendingOutput> outputBufferQueue = new LinkedBlockingQueue<>();
     private static final int OUTPUT_BUFFER_QUEUE_LIMIT = 2;
     private long lastRenderedFrameTimeNanos;
     private HandlerThread choreographerHandlerThread;
@@ -724,8 +725,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
     }
 
-    private void onFirstOutputSubmitted() {
-        if (localUpdates != null) localUpdates.output();
+    private void onOutputSubmitted(long pts) {
+        if (localUpdates != null) localUpdates.output(pts);
         if (telemetryListener != null && !firstFrameSubmitted.get() && firstFrameSubmitted.compareAndSet(false, true)) {
             // Some codecs omit frame-rendered notifications. Let the first output reach the
             // surface before falling back to the already-submitted frame.
@@ -1036,19 +1037,19 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             // NB: Since the queue limit is 2, we won't starve the decoder of output buffers
             // by holding onto them for too long. This also ensures we will have that 1 extra
             // frame of buffer to smooth over network/rendering jitter.
-            Integer nextOutputBuffer = outputBufferQueue.poll();
+            PendingOutput nextOutputBuffer = outputBufferQueue.poll();
             if (nextOutputBuffer != null) {
                 try {
-                    videoDecoder.releaseOutputBuffer(nextOutputBuffer, frameTimeNanos);
+                    videoDecoder.releaseOutputBuffer(nextOutputBuffer.index(), frameTimeNanos);
 
                     lastRenderedFrameTimeNanos = frameTimeNanos;
                     activeWindowVideoStats.totalFramesRendered++;
                     if (telemetry != null) telemetry.rendered();
-                    onFirstOutputSubmitted();
+                    onOutputSubmitted(nextOutputBuffer.pts());
                 } catch (IllegalStateException ignored) {
                     try {
                         // Try to avoid leaking the output buffer by releasing it without rendering
-                        videoDecoder.releaseOutputBuffer(nextOutputBuffer, false);
+                        videoDecoder.releaseOutputBuffer(nextOutputBuffer.index(), false);
                     } catch (IllegalStateException e) {
                         // This will leak nextOutputBuffer, but there's really nothing else we can do
                         e.printStackTrace();
@@ -1128,7 +1129,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
                                 activeWindowVideoStats.totalFramesRendered++;
                                 if (telemetry != null) telemetry.rendered();
-                                onFirstOutputSubmitted();
+                                onOutputSubmitted(presentationTimeUs);
                             }
                             else {
                                 // For balanced frame pacing case, the Choreographer callback will handle rendering.
@@ -1141,7 +1142,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                 // refresh rate).
                                 if (outputBufferQueue.size() == OUTPUT_BUFFER_QUEUE_LIMIT) {
                                     try {
-                                        videoDecoder.releaseOutputBuffer(outputBufferQueue.take(), false);
+                                        videoDecoder.releaseOutputBuffer(outputBufferQueue.take().index(), false);
                                     } catch (InterruptedException e) {
                                         // We're shutting down, so we can just drop this buffer on the floor
                                         // and it will be reclaimed when the codec is released.
@@ -1150,7 +1151,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                 }
 
                                 // Add this buffer
-                                outputBufferQueue.add(lastIndex);
+                                outputBufferQueue.add(new PendingOutput(lastIndex, presentationTimeUs));
                             }
 
                             // Add delta time to the totals (excluding probable outliers)

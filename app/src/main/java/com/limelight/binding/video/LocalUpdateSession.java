@@ -44,7 +44,9 @@ final class LocalUpdateSession {
     private volatile boolean closed, ready, hdr;
     private volatile int generation;
     private volatile long lastOutput;
-    private volatile boolean watchOutput;
+    // Guarded by timingLock. Replacing a patch must not extend the video deadline.
+    private long submittedPts, renderedPts, awaitedPts;
+    private boolean overlayVisible;
     private long lastRender;
     private LocalUpdateLayer layer;
     private volatile int displayed, applied;
@@ -118,10 +120,17 @@ final class LocalUpdateSession {
         return -1;
     }
 
-    void output() {
+    void output(long pts) {
         lastOutput = SystemClock.uptimeMillis();
-        if (watchOutput) {
-            watchOutput = false;
+        synchronized (timingLock) {
+            submittedPts = pts;
+            checkOutputDeadline();
+        }
+    }
+
+    private void checkOutputDeadline() {
+        if (overlayVisible && submittedPts > renderedPts && awaitedPts == 0) {
+            awaitedPts = submittedPts;
             main.postDelayed(outputTimeout, 80);
         }
     }
@@ -142,6 +151,14 @@ final class LocalUpdateSession {
         if (displayed != 0 && !newer(frame, displayed)) return;
         if (stats != null) stats.video.add(renderNs - inputNs);
         lastRender = SystemClock.uptimeMillis();
+        synchronized (timingLock) {
+            renderedPts = pts;
+            overlayVisible = false;
+            if (awaitedPts != 0 && pts >= awaitedPts) {
+                main.removeCallbacks(outputTimeout);
+                awaitedPts = 0;
+            }
+        }
         displayed = frame;
         clearReferences();
         if (layer == null) {
@@ -151,8 +168,6 @@ final class LocalUpdateSession {
         }
         if (current != null) {
             layer.replace(null, null);
-            watchOutput = false;
-            main.removeCallbacks(outputTimeout);
             current = null;
             applied = 0;
             main.removeCallbacks(commitTimeout);
@@ -384,7 +399,10 @@ final class LocalUpdateSession {
             return;
         }
         current = update;
-        watchOutput = update.visible();
+        synchronized (timingLock) {
+            overlayVisible = update.visible();
+            checkOutputDeadline();
+        }
         int epoch = generation;
         int sequence = update.sequence, base = update.base;
         layer.replace(update, baseWaitNs, () -> {
@@ -406,7 +424,11 @@ final class LocalUpdateSession {
     }
 
     private final Runnable outputTimeout = () -> {
-        if (current != null && current.visible() && !watchOutput) reset();
+        synchronized (timingLock) {
+            awaitedPts = 0;
+            if (!overlayVisible || submittedPts <= renderedPts) return;
+        }
+        reset();
     };
     private final Runnable baseTimeout = this::reset;
     private final Runnable commitTimeout = this::reset;
@@ -482,8 +504,11 @@ final class LocalUpdateSession {
     }
 
     private void clear() {
-        watchOutput = false;
-        main.removeCallbacks(outputTimeout);
+        synchronized (timingLock) {
+            submittedPts = renderedPts = awaitedPts = 0;
+            overlayVisible = false;
+            main.removeCallbacks(outputTimeout);
+        }
         main.removeCallbacks(heartbeat);
         main.removeCallbacks(baseTimeout);
         main.removeCallbacks(commitTimeout);
