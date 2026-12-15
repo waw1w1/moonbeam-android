@@ -27,6 +27,7 @@ import javax.crypto.SecretKey;
 import org.xmlpull.v1.XmlPullParserException;
 
 import com.limelight.LimeLog;
+import com.limelight.ClientText;
 import com.limelight.R;
 import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.av.video.VideoDecoderRenderer;
@@ -263,7 +264,7 @@ public class NvConnection {
         // Resolve legacy name-only requests before reading the host's running app.
         if (!app.isInitialized()) {
             if (startPolicy.getConfirmedAppId() != 0) {
-                context.connListener.displayMessage(appContext.getString(R.string.ui_running_app_changed));
+                context.connListener.displayMessage(ClientText.get(appContext, R.array.ui_running_app_changed));
                 return false;
             }
             LimeLog.info("Using deprecated app lookup method - Please specify an app ID in your StreamConfiguration instead");
@@ -288,12 +289,12 @@ public class NvConnection {
         networkFeedbackSupported = h.supportsNetworkFeedback(serverInfo);
         streamAssistSupported = h.supportsStreamAssist(serverInfo);
         localUpdateVersion = h.localUpdateVersion(serverInfo);
-        patternUpdateVersion = localUpdateVersion == 3 ? h.patternUpdateVersion(serverInfo) : 0;
+        patternUpdateVersion = localUpdateVersion >= 3 ? h.patternUpdateVersion(serverInfo) : 0;
         localUpdateStatsVersion = h.localUpdateStatsVersion(serverInfo, localUpdateVersion);
         telemetrySupported = h.supportsTelemetry(serverInfo);
         context.supportsAudioExitPolicy = h.supportsAudioExitPolicy(serverInfo);
         if (context.streamConfig.getMuteHostAudioOnExit() && !context.supportsAudioExitPolicy) {
-            context.connListener.displayTransientMessage(appContext.getString(R.string.audio_exit_unsupported));
+            context.connListener.displayTransientMessage(ClientText.get(appContext, R.array.audio_exit_unsupported));
         }
         if (details.supportsSuperScreen) {
             superScreenHost = h;
@@ -301,7 +302,7 @@ public class NvConnection {
                 context.superScreenLaunchQuery = "&" + requestedSuperScreen;
             }
         } else if (requestedSuperScreen != null) {
-            context.connListener.displayMessage(appContext.getString(R.string.super_screen_unsupported));
+            context.connListener.displayMessage(ClientText.get(appContext, R.array.super_screen_unsupported));
             return false;
         }
 
@@ -359,13 +360,13 @@ public class NvConnection {
             return launchNotRunningApp(h, context, app.getAppId());
         }
         if (action == StreamStartPolicy.Action.REJECT) {
-            int message = R.string.ui_launch_other_running;
+            int message = R.array.ui_launch_other_running;
             if (startPolicy.isResumeOnly()) {
-                message = R.string.ui_resume_unavailable;
+                message = R.array.ui_resume_unavailable;
             } else if (startPolicy.getConfirmedAppId() != 0) {
-                message = R.string.ui_running_app_changed;
+                message = R.array.ui_running_app_changed;
             }
-            context.connListener.displayMessage(appContext.getString(message));
+            context.connListener.displayMessage(ClientText.get(appContext, message));
             return false;
         }
 
@@ -424,11 +425,11 @@ public class NvConnection {
             ComputerDetails now = h.getComputerDetails(h.getServerInfo(true, deadlineNanos));
             if (!hostUuid.equals(now.uuid) || now.pairState != PairingManager.PairState.PAIRED ||
                     !StreamStartPolicy.matchesRunningApp(appId, now.runningGameId)) {
-                context.connListener.displayMessage(appContext.getString(R.string.ui_resume_unavailable));
+                context.connListener.displayMessage(ClientText.get(appContext, R.array.ui_resume_unavailable));
                 return false;
             }
             if (requestedSuperScreen != null && !now.supportsSuperScreen) {
-                context.connListener.displayMessage(appContext.getString(R.string.super_screen_unsupported));
+                context.connListener.displayMessage(ClientText.get(appContext, R.array.super_screen_unsupported));
                 return false;
             }
         }
@@ -450,12 +451,12 @@ public class NvConnection {
         if (isStartCancelled()) return false;
         try {
             if (!h.quitApp()) {
-                context.connListener.displayMessage(appContext.getString(R.string.applist_quit_fail));
+                context.connListener.displayMessage(ClientText.get(appContext, R.array.applist_quit_fail));
                 return false;
             } 
         } catch (HostHttpResponseException e) {
             if (e.getErrorCode() == 599) {
-                context.connListener.displayMessage(appContext.getString(R.string.ui_quit_not_ours));
+                context.connListener.displayMessage(ClientText.get(appContext, R.array.ui_quit_not_ours));
                 return false;
             }
             else {

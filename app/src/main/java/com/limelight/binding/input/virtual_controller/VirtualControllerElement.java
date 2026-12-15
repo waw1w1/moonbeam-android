@@ -38,7 +38,7 @@ public abstract class VirtualControllerElement extends View {
     public static final int EID_RSB = 15;
     public static final int EID_GDB = 16;
 
-    protected VirtualController virtualController;
+    protected final VirtualController virtualController;
     protected final int elementId;
 
     private final Paint paint = new Paint();
@@ -53,19 +53,8 @@ public abstract class VirtualControllerElement extends View {
     private int configResizeColor = 0xF0FF00FF;
     private int configSelectedColor = 0xF000FF00;
 
-    protected int startSize_x;
-    protected int startSize_y;
-
-    float position_pressed_x = 0;
-    float position_pressed_y = 0;
-
-    private enum Mode {
-        Normal,
-        Resize,
-        Move
-    }
-
-    private Mode currentMode = Mode.Normal;
+    private int startWidth, startHeight, pressedX, pressedY;
+    private VirtualController.ControllerMode editMode = VirtualController.ControllerMode.Active;
 
     protected VirtualControllerElement(VirtualController controller, Context context, int elementId) {
         super(context);
@@ -80,29 +69,24 @@ public abstract class VirtualControllerElement extends View {
         });
     }
 
-    protected void moveElement(int pressed_x, int pressed_y, int x, int y) {
-        int newPos_x = (int) getX() + x - pressed_x;
-        int newPos_y = (int) getY() + y - pressed_y;
-
-        FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) getLayoutParams();
-
-        layoutParams.leftMargin = newPos_x > 0 ? newPos_x : 0;
-        layoutParams.topMargin = newPos_y > 0 ? newPos_y : 0;
-        layoutParams.rightMargin = 0;
-        layoutParams.bottomMargin = 0;
-
-        requestLayout();
+    public int getElementId() {
+        return elementId;
     }
 
-    protected void resizeElement(int pressed_x, int pressed_y, int width, int height) {
-        FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) getLayoutParams();
-
-        int newHeight = height + (startSize_y - pressed_y);
-        int newWidth = width + (startSize_x - pressed_x);
-
-        layoutParams.height = newHeight > 20 ? newHeight : 20;
-        layoutParams.width = newWidth > 20 ? newWidth : 20;
-
+    private void editLayout(MotionEvent event) {
+        int dx = (int) event.getX() - pressedX;
+        int dy = (int) event.getY() - pressedY;
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) getLayoutParams();
+        if (editMode == VirtualController.ControllerMode.MoveButtons) {
+            params.leftMargin = Math.max(0, (int) getX() + dx);
+            params.topMargin = Math.max(0, (int) getY() + dy);
+            params.rightMargin = params.bottomMargin = 0;
+        } else if (editMode == VirtualController.ControllerMode.ResizeButtons) {
+            params.width = Math.max(20, startWidth + dx);
+            params.height = Math.max(20, startHeight + dy);
+        } else {
+            return;
+        }
         requestLayout();
     }
 
@@ -126,7 +110,7 @@ public abstract class VirtualControllerElement extends View {
         onElementDraw(canvas);
         canvas.restoreToCount(saved);
 
-        if (currentMode != Mode.Normal) {
+        if (editMode != VirtualController.ControllerMode.Active) {
             paint.setColor(configSelectedColor);
             paint.setStrokeWidth(getDefaultStrokeWidth());
             paint.setStyle(Paint.Style.STROKE);
@@ -137,19 +121,6 @@ public abstract class VirtualControllerElement extends View {
         }
 
         super.onDraw(canvas);
-    }
-
-    protected void actionEnableMove() {
-        currentMode = Mode.Move;
-    }
-
-    protected void actionEnableResize() {
-        currentMode = Mode.Resize;
-    }
-
-    protected void actionCancel() {
-        currentMode = Mode.Normal;
-        invalidate();
     }
 
     protected int getDefaultColor() {
@@ -190,49 +161,17 @@ public abstract class VirtualControllerElement extends View {
         }
 
         switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN: {
-                position_pressed_x = event.getX();
-                position_pressed_y = event.getY();
-                startSize_x = getWidth();
-                startSize_y = getHeight();
-
-                if (virtualController.getControllerMode() == VirtualController.ControllerMode.MoveButtons)
-                    actionEnableMove();
-                else if (virtualController.getControllerMode() == VirtualController.ControllerMode.ResizeButtons)
-                    actionEnableResize();
-
-                return true;
+            case MotionEvent.ACTION_DOWN -> {
+                pressedX = (int) event.getX();
+                pressedY = (int) event.getY();
+                startWidth = getWidth();
+                startHeight = getHeight();
+                editMode = virtualController.getControllerMode();
             }
-            case MotionEvent.ACTION_MOVE: {
-                switch (currentMode) {
-                    case Move: {
-                        moveElement(
-                                (int) position_pressed_x,
-                                (int) position_pressed_y,
-                                (int) event.getX(),
-                                (int) event.getY());
-                        break;
-                    }
-                    case Resize: {
-                        resizeElement(
-                                (int) position_pressed_x,
-                                (int) position_pressed_y,
-                                (int) event.getX(),
-                                (int) event.getY());
-                        break;
-                    }
-                    case Normal: {
-                        break;
-                    }
-                }
-                return true;
-            }
-            case MotionEvent.ACTION_CANCEL:
-            case MotionEvent.ACTION_UP: {
-                actionCancel();
-                return true;
-            }
-            default: {
+            case MotionEvent.ACTION_MOVE -> editLayout(event);
+            case MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> {
+                editMode = VirtualController.ControllerMode.Active;
+                invalidate();
             }
         }
         return true;
@@ -255,7 +194,7 @@ public abstract class VirtualControllerElement extends View {
     }
 
     protected final int getCorrectWidth() {
-        return getWidth() > getHeight() ? getHeight() : getWidth();
+        return Math.min(getWidth(), getHeight());
     }
 
     public JSONObject getConfiguration() throws JSONException {

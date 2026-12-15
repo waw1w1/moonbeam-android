@@ -12,8 +12,8 @@ android {
         minSdk 23
         targetSdk 36
 
-        versionName "12.2.44"
-        versionCode = 359
+        versionName "12.2.48"
+        versionCode = 363
         testInstrumentationRunner "com.limelight.test.ReviewInstrumentation"
 
         // Generate native debug symbols to allow Google Play to symbolicate our native crashes
@@ -84,14 +84,17 @@ android {
         }
     }
 
-    // Keep ordinary IDE and test builds single-APK. Release automation can
-    // additionally publish one standalone APK for each supported ABI.
+    // -PsplitApks builds all splits plus universal. Pass a single ABI, e.g.
+    // -PsplitApks=arm64-v8a, to build only that standalone APK.
     splits {
         abi {
-            enable = providers.gradleProperty("splitApks").isPresent()
+            def requested = providers.gradleProperty("splitApks").orNull
+            def supported = ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64']
+            def singleAbi = requested in supported
+            enable = requested != null
             reset()
-            include 'arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'
-            universalApk = true
+            include(*(singleAbi ? [requested] : supported))
+            universalApk = !singleAbi
         }
     }
 
@@ -147,13 +150,6 @@ android {
             path "src/main/jni/Android.mk"
         }
     }
-
-    packaging {
-        resources {
-            // BouncyCastle includes duplicate LICENSE.md files
-            excludes += '/META-INF/*.md'
-        }
-    }
 }
 
 androidComponents {
@@ -166,17 +162,21 @@ androidComponents {
         if (variant.flavorName == "nonRoot" && !providers.gradleProperty("directLoadLibs").isPresent()) {
             variant.packaging.jniLibs.useLegacyPackaging.set(true)
         }
-        // R8 removes PicnicEngine and its LowmcConstants readers. Keep the
-        // rest of BC, including the RSA client identity and pairing crypto.
-        [1, 3, 5].each { level ->
-            variant.packaging.resources.excludes.add("/org/bouncycastle/pqc/legacy/picnic/lowmcL${level}.bin.properties".toString())
-        }
+        // The client never stores cookies. R8 verifies the list readers are gone.
+        variant.androidResources.ignoreAssetsPatterns.add("PublicSuffixDatabase.list")
+        // R8 checks the excluded data readers in proguard-rules.pro. Keep licenses,
+        // service registrations and version.properties (read by JmDNS).
+        variant.packaging.resources.excludes.addAll(
+                "/org/bouncycastle/pqc/legacy/picnic/lowmcL*.bin.properties",
+                "/org/bouncycastle/x509/CertPathReviewerMessages*.properties",
+                "/kotlin/*.kotlin_builtins", "/kotlin/**/*.kotlin_builtins", "/DebugProbesKt.bin",
+                "/org/jcodec/testing/jm.conf", "/META-INF/INDEX.LIST",
+                "/META-INF/androidx.*.version", "/META-INF/kotlinx_coroutines_*.version")
     }
 }
 
 dependencies {
     implementation 'org.bouncycastle:bcprov-jdk18on:1.85.2'
-    implementation 'org.bouncycastle:bcpkix-jdk18on:1.85'
     implementation 'org.jcodec:jcodec:0.2.5'
     implementation 'com.squareup.okhttp3:okhttp:5.5.0'
     implementation 'org.jmdns:jmdns:3.6.3'
@@ -192,4 +192,98 @@ dependencies {
     debugImplementation 'androidx.compose.ui:ui-tooling'
 
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+}
+
+// App-only translations are plain text. Let AAPT2 handle all quoting and
+// escapes, and keep Android in charge of locale selection, including holes.
+abstract class CreateTextPacks extends DefaultTask {
+    @InputDirectory @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getSourceRes()
+    @InputFile @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getAapt()
+    @OutputDirectory abstract DirectoryProperty getOutputRes()
+    @OutputDirectory abstract DirectoryProperty getOutputAssets()
+    @javax.inject.Inject abstract ExecOperations getExecOps()
+    @javax.inject.Inject abstract FileSystemOperations getFs()
+
+    @TaskAction void generate() {
+        File source = sourceRes.get().asFile, res = outputRes.get().asFile
+        File assets = outputAssets.get().asFile
+        fs.delete { delete assets }
+        File books = new File(assets, 'texts')
+        books.mkdirs()
+        File compiled = new File(temporaryDir, 'compiled.zip')
+        File linked = new File(temporaryDir, 'table.zip')
+        File manifest = new File(temporaryDir, 'AndroidManifest.xml')
+        manifest.setText('<manifest package="com.limelight.translations"/>', 'UTF-8')
+        def files = sourceRes.get().asFileTree.matching { include 'values*/strings*.xml' }.files.sort()
+        def tool = aapt.get().asFile
+        execOps.exec { commandLine([tool, 'compile', '-o', compiled] + files) }
+        execOps.exec { commandLine tool, 'link', '--proto-format', '--manifest', manifest, '-o', linked, compiled }
+        def labels = new TreeMap()
+        new java.util.zip.ZipFile(linked).withCloseable { zip ->
+            def table = com.android.aapt.Resources.ResourceTable.parseFrom(zip.getInputStream(zip.getEntry('resources.pb')))
+            table.packageList.first().typeList.each { type ->
+                if (type.name != 'string') throw new GradleException("Unexpected resource type in strings.xml: $type.name")
+                type.entryList.each { entry ->
+                    def values = new TreeMap()
+                    entry.configValueList.each { v ->
+                        def locale = v.config.locale
+                        if (!v.value.item.hasStr() || values.containsKey(locale))
+                            throw new GradleException("Expected plain text for $entry.name ($locale)")
+                        values[locale] = v.value.item.str.value
+                    }
+                    if (!values.containsKey('')) throw new GradleException("Missing default for $entry.name")
+                    labels[entry.name] = values
+                }
+            }
+        }
+
+        // Two labels may share a selector only if they have exactly the same translations.
+        def groups = labels.values().collect { it.keySet().toList() }.unique()
+        def locales = groups.flatten().unique().sort()
+        fs.sync {
+            from source
+            into res
+            exclude 'values*/strings*.xml'
+            filteringCharset = 'UTF-8'
+            filesMatching(['values/arrays.xml', 'xml/preferences.xml']) {
+                filter { line -> line.replaceAll(/@string\/(\w+)/) { ref, key ->
+                    labels.containsKey(key) ? "@array/$key" : ref
+                } }
+            }
+        }
+        def map = new StringBuilder()
+        labels.eachWithIndex { key, translations, slot ->
+            int group = groups.indexOf(translations.keySet().toList())
+            map.append("<integer-array name=\"$key\"><item>$slot</item><item>@integer/translation_$group</item></integer-array>")
+        }
+        locales.eachWithIndex { locale, number ->
+            String suffix = locale ? '-' + locale.replace('-', '-r') : ''
+            File folder = new File(res, "values$suffix")
+            folder.mkdirs()
+            def xml = new StringBuilder('<resources>')
+            if (!locale) xml.append(map)
+            groups.eachWithIndex { group, index ->
+                if (!locale || group.contains(locale)) xml.append("<integer name=\"translation_$index\">$number</integer>")
+            }
+            new File(folder, 'text_packs.xml').setText(xml.append('</resources>').toString(), 'UTF-8')
+            new File(books, number.toString()).withDataOutputStream { out ->
+                out.writeShort(labels.size())
+                labels.values().each { out.writeUTF(it[locale] ?: '') }
+            }
+        }
+    }
+}
+
+def packedTexts = tasks.register('createTextPacks', CreateTextPacks) {
+    sourceRes.set(layout.projectDirectory.dir('src/main/res'))
+    aapt.set(androidComponents.sdkComponents.aapt2.flatMap { it.executable })
+    outputRes.set(layout.buildDirectory.dir('generated/texts/res'))
+    outputAssets.set(layout.buildDirectory.dir('generated/texts/assets'))
+}
+android.sourceSets.main.res.setSrcDirs([])
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    variant.sources.res.addGeneratedSourceDirectory(packedTexts) { it.outputRes }
+    variant.sources.assets.addGeneratedSourceDirectory(packedTexts) { it.outputAssets }
 }

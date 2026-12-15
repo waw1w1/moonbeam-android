@@ -5,16 +5,13 @@ import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbDeviceConnection;
 import android.hardware.usb.UsbEndpoint;
 import android.hardware.usb.UsbInterface;
-import android.os.Build;
 import android.view.InputDevice;
 
 import com.limelight.LimeLog;
 
-import java.nio.ByteBuffer;
-
 public class Xbox360WirelessDongle extends AbstractController {
-    private UsbDevice device;
-    private UsbDeviceConnection connection;
+    private final UsbDevice device;
+    private final UsbDeviceConnection connection;
 
     private static final int XB360W_IFACE_SUBCLASS = 93;
     private static final int XB360W_IFACE_PROTOCOL = 129; // Wireless only
@@ -24,17 +21,7 @@ public class Xbox360WirelessDongle extends AbstractController {
     };
 
     public static boolean canClaimDevice(UsbDevice device) {
-        for (int supportedVid : SUPPORTED_VENDORS) {
-            if (device.getVendorId() == supportedVid &&
-                    device.getInterfaceCount() >= 1 &&
-                    device.getInterface(0).getInterfaceClass() == UsbConstants.USB_CLASS_VENDOR_SPEC &&
-                    device.getInterface(0).getInterfaceSubclass() == XB360W_IFACE_SUBCLASS &&
-                    device.getInterface(0).getInterfaceProtocol() == XB360W_IFACE_PROTOCOL) {
-                return true;
-            }
-        }
-
-        return false;
+        return matchesDevice(device, SUPPORTED_VENDORS, XB360W_IFACE_SUBCLASS, XB360W_IFACE_PROTOCOL);
     }
 
     public Xbox360WirelessDongle(UsbDevice device, UsbDeviceConnection connection, int deviceId, UsbDriverListener listener) {
@@ -44,19 +31,9 @@ public class Xbox360WirelessDongle extends AbstractController {
     }
 
     private void sendLedCommandToEndpoint(UsbEndpoint endpoint, int controllerIndex) {
-        byte[] commandBuffer = {
-                0x00,
-                0x00,
-                0x08,
-                (byte) (0x40 + (2 + (controllerIndex % 4))),
-                0x00,
-                0x00,
-                0x00,
-                0x00,
-                0x00,
-                0x00,
-                0x00,
-                0x00};
+        byte[] commandBuffer = new byte[12];
+        commandBuffer[2] = 0x08;
+        commandBuffer[3] = (byte) (0x42 + controllerIndex % 4);
 
         int res = connection.bulkTransfer(endpoint, commandBuffer, commandBuffer.length, 3000);
         if (res != commandBuffer.length) {
@@ -118,9 +95,7 @@ public class Xbox360WirelessDongle extends AbstractController {
             UsbInterface iface = device.getInterface(i);
 
             // Skip the non-input interfaces
-            if (iface.getInterfaceClass() != UsbConstants.USB_CLASS_VENDOR_SPEC ||
-                    iface.getInterfaceSubclass() != XB360W_IFACE_SUBCLASS ||
-                    iface.getInterfaceProtocol() != XB360W_IFACE_PROTOCOL) {
+            if (!matchesInterface(iface, XB360W_IFACE_SUBCLASS, XB360W_IFACE_PROTOCOL)) {
                 continue;
             }
 

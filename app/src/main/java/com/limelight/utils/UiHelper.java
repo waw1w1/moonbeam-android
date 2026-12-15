@@ -16,6 +16,7 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 
 import com.limelight.Game;
+import com.limelight.ClientText;
 import com.limelight.R;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.glass.GlassDialogs;
@@ -168,8 +169,8 @@ public class UiHelper {
             }
             decor.setTag(R.id.active_decoder_notice, Boolean.TRUE);
             GlassDialogs.message(activity,
-                    activity.getText(reset ? R.string.title_decoding_reset : R.string.title_decoding_error),
-                    activity.getText(reset ? R.string.message_decoding_reset : R.string.message_decoding_error),
+                    ClientText.get(activity, reset ? R.array.title_decoding_reset : R.array.title_decoding_error),
+                    ClientText.get(activity, reset ? R.array.message_decoding_reset : R.array.message_decoding_error),
                     () -> prefs.edit().putInt("LastNotifiedCrashCount", crashCount).apply(),
                     () -> decor.setTag(R.id.active_decoder_notice, null));
         });

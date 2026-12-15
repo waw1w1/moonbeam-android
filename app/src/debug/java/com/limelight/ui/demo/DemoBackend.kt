@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import com.limelight.Game
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.nvstream.StreamStartPolicy
 import com.limelight.nvstream.SuperScreenConfig
 import com.limelight.nvstream.http.ComputerDetails
@@ -71,8 +72,8 @@ class DemoBackend(private val activity: Activity, private val scenario: String) 
                 add("demo-bedroom", "卧室笔记本", HostState.Online, false, null, listOf("desk", "steam"))
                 add("demo-media", "影音小主机", HostState.Online, true, null, emptyList())
                 add("demo-old", "旧电脑", HostState.Online, true, null, emptyList()).failure = AppsState.Failed(
-                    activity.getString(R.string.ui_error_host_said, 503, "Service Unavailable"),
-                    activity.getString(R.string.ui_advice_restart_host),
+                    activity.clientText(R.array.ui_error_host_said, 503, "Service Unavailable"),
+                    activity.clientText(R.array.ui_advice_restart_host),
                 )
             }
         }
@@ -149,7 +150,7 @@ class DemoBackend(private val activity: Activity, private val scenario: String) 
     override suspend fun unpair(uuid: String): ActionResult {
         delay(500)
         update(uuid) { it.copy(paired = false) }
-        return ActionResult(true, activity.getString(R.string.unpair_success).trim())
+        return ActionResult(true, activity.clientText(R.array.unpair_success).trim())
     }
 
     override suspend fun wake(uuid: String): ActionResult {
@@ -159,7 +160,7 @@ class DemoBackend(private val activity: Activity, private val scenario: String) 
             update(uuid) { it.copy(state = HostState.Online) }
             hostMap[uuid]?.let { refreshApps(it) }
         }
-        return ActionResult(true, activity.getString(R.string.wol_waking_msg))
+        return ActionResult(true, activity.clientText(R.array.wol_waking_msg))
     }
 
     override fun delete(uuid: String) {
@@ -171,25 +172,25 @@ class DemoBackend(private val activity: Activity, private val scenario: String) 
         delay(800)
         val host = hostMap[uuid]?.host
         if (host == null || !StreamStartPolicy.matchesRunningApp(appId, host.runningAppId)) {
-            return ActionResult(false, activity.getString(R.string.ui_running_app_changed))
+            return ActionResult(false, activity.clientText(R.array.ui_running_app_changed))
         }
         val name = host.runningAppName.orEmpty()
         update(uuid) { it.copy(runningAppId = 0, runningAppName = null) }
-        return ActionResult(true, activity.getString(R.string.applist_quit_success).trim() + " " + name)
+        return ActionResult(true, activity.clientText(R.array.applist_quit_success).trim() + " " + name)
     }
 
     override suspend fun testNetwork(): String {
         delay(2000)
-        return activity.getString(R.string.nettest_text_success)
+        return activity.clientText(R.array.nettest_text_success)
     }
 
     override suspend fun addHost(input: String): ActionResult {
         delay(1500)
-        if (input.contains("fail")) return ActionResult(false, activity.getString(R.string.addpc_fail))
+        if (input.contains("fail")) return ActionResult(false, activity.clientText(R.array.addpc_fail))
         val uuid = "demo-manual-" + input.hashCode()
         add(uuid, input.trim(), HostState.Online, false, null, listOf("desk"))
         publish()
-        return ActionResult(true, activity.getString(R.string.addpc_success).trim())
+        return ActionResult(true, activity.clientText(R.array.addpc_success).trim())
     }
 
     override fun hostDetails(uuid: String): String {
@@ -211,11 +212,11 @@ class DemoBackend(private val activity: Activity, private val scenario: String) 
         val action = startPolicy.actionFor(app.id, h.runningAppId)
         if (action == StreamStartPolicy.Action.REJECT) {
             val message = when {
-                startPolicy.isResumeOnly -> R.string.ui_resume_unavailable
-                startPolicy.confirmedAppId != 0 -> R.string.ui_running_app_changed
-                else -> R.string.ui_launch_other_running
+                startPolicy.isResumeOnly -> R.array.ui_resume_unavailable
+                startPolicy.confirmedAppId != 0 -> R.array.ui_running_app_changed
+                else -> R.array.ui_launch_other_running
             }
-            return null to activity.getString(message)
+            return null to activity.clientText(message)
         }
         val intent = Intent(activity, DemoStreamActivity::class.java)
             .putExtra(Game.EXTRA_APP_NAME, app.name)

@@ -40,7 +40,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringArrayResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.nvstream.StreamStartPolicy
 import com.limelight.nvstream.SuperScreenConfig
 import com.limelight.ui.data.HostState
@@ -83,12 +83,12 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
 @Composable
 fun hostStatus(h: HostUi): String = when {
-    h.state == HostState.Offline -> stringResource(R.string.ui_host_offline)
-    h.state == HostState.Unknown -> stringResource(R.string.ui_host_connecting)
-    !h.paired -> stringResource(R.string.ui_host_unpaired)
-    h.runningAppId != 0 && h.runningAppName != null -> stringResource(R.string.ui_host_running, h.runningAppName)
-    h.runningAppId != 0 -> stringResource(R.string.ui_host_running_unknown)
-    else -> stringResource(R.string.ui_host_online)
+    h.state == HostState.Offline -> clientText(R.array.ui_host_offline)
+    h.state == HostState.Unknown -> clientText(R.array.ui_host_connecting)
+    !h.paired -> clientText(R.array.ui_host_unpaired)
+    h.runningAppId != 0 && h.runningAppName != null -> clientText(R.array.ui_host_running, h.runningAppName)
+    h.runningAppId != 0 -> clientText(R.array.ui_host_running_unknown)
+    else -> clientText(R.array.ui_host_online)
 }
 
 fun dotOf(h: HostUi?): DotKind = when {
@@ -195,7 +195,7 @@ fun HostCapsule(
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             } else {
                 BasicText(
-                    stringResource(if (ready || hosts.isEmpty()) R.string.ui_hosts_searching else R.string.ui_host_connecting),
+                    clientText(if (ready || hosts.isEmpty()) R.array.ui_hosts_searching else R.array.ui_host_connecting),
                     style = Type.style(17.sp, FontWeight.SemiBold, onGlass = true), maxLines = 1,
                 )
             }
@@ -268,7 +268,7 @@ private fun HostListPage(model: LibraryModel, hosts: List<HostUi>) {
                 }
                 if (sel) LineIcon(Icon.Check)
             }
-            val label = stringResource(R.string.ui_host_actions, h.name)
+            val label = clientText(R.array.ui_host_actions, h.name)
             Box(
                 Modifier
                     .size(48.dp)
@@ -290,7 +290,7 @@ private fun HostListPage(model: LibraryModel, hosts: List<HostUi>) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         LineIcon(Icon.Plus, color = Palette.Ink2)
-        BasicText(stringResource(R.string.ui_add_host), style = Type.style(16.sp, color = Palette.Ink2))
+        BasicText(clientText(R.array.ui_add_host), style = Type.style(16.sp, color = Palette.Ink2))
     }
 }
 
@@ -298,13 +298,13 @@ private fun HostListPage(model: LibraryModel, hosts: List<HostUi>) {
 private fun HostActionsPage(model: LibraryModel, h: HostUi, actions: LibraryActions, desktopOnly: Boolean) {
     val hub = model.hub
     val backend = model.backend
-    val back = stringResource(R.string.ui_back)
+    val back = clientText(R.array.ui_back)
     PanelHeader(hub, SCOPE_HOSTS, h.name, hostStatus(h), "hostAct:back", back) { model.popHostPage() }
     val online = h.state == HostState.Online
     if (online && h.paired && h.runningAppId != 0) {
         val runningAppId = h.runningAppId
-        val name = h.runningAppName ?: stringResource(R.string.ui_running_app_fallback)
-        if (!desktopOnly) PanelRow(hub, "hostAct:resume", SCOPE_HOSTS, stringResource(R.string.ui_act_resume, name)) {
+        val name = h.runningAppName ?: clientText(R.array.ui_running_app_fallback)
+        if (!desktopOnly) PanelRow(hub, "hostAct:resume", SCOPE_HOSTS, clientText(R.array.ui_act_resume, name)) {
             val (intent, why) = backend.startIntent(h.uuid,
                 com.limelight.ui.data.AppUi(runningAppId, name, false, false), StreamStartPolicy.RESUME_ONLY)
             if (intent != null) { model.closeHosts(); actions.launch(intent) } else model.toast(why)
@@ -312,22 +312,22 @@ private fun HostActionsPage(model: LibraryModel, h: HostUi, actions: LibraryActi
         val quitKey = "hostAct:quit:${h.uuid}:$runningAppId"
         val armedQuit = model.armed[quitKey] == true
         PanelRow(hub, "hostAct:quit", SCOPE_HOSTS,
-            if (armedQuit) stringResource(R.string.ui_quit_armed) else stringResource(R.string.ui_act_quit, name), danger = true) {
+            if (armedQuit) clientText(R.array.ui_quit_armed) else clientText(R.array.ui_act_quit, name), danger = true) {
             model.twoStep(quitKey) { model.launch { model.toast(backend.quit(h.uuid, runningAppId).message) } }
         }
     }
     if (!online && h.canWake) {
         val wake = model.wakeState(h.uuid)
-        PanelRow(hub, "hostAct:wake", SCOPE_HOSTS, stringResource(wake?.labelRes ?: R.string.ui_act_wake), enabled = wake == null) {
+        PanelRow(hub, "hostAct:wake", SCOPE_HOSTS, clientText(wake?.labelRes ?: R.array.ui_act_wake), enabled = wake == null) {
             model.wake(h)
         }
     }
     if (model.isPairing(h.uuid)) {
-        PanelRow(hub, "hostAct:cancelPair", SCOPE_HOSTS, stringResource(android.R.string.cancel)) {
+        PanelRow(hub, "hostAct:cancelPair", SCOPE_HOSTS, clientText(android.R.string.cancel)) {
             model.cancelPairing(h.uuid)
         }
     } else if (online && !h.paired) {
-        PanelRow(hub, "hostAct:pair", SCOPE_HOSTS, stringResource(R.string.ui_pair_start)) {
+        PanelRow(hub, "hostAct:pair", SCOPE_HOSTS, clientText(R.array.ui_pair_start)) {
             model.closeHosts()
             model.select(h.uuid)
             model.pair(h)
@@ -335,36 +335,36 @@ private fun HostActionsPage(model: LibraryModel, h: HostUi, actions: LibraryActi
     }
     if (online && h.paired) {
         val showing = model.showHidden[h.uuid] == true
-        if (!desktopOnly) PanelRow(hub, "hostAct:hidden", SCOPE_HOSTS, stringResource(R.string.ui_act_show_hidden), trailing = { GlassSwitch(showing) }) {
+        if (!desktopOnly) PanelRow(hub, "hostAct:hidden", SCOPE_HOSTS, clientText(R.array.ui_act_show_hidden), trailing = { GlassSwitch(showing) }) {
             model.showHidden[h.uuid] = !showing
             if (model.selected != h.uuid) model.select(h.uuid)
         }
         if (h.supportsSuperScreen || h.superScreenEnabled) {
-            PanelRow(hub, "hostAct:ss", SCOPE_HOSTS, stringResource(R.string.super_screen),
-                detail = if (h.superScreenEnabled) stringResource(R.string.ui_ss_on) else stringResource(R.string.ui_ss_off),
+            PanelRow(hub, "hostAct:ss", SCOPE_HOSTS, clientText(R.array.super_screen),
+                detail = if (h.superScreenEnabled) clientText(R.array.ui_ss_on) else clientText(R.array.ui_ss_off),
                 trailing = { LineIcon(Icon.ChevronRight, color = Palette.Ink2) }) {
                 model.pushHostPage(HostPage.SuperScreen(h.uuid))
             }
         }
     }
     if (h.nvidiaServer) {
-        PanelRow(hub, "hostAct:eol", SCOPE_HOSTS, stringResource(R.string.pcview_menu_eol).trim()) { actions.openEolFaq() }
+        PanelRow(hub, "hostAct:eol", SCOPE_HOSTS, clientText(R.array.pcview_menu_eol).trim()) { actions.openEolFaq() }
     }
-    PanelRow(hub, "hostAct:net", SCOPE_HOSTS, stringResource(R.string.pcview_menu_test_network).trim(),
+    PanelRow(hub, "hostAct:net", SCOPE_HOSTS, clientText(R.array.pcview_menu_test_network).trim(),
         trailing = { LineIcon(Icon.ChevronRight, color = Palette.Ink2) }) { model.pushHostPage(HostPage.NetTest) }
-    PanelRow(hub, "hostAct:details", SCOPE_HOSTS, stringResource(R.string.pcview_menu_details).trim(),
+    PanelRow(hub, "hostAct:details", SCOPE_HOSTS, clientText(R.array.pcview_menu_details).trim(),
         trailing = { LineIcon(Icon.ChevronRight, color = Palette.Ink2) }) { model.pushHostPage(HostPage.Details(h.uuid)) }
     if (online && h.paired) {
         val armed = model.armed["hostAct:unpair"] == true
         PanelRow(hub, "hostAct:unpair", SCOPE_HOSTS,
-            stringResource(if (armed) R.string.ui_unpair_armed else R.string.ui_act_unpair), danger = armed) {
+            clientText(if (armed) R.array.ui_unpair_armed else R.array.ui_act_unpair), danger = armed) {
             model.twoStep("hostAct:unpair") { model.launch { model.toast(backend.unpair(h.uuid).message) } }
         }
     }
     val armedDelete = model.armed["hostAct:delete"] == true
-    val deleted = stringResource(R.string.ui_deleted, h.name)
+    val deleted = clientText(R.array.ui_deleted, h.name)
     PanelRow(hub, "hostAct:delete", SCOPE_HOSTS,
-        stringResource(if (armedDelete) R.string.ui_delete_armed else R.string.ui_act_delete), danger = true) {
+        clientText(if (armedDelete) R.array.ui_delete_armed else R.array.ui_act_delete), danger = true) {
         model.twoStep("hostAct:delete") {
             model.closeHosts()
             model.deleteHost(h.uuid)
@@ -377,8 +377,8 @@ private fun HostActionsPage(model: LibraryModel, h: HostUi, actions: LibraryActi
 private fun AddHostPage(model: LibraryModel) {
     val hub = model.hub
     val scope = rememberCoroutineScope()
-    val emptyAddress = stringResource(R.string.addpc_enter_ip)
-    val checkingAddress = stringResource(R.string.ui_add_working)
+    val emptyAddress = clientText(R.array.addpc_enter_ip)
+    val checkingAddress = clientText(R.array.ui_add_working)
     var address by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -399,8 +399,8 @@ private fun AddHostPage(model: LibraryModel) {
             }
         }
     }
-    PanelHeader(hub, SCOPE_HOSTS, stringResource(R.string.ui_add_host), stringResource(R.string.ui_add_hint),
-        if ((model.hostPages?.size ?: 0) > 1) "add:back" else null, stringResource(R.string.ui_back)) { model.popHostPage() }
+    PanelHeader(hub, SCOPE_HOSTS, clientText(R.array.ui_add_host), clientText(R.array.ui_add_hint),
+        if ((model.hostPages?.size ?: 0) > 1) "add:back" else null, clientText(R.array.ui_back)) { model.popHostPage() }
     PanelSpacer(6.dp)
     GlassTextField(
         hub, "add:field", SCOPE_HOSTS, address, {
@@ -408,7 +408,7 @@ private fun AddHostPage(model: LibraryModel) {
             address = it.replace('。', '.').replace('．', '.').replace('：', ':')
             message = null
         },
-        placeholder = stringResource(R.string.ui_add_placeholder),
+        placeholder = clientText(R.array.ui_add_placeholder),
         modifier = Modifier.padding(horizontal = 6.dp),
         onEditing = { model.textEditing = it },
         onDone = submit,
@@ -416,7 +416,7 @@ private fun AddHostPage(model: LibraryModel) {
     if (message != null) {
         BasicText(message!!, style = Type.Caption.copy(lineHeight = 18.sp), modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
     } else PanelSpacer(10.dp)
-    Pill(model.hub, "add:go", SCOPE_HOSTS, stringResource(R.string.ui_add_button),
+    Pill(model.hub, "add:go", SCOPE_HOSTS, clientText(R.array.ui_add_button),
         if (working) PillStyle.Disabled else PillStyle.Primary,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp), onClick = submit)
     PanelSpacer(6.dp)
@@ -425,9 +425,9 @@ private fun AddHostPage(model: LibraryModel) {
 @Composable
 private fun SuperScreenPage(model: LibraryModel, h: HostUi) {
     val hub = model.hub
-    val invalidDimension = stringResource(R.string.super_screen_invalid, SuperScreenConfig.MAX_DIMENSION)
-    val invalidRate = stringResource(R.string.super_screen_invalid, SuperScreenConfig.MAX_HZ)
-    val saved = stringResource(R.string.ui_ss_saved)
+    val invalidDimension = clientText(R.array.super_screen_invalid, SuperScreenConfig.MAX_DIMENSION)
+    val invalidRate = clientText(R.array.super_screen_invalid, SuperScreenConfig.MAX_HZ)
+    val saved = clientText(R.array.ui_ss_saved)
     val initial = remember(h.uuid) { model.backend.superScreen(h.uuid) }
     var enabled by remember { mutableStateOf(initial.enabled) }
     var mode by remember { mutableStateOf(initial.mode) }
@@ -436,11 +436,11 @@ private fun SuperScreenPage(model: LibraryModel, h: HostUi) {
     var hz by remember { mutableStateOf(initial.hz.toString()) }
     var error by remember { mutableStateOf<String?>(null) }
     val modes = stringArrayResource(R.array.super_screen_modes).toList()
-    PanelHeader(hub, SCOPE_HOSTS, stringResource(R.string.super_screen), h.name, "ss:back", stringResource(R.string.ui_back)) { model.popHostPage() }
-    PanelRow(hub, "ss:enabled", SCOPE_HOSTS, stringResource(R.string.super_screen_enable), trailing = { GlassSwitch(enabled) }) { enabled = !enabled }
+    PanelHeader(hub, SCOPE_HOSTS, clientText(R.array.super_screen), h.name, "ss:back", clientText(R.array.ui_back)) { model.popHostPage() }
+    PanelRow(hub, "ss:enabled", SCOPE_HOSTS, clientText(R.array.super_screen_enable), trailing = { GlassSwitch(enabled) }) { enabled = !enabled }
     if (enabled) {
         val modeValues = SuperScreenConfig.Mode.values()
-        PanelRow(hub, "ss:mode", SCOPE_HOSTS, stringResource(R.string.super_screen_mode),
+        PanelRow(hub, "ss:mode", SCOPE_HOSTS, clientText(R.array.super_screen_mode),
             onAdjust = { d ->
                 val i = (mode.ordinal + d).coerceIn(0, modeValues.size - 1)
                 mode = modeValues[i]
@@ -450,14 +450,14 @@ private fun SuperScreenPage(model: LibraryModel, h: HostUi) {
         }
         Segmented(modes, mode.ordinal, { mode = modeValues[it] }, Modifier.padding(start = 8.dp, bottom = 4.dp))
         if (mode == SuperScreenConfig.Mode.custom) {
-            NumberField(model, "ss:w", stringResource(R.string.super_screen_width), width) { width = it }
-            NumberField(model, "ss:h", stringResource(R.string.super_screen_height), heightText) { heightText = it }
+            NumberField(model, "ss:w", clientText(R.array.super_screen_width), width) { width = it }
+            NumberField(model, "ss:h", clientText(R.array.super_screen_height), heightText) { heightText = it }
         }
-        NumberField(model, "ss:hz", stringResource(R.string.super_screen_hz), hz) { hz = it }
+        NumberField(model, "ss:hz", clientText(R.array.super_screen_hz), hz) { hz = it }
     }
     if (error != null) BasicText(error!!, style = Type.Caption.copy(color = Palette.Warn), modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
     PanelSpacer(6.dp)
-    Pill(hub, "ss:save", SCOPE_HOSTS, stringResource(R.string.ui_save), PillStyle.Primary,
+    Pill(hub, "ss:save", SCOPE_HOSTS, clientText(R.array.ui_save), PillStyle.Primary,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
         fun read(text: String, maximum: Int): Int? = text.trim().toIntOrNull()?.takeIf { it in 1..maximum }
         val custom = enabled && mode == SuperScreenConfig.Mode.custom
@@ -489,7 +489,7 @@ private fun NumberField(model: LibraryModel, key: String, label: String, value: 
 
 @Composable
 private fun DetailsPage(model: LibraryModel, name: String, text: String) {
-    PanelHeader(model.hub, SCOPE_HOSTS, stringResource(R.string.title_details).trim(), name, "details:back", stringResource(R.string.ui_back)) { model.popHostPage() }
+    PanelHeader(model.hub, SCOPE_HOSTS, clientText(R.array.title_details).trim(), name, "details:back", clientText(R.array.ui_back)) { model.popHostPage() }
     PanelText(text, model.hub, SCOPE_HOSTS, mono = true)
     PanelSpacer(6.dp)
 }
@@ -499,9 +499,9 @@ private fun NetTestPage(model: LibraryModel) {
     var result by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { result = model.backend.testNetwork() }
     PanelHeader(model.hub, SCOPE_HOSTS,
-        stringResource(if (result == null) R.string.nettest_title_waiting else R.string.nettest_title_done).trim(), null,
-        "net:back", stringResource(R.string.ui_back)) { model.popHostPage() }
-    PanelText(result ?: stringResource(R.string.nettest_text_waiting), model.hub, SCOPE_HOSTS)
+        clientText(if (result == null) R.array.nettest_title_waiting else R.array.nettest_title_done).trim(), null,
+        "net:back", clientText(R.array.ui_back)) { model.popHostPage() }
+    PanelText(result ?: clientText(R.array.nettest_text_waiting), model.hub, SCOPE_HOSTS)
     PanelSpacer(6.dp)
 }
 

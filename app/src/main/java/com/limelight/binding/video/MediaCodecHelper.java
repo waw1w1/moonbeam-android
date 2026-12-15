@@ -3,14 +3,14 @@ package com.limelight.binding.video;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import android.annotation.SuppressLint;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.pm.ConfigurationInfo;
@@ -26,23 +26,33 @@ import com.limelight.LimeLog;
 
 public class MediaCodecHelper {
 
-    private static final List<String> preferredDecoders;
+    private static final List<String> directSubmitPrefixes = Arrays.asList(
+            "omx.qcom", "omx.sec", "omx.exynos", "omx.intel", "omx.brcm",
+            "omx.TI", "omx.arc", "omx.nvidia", "c2.");
+    // Decoders with reference frame invalidation ignore the SPS fixup list.
+    private static final List<String> spsFixupPrefixes = Arrays.asList("omx.nvidia", "omx.qcom", "omx.brcm");
+    private static final List<String> intelPrefixes = Collections.singletonList("omx.intel");
+    // Adaptive playback adds latency on Nexus Player and can crash MediaTek HEVC on TV.
+    private static final List<String> blacklistedAdaptivePlaybackPrefixes = Arrays.asList("omx.intel", "omx.mtk");
+    private static final List<String> qualcommDecoderPrefixes = Arrays.asList("omx.qcom", "c2.qti");
+    private static final List<String> kirinDecoderPrefixes = Arrays.asList("omx.hisi", "c2.hisi");
+    private static final List<String> exynosDecoderPrefixes = Arrays.asList("omx.exynos", "c2.exynos");
+    private static final List<String> amlogicDecoderPrefixes = Arrays.asList("omx.amlogic", "c2.amlogic");
+    private static final String[] knownVendorLowLatencyOptions = {
+            "vendor.qti-ext-dec-low-latency.enable",
+            "vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-req",
+            "vendor.rtc-ext-dec-low-latency.enable",
+            "vendor.low-latency.enable"
+    };
 
-    private static final List<String> blacklistedDecoderPrefixes;
-    private static final List<String> spsFixupBitstreamFixupDecoderPrefixes;
-    private static final List<String> blacklistedAdaptivePlaybackPrefixes;
-    private static final List<String> baselineProfileHackPrefixes;
-    private static final List<String> directSubmitPrefixes;
-    private static final List<String> constrainedHighProfilePrefixes;
-    private static final List<String> whitelistedHevcDecoders;
-    private static final List<String> refFrameInvalidationAvcPrefixes;
-    private static final List<String> refFrameInvalidationHevcPrefixes;
-    private static final List<String> useFourSlicesPrefixes;
-    private static final List<String> qualcommDecoderPrefixes;
-    private static final List<String> kirinDecoderPrefixes;
-    private static final List<String> exynosDecoderPrefixes;
-    private static final List<String> amlogicDecoderPrefixes;
-    private static final List<String> knownVendorLowLatencyOptions;
+    // Device and GPU detection can extend these lists during initialization.
+    private static final List<String> blacklistedDecoderPrefixes = new ArrayList<>();
+    private static final List<String> whitelistedHevcDecoders = new ArrayList<>();
+    private static final List<String> refFrameInvalidationAvcPrefixes = new ArrayList<>();
+    private static final List<String> refFrameInvalidationHevcPrefixes =
+            new ArrayList<>(Arrays.asList("omx.exynos", "c2.exynos"));
+    private static final List<String> useFourSlicesPrefixes =
+            new ArrayList<>(Arrays.asList("omx.google", "AVCDecoder", "omx.ffmpeg", "c2.android"));
 
     public static final boolean SHOULD_BYPASS_SOFTWARE_BLOCK =
             Build.HARDWARE.equals("ranchu") || Build.HARDWARE.equals("cheets") || Build.BRAND.equals("Android-x86");
@@ -52,40 +62,6 @@ public class MediaCodecHelper {
     private static boolean initialized = false;
 
     static {
-        directSubmitPrefixes = new LinkedList<>();
-
-        // These decoders have low enough input buffer latency that they
-        // can be directly invoked from the receive thread
-        directSubmitPrefixes.add("omx.qcom");
-        directSubmitPrefixes.add("omx.sec");
-        directSubmitPrefixes.add("omx.exynos");
-        directSubmitPrefixes.add("omx.intel");
-        directSubmitPrefixes.add("omx.brcm");
-        directSubmitPrefixes.add("omx.TI");
-        directSubmitPrefixes.add("omx.arc");
-        directSubmitPrefixes.add("omx.nvidia");
-
-        // All Codec2 decoders
-        directSubmitPrefixes.add("c2.");
-    }
-
-    static {
-        refFrameInvalidationAvcPrefixes = new LinkedList<>();
-
-        refFrameInvalidationHevcPrefixes = new LinkedList<>();
-        refFrameInvalidationHevcPrefixes.add("omx.exynos");
-        refFrameInvalidationHevcPrefixes.add("c2.exynos");
-
-        // Qualcomm and NVIDIA may be added at runtime
-    }
-
-    static {
-        preferredDecoders = new LinkedList<>();
-    }
-
-    static {
-        blacklistedDecoderPrefixes = new LinkedList<>();
-
         // Blacklist software decoders that don't support H264 high profile except on systems
         // that are expected to only have software decoders (like emulators).
         if (!SHOULD_BYPASS_SOFTWARE_BLOCK) {
@@ -108,31 +84,6 @@ public class MediaCodecHelper {
     }
 
     static {
-        // If a decoder qualifies for reference frame invalidation,
-        // these entries will be ignored for those decoders.
-        spsFixupBitstreamFixupDecoderPrefixes = new LinkedList<>();
-        spsFixupBitstreamFixupDecoderPrefixes.add("omx.nvidia");
-        spsFixupBitstreamFixupDecoderPrefixes.add("omx.qcom");
-        spsFixupBitstreamFixupDecoderPrefixes.add("omx.brcm");
-
-        baselineProfileHackPrefixes = new LinkedList<>();
-        baselineProfileHackPrefixes.add("omx.intel");
-
-        blacklistedAdaptivePlaybackPrefixes = new LinkedList<>();
-        // The Intel decoder on Lollipop on Nexus Player would increase latency badly
-        // if adaptive playback was enabled so let's avoid it to be safe.
-        blacklistedAdaptivePlaybackPrefixes.add("omx.intel");
-        // The MediaTek decoder crashes at 1080p when adaptive playback is enabled
-        // on some Android TV devices with HEVC only.
-        blacklistedAdaptivePlaybackPrefixes.add("omx.mtk");
-
-        constrainedHighProfilePrefixes = new LinkedList<>();
-        constrainedHighProfilePrefixes.add("omx.intel");
-    }
-
-    static {
-        whitelistedHevcDecoders = new LinkedList<>();
-
         // Allow software HEVC decoding in the official AOSP emulator
         if (Build.HARDWARE.equals("ranchu")) {
             whitelistedHevcDecoders.add("omx.google");
@@ -199,55 +150,6 @@ public class MediaCodecHelper {
 
         // Based on GPU attributes queried at runtime, the omx.qcom/c2.qti prefix will be added
         // during initialization to avoid SoCs with broken HEVC decoders.
-    }
-
-    static {
-        useFourSlicesPrefixes = new LinkedList<>();
-
-        // Software decoders will use 4 slices per frame to allow for slice multithreading
-        useFourSlicesPrefixes.add("omx.google");
-        useFourSlicesPrefixes.add("AVCDecoder");
-        useFourSlicesPrefixes.add("omx.ffmpeg");
-        useFourSlicesPrefixes.add("c2.android");
-
-        // Old Qualcomm decoders are detected at runtime
-    }
-
-    static {
-        knownVendorLowLatencyOptions = new LinkedList<>();
-
-        knownVendorLowLatencyOptions.add("vendor.qti-ext-dec-low-latency.enable");
-        knownVendorLowLatencyOptions.add("vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-req");
-        knownVendorLowLatencyOptions.add("vendor.rtc-ext-dec-low-latency.enable");
-        knownVendorLowLatencyOptions.add("vendor.low-latency.enable");
-    }
-
-    static {
-        qualcommDecoderPrefixes = new LinkedList<>();
-
-        qualcommDecoderPrefixes.add("omx.qcom");
-        qualcommDecoderPrefixes.add("c2.qti");
-    }
-
-    static {
-        kirinDecoderPrefixes = new LinkedList<>();
-
-        kirinDecoderPrefixes.add("omx.hisi");
-        kirinDecoderPrefixes.add("c2.hisi"); // Unconfirmed
-    }
-
-    static {
-        exynosDecoderPrefixes = new LinkedList<>();
-
-        exynosDecoderPrefixes.add("omx.exynos");
-        exynosDecoderPrefixes.add("c2.exynos");
-    }
-
-    static {
-        amlogicDecoderPrefixes = new LinkedList<>();
-
-        amlogicDecoderPrefixes.add("omx.amlogic");
-        amlogicDecoderPrefixes.add("c2.amlogic"); // Unconfirmed
     }
 
     private static boolean isPowerVR(String glRenderer) {
@@ -419,13 +321,8 @@ public class MediaCodecHelper {
             throw new IllegalStateException("MediaCodecHelper must be initialized before use");
         }
 
-        for (String badPrefix : decoderList) {
-            if (decoderName.length() >= badPrefix.length()) {
-                String prefix = decoderName.substring(0, badPrefix.length());
-                if (prefix.equalsIgnoreCase(badPrefix)) {
-                    return true;
-                }
-            }
+        for (String prefix : decoderList) {
+            if (decoderName.regionMatches(true, 0, prefix, 0, prefix.length())) return true;
         }
 
         return false;
@@ -607,7 +504,7 @@ public class MediaCodecHelper {
     }
 
     public static boolean decoderNeedsConstrainedHighProfile(String decoderName) {
-        return isDecoderInList(constrainedHighProfilePrefixes, decoderName);
+        return isDecoderInList(intelPrefixes, decoderName);
     }
 
     public static boolean decoderCanDirectSubmit(String decoderName) {
@@ -615,11 +512,11 @@ public class MediaCodecHelper {
     }
 
     public static boolean decoderNeedsSpsBitstreamRestrictions(String decoderName) {
-        return isDecoderInList(spsFixupBitstreamFixupDecoderPrefixes, decoderName);
+        return isDecoderInList(spsFixupPrefixes, decoderName);
     }
 
     public static boolean decoderNeedsBaselineSpsHack(String decoderName) {
-        return isDecoderInList(baselineProfileHackPrefixes, decoderName);
+        return isDecoderInList(intelPrefixes, decoderName);
     }
 
     public static byte getDecoderOptimalSlicesPerFrame(String decoderName) {
@@ -741,42 +638,12 @@ public class MediaCodecHelper {
         return false;
     }
 
-    @SuppressWarnings("deprecation")
-    @SuppressLint("NewApi")
-    private static LinkedList<MediaCodecInfo> getMediaCodecList() {
-        LinkedList<MediaCodecInfo> infoList = new LinkedList<>();
-
-        MediaCodecList mcl = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
-        Collections.addAll(infoList, mcl.getCodecInfos());
-
-        return infoList;
+    private static MediaCodecInfo[] getMediaCodecList() {
+        return new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos();
     }
 
-    private static MediaCodecInfo findPreferredDecoder() {
-        // This is a different algorithm than the other findXXXDecoder functions,
-        // because we want to evaluate the decoders in our list's order
-        // rather than MediaCodecList's order
-
-        if (!initialized) {
-            throw new IllegalStateException("MediaCodecHelper must be initialized before use");
-        }
-
-        for (String preferredDecoder : preferredDecoders) {
-            for (MediaCodecInfo codecInfo : getMediaCodecList()) {
-                // Skip encoders
-                if (codecInfo.isEncoder()) {
-                    continue;
-                }
-
-                // Check for preferred decoders
-                if (preferredDecoder.equalsIgnoreCase(codecInfo.getName())) {
-                    LimeLog.info("Preferred decoder choice is "+codecInfo.getName());
-                    return codecInfo;
-                }
-            }
-        }
-
-        return null;
+    private static boolean skipCodec(MediaCodecInfo info) {
+        return info.isEncoder() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && info.isAlias());
     }
 
     private static boolean isCodecBlacklisted(MediaCodecInfo codecInfo) {
@@ -799,40 +666,20 @@ public class MediaCodecHelper {
 
     public static MediaCodecInfo findFirstDecoder(String mimeType) {
         for (MediaCodecInfo codecInfo : getMediaCodecList()) {
-            // Skip encoders
-            if (codecInfo.isEncoder()) {
-                continue;
-            }
-
-            // Skip compatibility aliases on Q+
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                if (codecInfo.isAlias()) {
-                    continue;
-                }
-            }
-
-            // Find a decoder that supports the specified video format
+            if (skipCodec(codecInfo)) continue;
             for (String mime : codecInfo.getSupportedTypes()) {
-                if (mime.equalsIgnoreCase(mimeType)) {
-                    // Skip blacklisted codecs
-                    if (isCodecBlacklisted(codecInfo)) {
-                        continue;
-                    }
-
+                if (mime.equalsIgnoreCase(mimeType) && !isCodecBlacklisted(codecInfo)) {
                     LimeLog.info("First decoder choice is "+codecInfo.getName());
                     return codecInfo;
                 }
             }
         }
-
         return null;
     }
 
     public static MediaCodecInfo findProbableSafeDecoder(String mimeType, int requiredProfile) {
-        // First look for a preferred decoder by name
-        MediaCodecInfo info = findPreferredDecoder();
-        if (info != null) {
-            return info;
+        if (!initialized) {
+            throw new IllegalStateException("MediaCodecHelper must be initialized before use");
         }
 
         // Now look for decoders we know are safe
@@ -862,52 +709,28 @@ public class MediaCodecHelper {
         // with FEATURE_LowLatency support are listed after the standard ones.
         for (int i = 0; i < 2; i++) {
             for (MediaCodecInfo codecInfo : getMediaCodecList()) {
-                // Skip encoders
-                if (codecInfo.isEncoder()) {
-                    continue;
-                }
+                if (skipCodec(codecInfo)) continue;
+                for (String mime : codecInfo.getSupportedTypes()) {
+                    if (!mime.equalsIgnoreCase(mimeType)) continue;
+                    LimeLog.info("Examining decoder capabilities of " + codecInfo.getName() + " (round " + (i + 1) + ")");
+                    if (isCodecBlacklisted(codecInfo)) continue;
 
-                // Skip compatibility aliases on Q+
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    if (codecInfo.isAlias()) {
+                    CodecCapabilities caps = codecInfo.getCapabilitiesForType(mime);
+                    if (i == 0 && !decoderSupportsAndroidRLowLatency(codecInfo, mime)) {
+                        LimeLog.info("Skipping decoder that lacks FEATURE_LowLatency for round 1");
                         continue;
                     }
-                }
-
-                // Find a decoder that supports the requested video format
-                for (String mime : codecInfo.getSupportedTypes()) {
-                    if (mime.equalsIgnoreCase(mimeType)) {
-                        LimeLog.info("Examining decoder capabilities of " + codecInfo.getName() + " (round " + (i + 1) + ")");
-
-                        // Skip blacklisted codecs
-                        if (isCodecBlacklisted(codecInfo)) {
-                            continue;
-                        }
-
-                        CodecCapabilities caps = codecInfo.getCapabilitiesForType(mime);
-
-                        if (i == 0 && !decoderSupportsAndroidRLowLatency(codecInfo, mime)) {
-                            LimeLog.info("Skipping decoder that lacks FEATURE_LowLatency for round 1");
-                            continue;
-                        }
-
-                        if (requiredProfile != -1) {
-                            for (CodecProfileLevel profile : caps.profileLevels) {
-                                if (profile.profile == requiredProfile) {
-                                    LimeLog.info("Decoder " + codecInfo.getName() + " supports required profile");
-                                    return codecInfo;
-                                }
-                            }
-
-                            LimeLog.info("Decoder " + codecInfo.getName() + " does NOT support required profile");
-                        } else {
+                    if (requiredProfile == -1) return codecInfo;
+                    for (CodecProfileLevel profile : caps.profileLevels) {
+                        if (profile.profile == requiredProfile) {
+                            LimeLog.info("Decoder " + codecInfo.getName() + " supports required profile");
                             return codecInfo;
                         }
                     }
+                    LimeLog.info("Decoder " + codecInfo.getName() + " does NOT support required profile");
                 }
             }
         }
-
         return null;
     }
 

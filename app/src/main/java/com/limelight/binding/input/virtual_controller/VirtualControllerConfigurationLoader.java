@@ -9,355 +9,72 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.DisplayMetrics;
 
-import com.limelight.nvstream.input.ControllerPacket;
 import com.limelight.preferences.PreferenceConfiguration;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
-public class VirtualControllerConfigurationLoader {
+import static com.limelight.binding.input.virtual_controller.VirtualControllerElement.*;
+import static com.limelight.nvstream.input.ControllerPacket.*;
+
+public final class VirtualControllerConfigurationLoader {
     public static final String OSC_PREFERENCE = "OSC";
 
-    private static int getPercent(
-            int percent,
-            int total) {
-        return (int) (((float) total / (float) 100) * (float) percent);
+    private final VirtualController controller;
+    private final Context context;
+    private final float unit;
+
+    private VirtualControllerConfigurationLoader(VirtualController controller, Context context, int height) {
+        this.controller = controller;
+        this.context = context;
+        unit = height / 72f;
     }
 
-    // The default controls are specified using a grid of 128*72 cells at 16:9
-    private static int screenScale(int units, int height) {
-        return (int) (((float) height / (float) 72) * (float) units);
+    private DigitalButton button(int id, String label, int flag) {
+        return new DigitalButton(controller, context, id, label, flag);
     }
 
-    private static DigitalPad createDigitalPad(
-            final VirtualController controller,
-            final Context context) {
-
-        DigitalPad digitalPad = new DigitalPad(controller, context);
-        digitalPad.addDigitalPadListener(new DigitalPad.DigitalPadListener() {
-            @Override
-            public void onDirectionChange(int direction) {
-                VirtualController.ControllerInputContext inputContext =
-                        controller.getControllerInputContext();
-
-                if ((direction & DigitalPad.DIGITAL_PAD_DIRECTION_LEFT) != 0) {
-                    inputContext.inputMap |= ControllerPacket.LEFT_FLAG;
-                }
-                else {
-                    inputContext.inputMap &= ~ControllerPacket.LEFT_FLAG;
-                }
-                if ((direction & DigitalPad.DIGITAL_PAD_DIRECTION_RIGHT) != 0) {
-                    inputContext.inputMap |= ControllerPacket.RIGHT_FLAG;
-                }
-                else {
-                    inputContext.inputMap &= ~ControllerPacket.RIGHT_FLAG;
-                }
-                if ((direction & DigitalPad.DIGITAL_PAD_DIRECTION_UP) != 0) {
-                    inputContext.inputMap |= ControllerPacket.UP_FLAG;
-                }
-                else {
-                    inputContext.inputMap &= ~ControllerPacket.UP_FLAG;
-                }
-                if ((direction & DigitalPad.DIGITAL_PAD_DIRECTION_DOWN) != 0) {
-                    inputContext.inputMap |= ControllerPacket.DOWN_FLAG;
-                }
-                else {
-                    inputContext.inputMap &= ~ControllerPacket.DOWN_FLAG;
-                }
-
-                controller.sendControllerInputContext();
-            }
-        });
-
-        return digitalPad;
+    // Coordinates use the original 128 x 72 grid. Round each value separately
+    // before shifting right-aligned controls for the actual aspect ratio.
+    private void place(int offset, VirtualControllerElement element, int x, int y, int width, int height) {
+        controller.addElement(element, (int) (unit * x) + offset, (int) (unit * y),
+                (int) (unit * width), (int) (unit * height));
     }
 
-    private static DigitalButton createDigitalButton(
-            final int elementId,
-            final int keyShort,
-            final int keyLong,
-            final int layer,
-            final String text,
-            final int icon,
-            final VirtualController controller,
-            final Context context) {
-        DigitalButton button = new DigitalButton(controller, elementId, layer, context);
-        button.setText(text);
-        button.setIcon(icon);
-
-        button.addDigitalButtonListener(new DigitalButton.DigitalButtonListener() {
-            @Override
-            public void onClick() {
-                VirtualController.ControllerInputContext inputContext =
-                        controller.getControllerInputContext();
-                inputContext.inputMap |= keyShort;
-
-                controller.sendControllerInputContext();
-            }
-
-            @Override
-            public void onLongClick() {
-                VirtualController.ControllerInputContext inputContext =
-                        controller.getControllerInputContext();
-                inputContext.inputMap |= keyLong;
-
-                controller.sendControllerInputContext();
-            }
-
-            @Override
-            public void onRelease() {
-                VirtualController.ControllerInputContext inputContext =
-                        controller.getControllerInputContext();
-                inputContext.inputMap &= ~keyShort;
-                inputContext.inputMap &= ~keyLong;
-
-                controller.sendControllerInputContext();
-            }
-        });
-
-        return button;
-    }
-
-    private static DigitalButton createTrigger(boolean left, VirtualController controller, Context context) {
-        int id = left ? VirtualControllerElement.EID_LT : VirtualControllerElement.EID_RT;
-        DigitalButton button = new DigitalButton(controller, id, 1, context);
-        button.setText(left ? "LT" : "RT");
-        button.setIcon(-1);
-        button.addDigitalButtonListener(new DigitalButton.DigitalButtonListener() {
-            private void set(byte value) {
-                VirtualController.ControllerInputContext input = controller.getControllerInputContext();
-                if (left) input.leftTrigger = value;
-                else input.rightTrigger = value;
-                controller.sendControllerInputContext();
-            }
-
-            @Override public void onClick() { set((byte) 0xff); }
-            @Override public void onLongClick() {}
-            @Override public void onRelease() { set((byte) 0); }
-        });
-        return button;
-    }
-
-    private static AnalogStick createStick(boolean left, VirtualController controller, Context context) {
-        int id = left ? VirtualControllerElement.EID_LS : VirtualControllerElement.EID_RS;
-        int click = left ? ControllerPacket.LS_CLK_FLAG : ControllerPacket.RS_CLK_FLAG;
-        AnalogStick stick = new AnalogStick(controller, context, id);
-        stick.addAnalogStickListener(new AnalogStick.AnalogStickListener() {
-            @Override public void onMovement(float x, float y) {
-                VirtualController.ControllerInputContext input = controller.getControllerInputContext();
-                if (left) {
-                    input.leftStickX = (short) (x * 0x7FFE);
-                    input.leftStickY = (short) (y * 0x7FFE);
-                } else {
-                    input.rightStickX = (short) (x * 0x7FFE);
-                    input.rightStickY = (short) (y * 0x7FFE);
-                }
-                controller.sendControllerInputContext();
-            }
-
-            @Override public void onClick() {}
-            @Override public void onDoubleClick() {
-                controller.getControllerInputContext().inputMap |= click;
-                controller.sendControllerInputContext();
-            }
-            @Override public void onRevoke() {
-                controller.getControllerInputContext().inputMap &= ~click;
-                controller.sendControllerInputContext();
-            }
-        });
-        return stick;
-    }
-
-    private static final int TRIGGER_L_BASE_X = 1;
-    private static final int TRIGGER_R_BASE_X = 92;
-    private static final int TRIGGER_DISTANCE = 23;
-    private static final int TRIGGER_BASE_Y = 31;
-    private static final int TRIGGER_WIDTH = 12;
-    private static final int TRIGGER_HEIGHT = 9;
-
-    // Face buttons are defined based on the Y button (button number 9)
-    private static final int BUTTON_BASE_X = 106;
-    private static final int BUTTON_BASE_Y = 1;
-    private static final int BUTTON_SIZE = 10;
-
-    private static final int DPAD_BASE_X = 4;
-    private static final int DPAD_BASE_Y = 41;
-    private static final int DPAD_SIZE = 30;
-
-    private static final int ANALOG_L_BASE_X = 6;
-    private static final int ANALOG_L_BASE_Y = 4;
-    private static final int ANALOG_R_BASE_X = 98;
-    private static final int ANALOG_R_BASE_Y = 42;
-    private static final int ANALOG_SIZE = 26;
-
-    private static final int L3_R3_BASE_Y = 60;
-
-    private static final int START_X = 83;
-    private static final int BACK_X = 34;
-    private static final int START_BACK_Y = 64;
-    private static final int START_BACK_WIDTH = 12;
-    private static final int START_BACK_HEIGHT = 7;
-
-    // Make the Guide Menu be in the center of START and BACK menu
-    private static final int GUIDE_X = START_X-BACK_X;
-    private static final int GUIDE_Y = START_BACK_Y;
-
-    public static void createDefaultLayout(final VirtualController controller, final Context context) {
-
+    public static void createDefaultLayout(VirtualController controller, Context context) {
         DisplayMetrics screen = context.getResources().getDisplayMetrics();
         PreferenceConfiguration config = PreferenceConfiguration.readPreferences(context);
+        new VirtualControllerConfigurationLoader(controller, context, screen.heightPixels)
+                .createControls(config, screen.widthPixels - screen.heightPixels * 16 / 9);
+    }
 
-        // Displace controls on the right by this amount of pixels to account for different aspect ratios
-        int rightDisplacement = screen.widthPixels - screen.heightPixels * 16 / 9;
+    private void createControls(PreferenceConfiguration config, int right) {
+        final int left = 0;
+        if (config.onlyL3R3) {
+            place(left, button(EID_LSB, "L3", LS_CLK_FLAG), 1, 60, 12, 9);
+            place(right, button(EID_RSB, "R3", RS_CLK_FLAG), 115, 60, 12, 9);
+        } else {
+            place(left, new DigitalPad(controller, context), 4, 41, 30, 30);
 
-        int height = screen.heightPixels;
+            // Flipping swaps the labels and flags, never the saved layout IDs.
+            boolean flip = config.flipFaceButtons;
+            place(right, button(EID_A, flip ? "B" : "A", flip ? B_FLAG : A_FLAG), 106, 21, 10, 10);
+            place(right, button(EID_B, flip ? "A" : "B", flip ? A_FLAG : B_FLAG), 116, 11, 10, 10);
+            place(right, button(EID_X, flip ? "Y" : "X", flip ? Y_FLAG : X_FLAG), 96, 11, 10, 10);
+            place(right, button(EID_Y, flip ? "X" : "Y", flip ? X_FLAG : Y_FLAG), 106, 1, 10, 10);
 
-        // NOTE: Some of these getPercent() expressions seem like they can be combined
-        // into a single call. Due to floating point rounding, this isn't actually possible.
-
-        if (!config.onlyL3R3)
-        {
-            controller.addElement(createDigitalPad(controller, context),
-                    screenScale(DPAD_BASE_X, height),
-                    screenScale(DPAD_BASE_Y, height),
-                    screenScale(DPAD_SIZE, height),
-                    screenScale(DPAD_SIZE, height)
-            );
-
-            controller.addElement(createDigitalButton(
-                    VirtualControllerElement.EID_A,
-                    !config.flipFaceButtons ? ControllerPacket.A_FLAG : ControllerPacket.B_FLAG, 0, 1,
-                    !config.flipFaceButtons ? "A" : "B", -1, controller, context),
-                    screenScale(BUTTON_BASE_X, height) + rightDisplacement,
-                    screenScale(BUTTON_BASE_Y + 2 * BUTTON_SIZE, height),
-                    screenScale(BUTTON_SIZE, height),
-                    screenScale(BUTTON_SIZE, height)
-            );
-
-            controller.addElement(createDigitalButton(
-                    VirtualControllerElement.EID_B,
-                    config.flipFaceButtons ? ControllerPacket.A_FLAG : ControllerPacket.B_FLAG, 0, 1,
-                    config.flipFaceButtons ? "A" : "B", -1, controller, context),
-                    screenScale(BUTTON_BASE_X + BUTTON_SIZE, height) + rightDisplacement,
-                    screenScale(BUTTON_BASE_Y + BUTTON_SIZE, height),
-                    screenScale(BUTTON_SIZE, height),
-                    screenScale(BUTTON_SIZE, height)
-            );
-
-            controller.addElement(createDigitalButton(
-                    VirtualControllerElement.EID_X,
-                    !config.flipFaceButtons ? ControllerPacket.X_FLAG : ControllerPacket.Y_FLAG, 0, 1,
-                    !config.flipFaceButtons ? "X" : "Y", -1, controller, context),
-                    screenScale(BUTTON_BASE_X - BUTTON_SIZE, height) + rightDisplacement,
-                    screenScale(BUTTON_BASE_Y + BUTTON_SIZE, height),
-                    screenScale(BUTTON_SIZE, height),
-                    screenScale(BUTTON_SIZE, height)
-            );
-
-            controller.addElement(createDigitalButton(
-                    VirtualControllerElement.EID_Y,
-                    config.flipFaceButtons ? ControllerPacket.X_FLAG : ControllerPacket.Y_FLAG, 0, 1,
-                    config.flipFaceButtons ? "X" : "Y", -1, controller, context),
-                    screenScale(BUTTON_BASE_X, height) + rightDisplacement,
-                    screenScale(BUTTON_BASE_Y, height),
-                    screenScale(BUTTON_SIZE, height),
-                    screenScale(BUTTON_SIZE, height)
-            );
-
-            controller.addElement(createTrigger(true, controller, context),
-                    screenScale(TRIGGER_L_BASE_X, height),
-                    screenScale(TRIGGER_BASE_Y, height),
-                    screenScale(TRIGGER_WIDTH, height),
-                    screenScale(TRIGGER_HEIGHT, height)
-            );
-
-            controller.addElement(createTrigger(false, controller, context),
-                    screenScale(TRIGGER_R_BASE_X + TRIGGER_DISTANCE, height) + rightDisplacement,
-                    screenScale(TRIGGER_BASE_Y, height),
-                    screenScale(TRIGGER_WIDTH, height),
-                    screenScale(TRIGGER_HEIGHT, height)
-            );
-
-            controller.addElement(createDigitalButton(
-                    VirtualControllerElement.EID_LB,
-                    ControllerPacket.LB_FLAG, 0, 1, "LB", -1, controller, context),
-                    screenScale(TRIGGER_L_BASE_X + TRIGGER_DISTANCE, height),
-                    screenScale(TRIGGER_BASE_Y, height),
-                    screenScale(TRIGGER_WIDTH, height),
-                    screenScale(TRIGGER_HEIGHT, height)
-            );
-
-            controller.addElement(createDigitalButton(
-                    VirtualControllerElement.EID_RB,
-                    ControllerPacket.RB_FLAG, 0, 1, "RB", -1, controller, context),
-                    screenScale(TRIGGER_R_BASE_X, height) + rightDisplacement,
-                    screenScale(TRIGGER_BASE_Y, height),
-                    screenScale(TRIGGER_WIDTH, height),
-                    screenScale(TRIGGER_HEIGHT, height)
-            );
-
-            controller.addElement(createStick(true, controller, context),
-                    screenScale(ANALOG_L_BASE_X, height),
-                    screenScale(ANALOG_L_BASE_Y, height),
-                    screenScale(ANALOG_SIZE, height),
-                    screenScale(ANALOG_SIZE, height)
-            );
-
-            controller.addElement(createStick(false, controller, context),
-                    screenScale(ANALOG_R_BASE_X, height) + rightDisplacement,
-                    screenScale(ANALOG_R_BASE_Y, height),
-                    screenScale(ANALOG_SIZE, height),
-                    screenScale(ANALOG_SIZE, height)
-            );
-
-            controller.addElement(createDigitalButton(
-                    VirtualControllerElement.EID_BACK,
-                    ControllerPacket.BACK_FLAG, 0, 2, "BACK", -1, controller, context),
-                    screenScale(BACK_X, height),
-                    screenScale(START_BACK_Y, height),
-                    screenScale(START_BACK_WIDTH, height),
-                    screenScale(START_BACK_HEIGHT, height)
-            );
-
-            controller.addElement(createDigitalButton(
-                    VirtualControllerElement.EID_START,
-                    ControllerPacket.PLAY_FLAG, 0, 3, "START", -1, controller, context),
-                    screenScale(START_X, height) + rightDisplacement,
-                    screenScale(START_BACK_Y, height),
-                    screenScale(START_BACK_WIDTH, height),
-                    screenScale(START_BACK_HEIGHT, height)
-            );
+            place(left, button(EID_LT, "LT", 0), 1, 31, 12, 9);
+            place(right, button(EID_RT, "RT", 0), 115, 31, 12, 9);
+            place(left, button(EID_LB, "LB", LB_FLAG), 24, 31, 12, 9);
+            place(right, button(EID_RB, "RB", RB_FLAG), 92, 31, 12, 9);
+            place(left, new AnalogStick(controller, context, true), 6, 4, 26, 26);
+            place(right, new AnalogStick(controller, context, false), 98, 42, 26, 26);
+            place(left, button(EID_BACK, "BACK", BACK_FLAG), 34, 64, 12, 7);
+            place(right, button(EID_START, "START", PLAY_FLAG), 83, 64, 12, 7);
         }
-        else {
-            controller.addElement(createDigitalButton(
-                    VirtualControllerElement.EID_LSB,
-                    ControllerPacket.LS_CLK_FLAG, 0, 1, "L3", -1, controller, context),
-                    screenScale(TRIGGER_L_BASE_X, height),
-                    screenScale(L3_R3_BASE_Y, height),
-                    screenScale(TRIGGER_WIDTH, height),
-                    screenScale(TRIGGER_HEIGHT, height)
-            );
-
-            controller.addElement(createDigitalButton(
-                    VirtualControllerElement.EID_RSB,
-                    ControllerPacket.RS_CLK_FLAG, 0, 1, "R3", -1, controller, context),
-                    screenScale(TRIGGER_R_BASE_X + TRIGGER_DISTANCE, height) + rightDisplacement,
-                    screenScale(L3_R3_BASE_Y, height),
-                    screenScale(TRIGGER_WIDTH, height),
-                    screenScale(TRIGGER_HEIGHT, height)
-            );
+        if (config.showGuideButton) {
+            place(right, button(EID_GDB, "GUIDE", SPECIAL_BUTTON_FLAG), 49, 64, 12, 7);
         }
-
-        if(config.showGuideButton){
-            controller.addElement(createDigitalButton(VirtualControllerElement.EID_GDB,
-                            ControllerPacket.SPECIAL_BUTTON_FLAG, 0, 1, "GUIDE", -1, controller, context),
-                    screenScale(GUIDE_X, height)+ rightDisplacement,
-                    screenScale(GUIDE_Y, height),
-                    screenScale(START_BACK_WIDTH, height),
-                    screenScale(START_BACK_HEIGHT, height)
-            );
-        }
-
         controller.setOpacity(config.oscOpacity);
     }
 
@@ -366,7 +83,7 @@ public class VirtualControllerConfigurationLoader {
         SharedPreferences.Editor prefEditor = context.getSharedPreferences(OSC_PREFERENCE, Activity.MODE_PRIVATE).edit();
 
         for (VirtualControllerElement element : controller.getElements()) {
-            String prefKey = ""+element.elementId;
+            String prefKey = Integer.toString(element.elementId);
             try {
                 prefEditor.putString(prefKey, element.getConfiguration().toString());
             } catch (JSONException e) {
@@ -381,7 +98,7 @@ public class VirtualControllerConfigurationLoader {
         SharedPreferences pref = context.getSharedPreferences(OSC_PREFERENCE, Activity.MODE_PRIVATE);
 
         for (VirtualControllerElement element : controller.getElements()) {
-            String prefKey = ""+element.elementId;
+            String prefKey = Integer.toString(element.elementId);
 
             String jsonConfig = pref.getString(prefKey, null);
             if (jsonConfig != null) {

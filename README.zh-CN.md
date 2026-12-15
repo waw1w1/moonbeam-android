@@ -47,7 +47,9 @@ Moonbeam 是基于 [Moonlight Android](https://github.com/moonlight-stream/moonl
 
 使用支持自适应更新的 Sunbeam 时，主机会根据画面变化选择视频或无损局部更新。例如移动光标时，手机可以复用已经显示的光标像素。客户端只在对应视频底帧上显示完整的更新，缺片时保留上一幅完整画面，下一帧视频无需等待补片。
 
-此功能需要 Android 10 或更高版本、SDR、硬件绘制提交回调和加密控制 V2。旧版主机可以继续使用单包局部更新或普通视频。打开串流控制岛的 **状态** 页，可分别查看视频 FPS、局部更新次数和实际接收流量。静止画面的视频 FPS 可以为 0，局部更新次数单独统计。
+局部更新需要 Android 10 或更高版本、加密控制 V2 和画面提交回调。SDR 仍兼容旧版主机。HDR10 串流还需要主机支持局部更新协议 V4，屏幕支持 HDR10，设备能准确显示独立的 10 位 BT.2020 PQ 图层。连接后自动检测，条件不满足时保持普通 HDR 视频，无需另开选项。
+
+在串流控制岛的 **状态** 页可以查看视频 FPS、局部更新次数和实际接收流量。静止画面的视频 FPS 可以为 0，局部更新次数单独统计。
 
 ### 📊 画面卡顿时，查看两端数据
 
@@ -82,8 +84,15 @@ Moonbeam 是基于 [Moonlight Android](https://github.com/moonlight-stream/moonl
 1. 构建已发布版本时，先检出对应的 [Release 标签](https://github.com/waw1w1/moonbeam-android/releases)。在项目根目录运行 `git submodule update --init --recursive`，更新旧工作区后也要执行一次。
 2. 在 Android Studio 中配置 Android SDK，或设置 `ANDROID_HOME`。按 `app/build.gradle` 指定的版本安装 SDK 和 NDK。
 3. 运行 `./gradlew :app:assembleNonRootRelease` 构建免 Root 通用包。Root 版使用 `:app:assembleRootRelease`。Windows 下请用 `gradlew.bat` 替代 `./gradlew`。
+4. 默认构建得到的 Release 包在 `app/build/outputs/apk/<渠道>/release/`，安装前需用自己的密钥签名。发布页的 APK 已签名，下载后可直接安装。
 
-添加 `-PsplitApks` 可额外构建四个单架构包。免 Root 版默认压缩原生库，添加 `-PdirectLoadLibs` 可改为直接加载。Root 版始终解压输入辅助程序。发布更新时须沿用同一渠道的签名密钥。
+添加 `-PsplitApks` 可额外构建四个单架构包。只需要 ARM64 时用 `-PsplitApks=arm64-v8a`，也可指定 `armeabi-v7a`、`x86` 或 `x86_64`。免 Root 版默认压缩原生库，添加 `-PdirectLoadLibs` 可改为直接加载。Root 版始终解压输入辅助程序。
+
+如需进一步压缩，在签名前用 Android SDK Build Tools 执行 `zipalign -P 16 -z 4 input-unsigned.apk aligned.apk`。发布包可能经过资源去重和额外的无损压缩，体积略小。两种构建都内置全部译文，无需联网下载语言包。
+
+覆盖升级时，使用同一渠道的原密钥签名。保留每次发布对应的 `app/build/outputs/mapping/<变体>/mapping.txt`，用于还原混淆后的崩溃堆栈。
+
+应用内译文在 `app/src/main/res/values*/strings*.xml` 中编辑。Gradle 会调用 Android 插件自带的 AAPT2 将译文打包进 APK。Kotlin 用 `clientText(R.array.name)` 读取，Java 用 `ClientText.get(context, R.array.name)`。清单标题等供 Android 直接读取的文字放在单独的 XML 文件中，沿用普通 `@string` 资源。
 
 ## 致谢
 

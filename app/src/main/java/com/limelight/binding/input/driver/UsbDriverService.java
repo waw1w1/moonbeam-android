@@ -18,6 +18,7 @@ import android.view.InputDevice;
 import android.widget.Toast;
 
 import com.limelight.LimeLog;
+import com.limelight.ClientText;
 import com.limelight.R;
 import com.limelight.preferences.PreferenceConfiguration;
 
@@ -167,7 +168,7 @@ public class UsbDriverService extends Service implements UsbDriverListener {
 
                     usbManager.requestPermission(device, PendingIntent.getBroadcast(UsbDriverService.this, 0, i, intentFlags));
                 } catch (SecurityException e) {
-                    Toast.makeText(this, this.getText(R.string.error_usb_prohibited), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, ClientText.get(UsbDriverService.this, R.array.error_usb_prohibited), Toast.LENGTH_LONG).show();
                     if (stateListener != null) {
                         stateListener.onUsbPermissionPromptCompleted();
                     }

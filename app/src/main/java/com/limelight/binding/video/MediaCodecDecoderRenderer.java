@@ -42,9 +42,6 @@ import android.view.SurfaceView;
 
 public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements Choreographer.FrameCallback {
 
-    private static final boolean USE_FRAME_RENDER_TIME = false;
-    private static final boolean FRAME_RENDER_TIME_ONLY = USE_FRAME_RENDER_TIME && false;
-
     private MediaCodecInfo avcDecoder;
     private MediaCodecInfo hevcDecoder;
     private MediaCodecInfo av1Decoder;
@@ -550,9 +547,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         // After reconfiguration, we must resubmit CSD buffers
         submittedCsd = false;
-        vpsBuffers.clear();
-        spsBuffers.clear();
-        ppsBuffers.clear();
+        clearCodecConfig();
 
         // This will contain the actual accepted input format attributes
         inputFormat = videoDecoder.getInputFormat();
@@ -693,7 +688,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     private void installRenderListener() {
         LocalUpdateSession updates = localUpdates;
-        if (updates != null || USE_FRAME_RENDER_TIME || (telemetryListener != null && !firstFrameReported.get())) {
+        if (updates != null || (telemetryListener != null && !firstFrameReported.get())) {
             try {
                 videoDecoder.setOnFrameRenderedListener((mediaCodec, presentationTimeUs, renderTimeNanos) -> {
                     if (updates != null && !stopping && mediaCodec == videoDecoder) {
@@ -704,12 +699,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                         if (renderTimeNanos <= 0 || age > 80_000_000L) updates.reset();
                         else updates.rendered(presentationTimeUs, renderTimeNanos, callbackNs);
                     }
-                    if (USE_FRAME_RENDER_TIME) {
-                        long delta = (renderTimeNanos / 1000000L) - (presentationTimeUs / 1000);
-                        if (delta >= 0 && delta < 1000) {
-                            activeWindowVideoStats.totalTimeMs += delta;
-                        }
-                    } else if (updates == null || updates.isClosed()) {
+                    if (updates == null || updates.isClosed()) {
                         try {
                             mediaCodec.setOnFrameRenderedListener(null, null);
                         } catch (IllegalStateException ignored) {
@@ -749,7 +739,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         if (Build.VERSION.SDK_INT >= 29 && localUpdatesEnabled && localUpdateTarget != null &&
                 !stopping && MoonBridge.canUseLocalUpdates()) {
-            localUpdates = new LocalUpdateSession(localUpdateTarget, width, height, patternVersion);
+            localUpdates = new LocalUpdateSession(localUpdateTarget, width, height, patternVersion,
+                    (format & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0);
             localUpdates.setHdr(hdrActive);
         }
         int result = initializeDecoder(false);
@@ -1115,6 +1106,12 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                     presentationTimeUs = info.presentationTimeUs;
                                 }
 
+                                if (localUpdates != null) {
+                                    localUpdates.decoded(presentationTimeUs);
+                                    // Draining can consume the format event for the NEXT frame.
+                                    if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED)
+                                        localUpdates.format(videoDecoder.getOutputFormat());
+                                }
                                 if (prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS ||
                                         prefs.framePacing == PreferenceConfiguration.FRAME_PACING_CAP_FPS) {
                                     // In max smoothness or cap FPS mode, we want to never drop frames
@@ -1151,6 +1148,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                 }
 
                                 // Add this buffer
+                                if (localUpdates != null) localUpdates.decoded(presentationTimeUs);
                                 outputBufferQueue.add(new PendingOutput(lastIndex, presentationTimeUs));
                             }
 
@@ -1159,9 +1157,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                             if (delta >= 0 && delta < 1000) {
                                 activeWindowVideoStats.decoderTimeMs += delta;
                                 if (telemetry != null) telemetry.decoded(delta);
-                                if (!USE_FRAME_RENDER_TIME) {
-                                    activeWindowVideoStats.totalTimeMs += delta;
-                                }
+                                activeWindowVideoStats.totalTimeMs += delta;
                             }
                         } else {
                             switch (outIndex) {
@@ -1444,6 +1440,25 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
     }
 
+    private void clearCodecConfig() {
+        vpsBuffers.clear();
+        spsBuffers.clear();
+        ppsBuffers.clear();
+    }
+
+    private static void saveParameterSet(ArrayList<byte[]> sets, byte[] data, int length) {
+        byte[] copy = new byte[length];
+        System.arraycopy(data, 0, copy, 0, length);
+        sets.add(copy);
+    }
+
+    // A separate config buffer and a fused IDR must use the same NAL order.
+    private void appendCodecConfig() {
+        for (byte[] data : vpsBuffers) nextInputBuffer.put(data);
+        for (byte[] data : spsBuffers) nextInputBuffer.put(data);
+        for (byte[] data : ppsBuffers) nextInputBuffer.put(data);
+    }
+
     @SuppressWarnings("deprecation")
     @Override
     public int submitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
@@ -1460,16 +1475,13 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             // We can receive the same "frame" multiple times if it's an IDR frame.
             // In that case, each frame start NALU is submitted independently.
             activeWindowVideoStats.framesLost += frameNumber - lastFrameNumber - 1;
-            activeWindowVideoStats.totalFrames += frameNumber - lastFrameNumber - 1;
             activeWindowVideoStats.frameLossEvents++;
             if (telemetry != null) telemetry.lost(frameNumber - lastFrameNumber - 1);
         }
 
         // Reset CSD data for each IDR frame
         if (lastFrameNumber != frameNumber && frameType == MoonBridge.FRAME_TYPE_IDR) {
-            vpsBuffers.clear();
-            spsBuffers.clear();
-            ppsBuffers.clear();
+            clearCodecConfig();
         }
 
         lastFrameNumber = frameNumber;
@@ -1623,30 +1635,18 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             }
             else if (decodeUnitType == MoonBridge.BUFFER_TYPE_VPS) {
                 numVpsIn++;
-
-                // Batch this to submit together with other CSD per AOSP docs
-                byte[] naluBuffer = new byte[decodeUnitLength];
-                System.arraycopy(decodeUnitData, 0, naluBuffer, 0, decodeUnitLength);
-                vpsBuffers.add(naluBuffer);
+                saveParameterSet(vpsBuffers, decodeUnitData, decodeUnitLength);
                 return MoonBridge.DR_OK;
             }
             // Only the HEVC SPS hits this path (H.264 is handled above)
             else if (decodeUnitType == MoonBridge.BUFFER_TYPE_SPS) {
                 numSpsIn++;
-
-                // Batch this to submit together with other CSD per AOSP docs
-                byte[] naluBuffer = new byte[decodeUnitLength];
-                System.arraycopy(decodeUnitData, 0, naluBuffer, 0, decodeUnitLength);
-                spsBuffers.add(naluBuffer);
+                saveParameterSet(spsBuffers, decodeUnitData, decodeUnitLength);
                 return MoonBridge.DR_OK;
             }
             else if (decodeUnitType == MoonBridge.BUFFER_TYPE_PPS) {
                 numPpsIn++;
-
-                // Batch this to submit together with other CSD per AOSP docs
-                byte[] naluBuffer = new byte[decodeUnitLength];
-                System.arraycopy(decodeUnitData, 0, naluBuffer, 0, decodeUnitLength);
-                ppsBuffers.add(naluBuffer);
+                saveParameterSet(ppsBuffers, decodeUnitData, decodeUnitLength);
                 return MoonBridge.DR_OK;
             }
             else if ((videoFormat & (MoonBridge.VIDEO_FORMAT_MASK_H264 | MoonBridge.VIDEO_FORMAT_MASK_H265)) != 0) {
@@ -1658,15 +1658,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     }
 
                     // Submit all CSD when we receive the first non-CSD blob in an IDR frame
-                    for (byte[] vpsBuffer : vpsBuffers) {
-                        nextInputBuffer.put(vpsBuffer);
-                    }
-                    for (byte[] spsBuffer : spsBuffers) {
-                        nextInputBuffer.put(spsBuffer);
-                    }
-                    for (byte[] ppsBuffer : ppsBuffers) {
-                        nextInputBuffer.put(ppsBuffer);
-                    }
+                    appendCodecConfig();
 
                     if (!queueNextInputBuffer(0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)) {
                         return MoonBridge.DR_NEED_IDR;
@@ -1692,27 +1684,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             }
         }
 
-        if (frameHostProcessingLatency != 0) {
-            if (activeWindowVideoStats.minHostProcessingLatency != 0) {
-                activeWindowVideoStats.minHostProcessingLatency = (char) Math.min(activeWindowVideoStats.minHostProcessingLatency, frameHostProcessingLatency);
-            } else {
-                activeWindowVideoStats.minHostProcessingLatency = frameHostProcessingLatency;
-            }
-            activeWindowVideoStats.framesWithHostProcessingLatency += 1;
-        }
-        activeWindowVideoStats.maxHostProcessingLatency = (char) Math.max(activeWindowVideoStats.maxHostProcessingLatency, frameHostProcessingLatency);
-        activeWindowVideoStats.totalHostProcessingLatency += frameHostProcessingLatency;
-
         activeWindowVideoStats.totalFramesReceived++;
         if (telemetry != null) telemetry.received(frameHostProcessingLatency);
-        activeWindowVideoStats.totalFrames++;
-
-        if (!FRAME_RENDER_TIME_ONLY) {
-            // Count time from first packet received to enqueue time as receive time
-            // We will count DU queue time as part of decoding, because it is directly
-            // caused by a slow decoder.
-            activeWindowVideoStats.totalTimeMs += (enqueueTimeUs - receiveTimeUs) / 1000;
-        }
+        // Receive time ends at enqueue. Queue time counts toward decoding.
+        activeWindowVideoStats.totalTimeMs += (enqueueTimeUs - receiveTimeUs) / 1000;
 
         if (!fetchNextInputBuffer()) {
             return MoonBridge.DR_NEED_IDR;
@@ -1725,15 +1700,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
             // If we are using fused IDR frames, submit the CSD with each IDR frame
             if (fusedIdrFrame && !csdSubmittedForThisFrame) {
-                for (byte[] vpsBuffer : vpsBuffers) {
-                    nextInputBuffer.put(vpsBuffer);
-                }
-                for (byte[] spsBuffer : spsBuffers) {
-                    nextInputBuffer.put(spsBuffer);
-                }
-                for (byte[] ppsBuffer : ppsBuffers) {
-                    nextInputBuffer.put(ppsBuffer);
-                }
+                appendCodecConfig();
             }
         }
 
@@ -1928,21 +1895,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             str += "Output format: "+renderer.outputFormat+DELIMITER;
             str += "Adaptive playback: "+renderer.adaptivePlayback+DELIMITER;
             str += "GL Renderer: "+renderer.glRenderer+DELIMITER;
-            //str += "Build fingerprint: "+Build.FINGERPRINT+DELIMITER;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 str += "SOC: "+Build.SOC_MANUFACTURER+" - "+Build.SOC_MODEL+DELIMITER;
                 str += "Performance class: "+Build.VERSION.MEDIA_PERFORMANCE_CLASS+DELIMITER;
-                /*str += "Vendor params: ";
-                List<String> params = renderer.videoDecoder.getSupportedVendorParameters();
-                if (params.isEmpty()) {
-                    str += "NONE";
-                }
-                else {
-                    for (String param : params) {
-                        str += param + " ";
-                    }
-                }
-                str += DELIMITER;*/
             }
             str += "Consecutive crashes: "+renderer.consecutiveCrashCount+DELIMITER;
             str += "RFI active: "+renderer.refFrameInvalidationActive+DELIMITER;

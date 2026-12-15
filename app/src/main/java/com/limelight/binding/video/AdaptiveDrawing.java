@@ -105,10 +105,6 @@ final class AdaptiveDrawing {
         atlas = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888);
     }
 
-    boolean hasReferences() {
-        return atlas != null || image.cachePatterns;
-    }
-
     // Construct both texture and paint on the update worker. A private paint
     // prevents the repeating shader from affecting solid fills or the atlas.
     private static final class Pattern {

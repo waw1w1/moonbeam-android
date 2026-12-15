@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import com.limelight.LimeLog
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.binding.PlatformBinding
 import com.limelight.computers.ComputerManagerListener
 import com.limelight.computers.ComputerManagerService
@@ -141,7 +142,7 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
                 }
             } else if (previouslyPaired == true) {
                 // Same as AppView: the host forgot us, so its shortcuts stop working
-                shortcuts.disableComputerShortcut(details, activity.getString(R.string.scut_not_paired))
+                shortcuts.disableComputerShortcut(details, activity.clientText(R.array.scut_not_paired))
             }
         }
         publishHosts()
@@ -353,11 +354,11 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
     }
 
     private fun describe(e: Exception): AppsState.Failed = when (e) {
-        is UnknownHostException -> AppsState.Failed(activity.getString(R.string.error_unknown_host).trim(), activity.getString(R.string.ui_advice_check_address))
-        is FileNotFoundException -> AppsState.Failed(activity.getString(R.string.error_404).trim(), activity.getString(R.string.ui_advice_restart_host))
-        is HostHttpResponseException -> AppsState.Failed(activity.getString(R.string.ui_error_host_said, e.errorCode, e.message ?: ""), activity.getString(R.string.ui_advice_restart_host))
-        is XmlPullParserException -> AppsState.Failed(activity.getString(R.string.ui_error_bad_list), activity.getString(R.string.ui_advice_restart_host))
-        else -> AppsState.Failed(e.message ?: e.javaClass.simpleName, activity.getString(R.string.ui_advice_network))
+        is UnknownHostException -> AppsState.Failed(activity.clientText(R.array.error_unknown_host).trim(), activity.clientText(R.array.ui_advice_check_address))
+        is FileNotFoundException -> AppsState.Failed(activity.clientText(R.array.error_404).trim(), activity.clientText(R.array.ui_advice_restart_host))
+        is HostHttpResponseException -> AppsState.Failed(activity.clientText(R.array.ui_error_host_said, e.errorCode, e.message ?: ""), activity.clientText(R.array.ui_advice_restart_host))
+        is XmlPullParserException -> AppsState.Failed(activity.clientText(R.array.ui_error_bad_list), activity.clientText(R.array.ui_advice_restart_host))
+        else -> AppsState.Failed(e.message ?: e.javaClass.simpleName, activity.clientText(R.array.ui_advice_network))
     }
 
     override suspend fun loadCover(uuid: String, app: AppUi): CoverArt {
@@ -370,16 +371,16 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
         val computer = computers[uuid]
         val b = binder
         if (computer == null || computer.state == ComputerDetails.State.OFFLINE) {
-            onStep(PairStep.Failed(activity.getString(R.string.pair_pc_offline).trim()))
+            onStep(PairStep.Failed(activity.clientText(R.array.pair_pc_offline).trim()))
             return
         }
         if (b == null) {
-            onStep(PairStep.Failed(activity.getString(R.string.error_manager_not_running)))
+            onStep(PairStep.Failed(activity.clientText(R.array.error_manager_not_running)))
             return
         }
         val address = computer.activeAddress
         if (address == null) {
-            onStep(PairStep.Failed(activity.getString(R.string.pair_pc_offline).trim()))
+            onStep(PairStep.Failed(activity.clientText(R.array.pair_pc_offline).trim()))
             return
         }
         onStep(PairStep.Connecting)
@@ -395,12 +396,12 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
                     withContext(Dispatchers.Main) { onStep(PairStep.ShowPin(pin)) }
                     val pm = http.pairingManager
                     when (http.cancellableRequest { pm.pair(serverInfo, pin) }) {
-                        PairingManager.PairState.PIN_WRONG -> PairStep.Failed(activity.getString(R.string.pair_incorrect_pin).trim())
+                        PairingManager.PairState.PIN_WRONG -> PairStep.Failed(activity.clientText(R.array.pair_incorrect_pin).trim())
                         PairingManager.PairState.FAILED -> PairStep.Failed(
-                            if (computer.runningGameId != 0) activity.getString(R.string.pair_pc_ingame)
-                            else activity.getString(R.string.pair_fail).trim()
+                            if (computer.runningGameId != 0) activity.clientText(R.array.pair_pc_ingame)
+                            else activity.clientText(R.array.pair_fail).trim()
                         )
-                        PairingManager.PairState.ALREADY_IN_PROGRESS -> PairStep.Failed(activity.getString(R.string.pair_already_in_progress).trim())
+                        PairingManager.PairState.ALREADY_IN_PROGRESS -> PairStep.Failed(activity.clientText(R.array.pair_already_in_progress).trim())
                         PairingManager.PairState.PAIRED -> {
                             // Pin this certificate for later HTTPS use
                             if (b.getComputer(uuid) === computer) {
@@ -409,17 +410,17 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
                             }
                             PairStep.Done
                         }
-                        else -> PairStep.Failed(activity.getString(R.string.pair_fail).trim())
+                        else -> PairStep.Failed(activity.clientText(R.array.pair_fail).trim())
                     }
                 }
             } catch (e: UnknownHostException) {
-                PairStep.Failed(activity.getString(R.string.error_unknown_host).trim())
+                PairStep.Failed(activity.clientText(R.array.error_unknown_host).trim())
             } catch (e: FileNotFoundException) {
-                PairStep.Failed(activity.getString(R.string.error_404).trim())
+                PairStep.Failed(activity.clientText(R.array.error_404).trim())
             } catch (e: XmlPullParserException) {
-                PairStep.Failed(e.message ?: activity.getString(R.string.pair_fail).trim())
+                PairStep.Failed(e.message ?: activity.clientText(R.array.pair_fail).trim())
             } catch (e: IOException) {
-                PairStep.Failed(e.message ?: activity.getString(R.string.pair_fail).trim())
+                PairStep.Failed(e.message ?: activity.clientText(R.array.pair_fail).trim())
             }
         }
         if (result == PairStep.Done && computers[uuid] === computer) {
@@ -433,9 +434,9 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
         val computer = computers[uuid]
         val b = binder
         if (computer == null || computer.state == ComputerDetails.State.OFFLINE || computer.activeAddress == null) {
-            return ActionResult(false, activity.getString(R.string.error_pc_offline).trim())
+            return ActionResult(false, activity.clientText(R.array.error_pc_offline).trim())
         }
-        if (b == null) return ActionResult(false, activity.getString(R.string.error_manager_not_running))
+        if (b == null) return ActionResult(false, activity.clientText(R.array.error_manager_not_running))
         return withContext(Dispatchers.IO) {
             try {
                 val http = NvHTTP(ServerHelper.getCurrentAddressFromComputer(computer), computer.httpsPort,
@@ -444,13 +445,13 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
                     http.unpair()
                     if (http.pairState == PairingManager.PairState.NOT_PAIRED) {
                         b.invalidateStateForComputer(uuid)
-                        ActionResult(true, activity.getString(R.string.unpair_success).trim())
-                    } else ActionResult(false, activity.getString(R.string.unpair_fail).trim())
-                } else ActionResult(false, activity.getString(R.string.unpair_error).trim())
+                        ActionResult(true, activity.clientText(R.array.unpair_success).trim())
+                    } else ActionResult(false, activity.clientText(R.array.unpair_fail).trim())
+                } else ActionResult(false, activity.clientText(R.array.unpair_error).trim())
             } catch (e: UnknownHostException) {
-                ActionResult(false, activity.getString(R.string.error_unknown_host).trim())
+                ActionResult(false, activity.clientText(R.array.error_unknown_host).trim())
             } catch (e: FileNotFoundException) {
-                ActionResult(false, activity.getString(R.string.error_404).trim())
+                ActionResult(false, activity.clientText(R.array.error_404).trim())
             } catch (e: XmlPullParserException) {
                 ActionResult(false, e.message)
             } catch (e: IOException) {
@@ -461,14 +462,14 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
 
     override suspend fun wake(uuid: String): ActionResult {
         val computer = computers[uuid] ?: return ActionResult(false, null)
-        if (computer.state == ComputerDetails.State.ONLINE) return ActionResult(false, activity.getString(R.string.wol_pc_online).trim())
-        if (computer.macAddress == null) return ActionResult(false, activity.getString(R.string.wol_no_mac))
+        if (computer.state == ComputerDetails.State.ONLINE) return ActionResult(false, activity.clientText(R.array.wol_pc_online).trim())
+        if (computer.macAddress == null) return ActionResult(false, activity.clientText(R.array.wol_no_mac))
         return withContext(Dispatchers.IO) {
             try {
                 WakeOnLanSender.sendWolPacket(computer)
-                ActionResult(true, activity.getString(R.string.wol_waking_msg))
+                ActionResult(true, activity.clientText(R.array.wol_waking_msg))
             } catch (e: IOException) {
-                ActionResult(false, activity.getString(R.string.wol_fail).trim())
+                ActionResult(false, activity.clientText(R.array.wol_fail).trim())
             }
         }
     }
@@ -483,7 +484,7 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
         b.removeComputer(details)
         covers.deleteHost(uuid)
         activity.getSharedPreferences(HIDDEN_APPS, Context.MODE_PRIVATE).edit().remove(uuid).apply()
-        shortcuts.disableComputerShortcut(details, activity.getString(R.string.scut_deleted_pc))
+        shortcuts.disableComputerShortcut(details, activity.clientText(R.array.scut_deleted_pc))
         listLoads.remove(uuid)?.cancel()
         requestedLists.remove(uuid)
         shortcutNames.remove(uuid)
@@ -501,24 +502,24 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
     override suspend fun quit(uuid: String, appId: Int): ActionResult {
         val computer = computers[uuid]
         val b = binder
-        if (computer == null || b == null) return ActionResult(false, activity.getString(R.string.error_manager_not_running))
+        if (computer == null || b == null) return ActionResult(false, activity.clientText(R.array.error_manager_not_running))
         val appName = appLists[uuid]?.firstOrNull { it.appId == appId }?.appName.orEmpty()
         val result = withContext(Dispatchers.IO) {
             try {
                 val http = NvHTTP(ServerHelper.getCurrentAddressFromComputer(computer), computer.httpsPort,
                     b.uniqueId, computer.serverCert, PlatformBinding.getCryptoProvider(activity))
                 when (http.quitAppIfRunning(appId)) {
-                    NvHTTP.QuitResult.QUIT -> ActionResult(true, activity.getString(R.string.applist_quit_success).trim() + " " + appName)
-                    NvHTTP.QuitResult.FAILED -> ActionResult(false, activity.getString(R.string.applist_quit_fail).trim() + " " + appName)
-                    NvHTTP.QuitResult.APP_CHANGED -> ActionResult(false, activity.getString(R.string.ui_running_app_changed))
+                    NvHTTP.QuitResult.QUIT -> ActionResult(true, activity.clientText(R.array.applist_quit_success).trim() + " " + appName)
+                    NvHTTP.QuitResult.FAILED -> ActionResult(false, activity.clientText(R.array.applist_quit_fail).trim() + " " + appName)
+                    NvHTTP.QuitResult.APP_CHANGED -> ActionResult(false, activity.clientText(R.array.ui_running_app_changed))
                 }
             } catch (e: HostHttpResponseException) {
-                if (e.errorCode == 599) ActionResult(false, activity.getString(R.string.ui_quit_not_ours))
+                if (e.errorCode == 599) ActionResult(false, activity.clientText(R.array.ui_quit_not_ours))
                 else ActionResult(false, e.message)
             } catch (e: UnknownHostException) {
-                ActionResult(false, activity.getString(R.string.error_unknown_host).trim())
+                ActionResult(false, activity.clientText(R.array.error_unknown_host).trim())
             } catch (e: FileNotFoundException) {
-                ActionResult(false, activity.getString(R.string.error_404).trim())
+                ActionResult(false, activity.clientText(R.array.error_404).trim())
             } catch (e: IOException) {
                 ActionResult(false, e.message)
             } catch (e: XmlPullParserException) {
@@ -532,14 +533,14 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
     override suspend fun testNetwork(): String = withContext(Dispatchers.IO) {
         val ret = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, MoonBridge.ML_PORT_FLAG_ALL)
         when (ret) {
-            MoonBridge.ML_TEST_RESULT_INCONCLUSIVE -> activity.getString(R.string.nettest_text_inconclusive)
-            0 -> activity.getString(R.string.nettest_text_success)
-            else -> activity.getString(R.string.nettest_text_failure) + MoonBridge.stringifyPortFlags(ret, "\n")
+            MoonBridge.ML_TEST_RESULT_INCONCLUSIVE -> activity.clientText(R.array.nettest_text_inconclusive)
+            0 -> activity.clientText(R.array.nettest_text_success)
+            else -> activity.clientText(R.array.nettest_text_failure) + MoonBridge.stringifyPortFlags(ret, "\n")
         }
     }
 
     override suspend fun addHost(input: String): ActionResult {
-        val b = binder ?: return ActionResult(false, activity.getString(R.string.error_manager_not_running))
+        val b = binder ?: return ActionResult(false, activity.clientText(R.array.error_manager_not_running))
         return withContext(Dispatchers.IO) { ManualAdd.add(activity, b, input) }
     }
 
@@ -550,9 +551,9 @@ class CmsBackend(private val activity: Activity) : LibraryBackend {
 
     override fun startIntent(uuid: String, app: AppUi, startPolicy: StreamStartPolicy): Pair<Intent?, String?> {
         val computer = computers[uuid]
-        val b = binder ?: return null to activity.getString(R.string.error_manager_not_running)
+        val b = binder ?: return null to activity.clientText(R.array.error_manager_not_running)
         if (computer == null || computer.state == ComputerDetails.State.OFFLINE || computer.activeAddress == null) {
-            return null to activity.getString(R.string.pair_pc_offline).trim()
+            return null to activity.clientText(R.array.pair_pc_offline).trim()
         }
         return ServerHelper.createStartIntent(activity, NvApp(app.name, app.id, app.hdr), computer, b, startPolicy) to null
     }
@@ -643,7 +644,7 @@ internal object ManualAdd {
 
     fun add(context: Context, binder: ComputerManagerService.ComputerManagerBinder, input: String): ActionResult {
         val raw = input.trim()
-        if (raw.isEmpty()) return ActionResult(false, context.getString(R.string.addpc_enter_ip))
+        if (raw.isEmpty()) return ActionResult(false, context.clientText(R.array.addpc_enter_ip))
         var invalid = false
         var wrongSiteLocal = false
         val success = try {
@@ -672,12 +673,12 @@ internal object ManualAdd {
                 MoonBridge.ML_PORT_FLAG_TCP_47984 or MoonBridge.ML_PORT_FLAG_TCP_47989)
         } else MoonBridge.ML_TEST_RESULT_INCONCLUSIVE
         return when {
-            invalid -> ActionResult(false, context.getString(R.string.addpc_unknown_host))
-            wrongSiteLocal -> ActionResult(false, context.getString(R.string.addpc_wrong_sitelocal).trim())
+            invalid -> ActionResult(false, context.clientText(R.array.addpc_unknown_host))
+            wrongSiteLocal -> ActionResult(false, context.clientText(R.array.addpc_wrong_sitelocal).trim())
             !success -> ActionResult(false,
-                if (portTest != MoonBridge.ML_TEST_RESULT_INCONCLUSIVE && portTest != 0) context.getString(R.string.nettest_text_blocked)
-                else context.getString(R.string.addpc_fail))
-            else -> ActionResult(true, context.getString(R.string.addpc_success).trim())
+                if (portTest != MoonBridge.ML_TEST_RESULT_INCONCLUSIVE && portTest != 0) context.clientText(R.array.nettest_text_blocked)
+                else context.clientText(R.array.addpc_fail))
+            else -> ActionResult(true, context.clientText(R.array.addpc_success).trim())
         }
     }
 }

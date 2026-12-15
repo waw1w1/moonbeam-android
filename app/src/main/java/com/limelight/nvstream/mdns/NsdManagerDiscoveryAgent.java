@@ -11,8 +11,8 @@ import com.limelight.LimeLog;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
+import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -109,9 +109,14 @@ public class NsdManagerDiscoveryAgent extends MdnsDiscoveryAgent {
                         @Override
                         public void onServiceUpdated(NsdServiceInfo nsdServiceInfo) {
                             LimeLog.info("NSD: Machine resolved: " + nsdServiceInfo.getServiceName());
+                            ArrayList<Inet4Address> ipv4 = new ArrayList<>();
+                            ArrayList<Inet6Address> ipv6 = new ArrayList<>();
+                            for (InetAddress address : nsdServiceInfo.getHostAddresses()) {
+                                if (address instanceof Inet4Address v4) ipv4.add(v4);
+                                else if (address instanceof Inet6Address v6) ipv6.add(v6);
+                            }
                             reportNewComputer(nsdServiceInfo.getServiceName(), nsdServiceInfo.getPort(),
-                                    getV4Addrs(nsdServiceInfo.getHostAddresses()),
-                                    getV6Addrs(nsdServiceInfo.getHostAddresses()));
+                                    ipv4.toArray(new Inet4Address[0]), ipv6.toArray(new Inet6Address[0]));
                         }
 
                         @Override
@@ -190,45 +195,5 @@ public class NsdManagerDiscoveryAgent extends MdnsDiscoveryAgent {
             }
             serviceCallbacks.clear();
         }
-    }
-
-    private static Inet4Address[] getV4Addrs(List<InetAddress> addrs) {
-        int matchCount = 0;
-        for (InetAddress addr : addrs) {
-            if (addr instanceof Inet4Address) {
-                matchCount++;
-            }
-        }
-
-        Inet4Address[] matching = new Inet4Address[matchCount];
-
-        int i = 0;
-        for (InetAddress addr : addrs) {
-            if (addr instanceof Inet4Address) {
-                matching[i++] = (Inet4Address) addr;
-            }
-        }
-
-        return matching;
-    }
-
-    private static Inet6Address[] getV6Addrs(List<InetAddress> addrs) {
-        int matchCount = 0;
-        for (InetAddress addr : addrs) {
-            if (addr instanceof Inet6Address) {
-                matchCount++;
-            }
-        }
-
-        Inet6Address[] matching = new Inet6Address[matchCount];
-
-        int i = 0;
-        for (InetAddress addr : addrs) {
-            if (addr instanceof Inet6Address) {
-                matching[i++] = (Inet6Address) addr;
-            }
-        }
-
-        return matching;
     }
 }

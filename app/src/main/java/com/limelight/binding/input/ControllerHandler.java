@@ -37,6 +37,7 @@ import android.view.Surface;
 import android.widget.Toast;
 
 import com.limelight.LimeLog;
+import com.limelight.ClientText;
 import com.limelight.R;
 import com.limelight.binding.input.driver.AbstractController;
 import com.limelight.binding.input.driver.UsbDriverListener;
@@ -47,7 +48,6 @@ import com.limelight.nvstream.input.MouseButtonPacket;
 import com.limelight.nvstream.jni.MoonBridge;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.GameGestures;
-import com.limelight.utils.Vector2d;
 
 import org.cgutman.shieldcontrollerextensions.SceChargingState;
 import org.cgutman.shieldcontrollerextensions.SceConnectionType;
@@ -55,7 +55,6 @@ import org.cgutman.shieldcontrollerextensions.SceManager;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayDeque;
-import java.util.Map;
 
 import static com.limelight.binding.input.ControllerAxisGate.*;
 
@@ -75,41 +74,19 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
     private static final int BATTERY_RECHECK_INTERVAL_MS = 120 * 1000;
 
+    // Only these key codes advertise standard buttons. DPAD_CENTER is an
+    // input alias for A, and digital triggers use separate fields.
     @SuppressLint("InlinedApi")
-    private static final Map<Integer, Integer> ANDROID_TO_LI_BUTTON_MAP = Map.ofEntries(
-            Map.entry(KeyEvent.KEYCODE_BUTTON_A, ControllerPacket.A_FLAG),
-            Map.entry(KeyEvent.KEYCODE_BUTTON_B, ControllerPacket.B_FLAG),
-            Map.entry(KeyEvent.KEYCODE_BUTTON_X, ControllerPacket.X_FLAG),
-            Map.entry(KeyEvent.KEYCODE_BUTTON_Y, ControllerPacket.Y_FLAG),
-            Map.entry(KeyEvent.KEYCODE_DPAD_UP, ControllerPacket.UP_FLAG),
-            Map.entry(KeyEvent.KEYCODE_DPAD_DOWN, ControllerPacket.DOWN_FLAG),
-            Map.entry(KeyEvent.KEYCODE_DPAD_LEFT, ControllerPacket.LEFT_FLAG),
-            Map.entry(KeyEvent.KEYCODE_DPAD_RIGHT, ControllerPacket.RIGHT_FLAG),
-            Map.entry(KeyEvent.KEYCODE_DPAD_UP_LEFT, ControllerPacket.UP_FLAG | ControllerPacket.LEFT_FLAG),
-            Map.entry(KeyEvent.KEYCODE_DPAD_UP_RIGHT, ControllerPacket.UP_FLAG | ControllerPacket.RIGHT_FLAG),
-            Map.entry(KeyEvent.KEYCODE_DPAD_DOWN_LEFT, ControllerPacket.DOWN_FLAG | ControllerPacket.LEFT_FLAG),
-            Map.entry(KeyEvent.KEYCODE_DPAD_DOWN_RIGHT, ControllerPacket.DOWN_FLAG | ControllerPacket.RIGHT_FLAG),
-            Map.entry(KeyEvent.KEYCODE_BUTTON_L1, ControllerPacket.LB_FLAG),
-            Map.entry(KeyEvent.KEYCODE_BUTTON_R1, ControllerPacket.RB_FLAG),
-            Map.entry(KeyEvent.KEYCODE_BUTTON_THUMBL, ControllerPacket.LS_CLK_FLAG),
-            Map.entry(KeyEvent.KEYCODE_BUTTON_THUMBR, ControllerPacket.RS_CLK_FLAG),
-            Map.entry(KeyEvent.KEYCODE_BUTTON_START, ControllerPacket.PLAY_FLAG),
-            Map.entry(KeyEvent.KEYCODE_MENU, ControllerPacket.PLAY_FLAG),
-            Map.entry(KeyEvent.KEYCODE_BUTTON_SELECT, ControllerPacket.BACK_FLAG),
-            Map.entry(KeyEvent.KEYCODE_BACK, ControllerPacket.BACK_FLAG),
-            Map.entry(KeyEvent.KEYCODE_BUTTON_MODE, ControllerPacket.SPECIAL_BUTTON_FLAG),
-
-            // This is the Xbox Series X Share button
-            Map.entry(KeyEvent.KEYCODE_MEDIA_RECORD, ControllerPacket.MISC_FLAG),
-
-            // This is a weird one, but it's what Android does prior to 4.10 kernels
-            // where DualShock/DualSense touchpads weren't mapped as separate devices.
-            // https://android.googlesource.com/platform/frameworks/base/+/master/data/keyboards/Vendor_054c_Product_0ce6_fallback.kl
-            // https://android.googlesource.com/platform/frameworks/base/+/master/data/keyboards/Vendor_054c_Product_09cc.kl
-            Map.entry(KeyEvent.KEYCODE_BUTTON_1, ControllerPacket.TOUCHPAD_FLAG)
-
-            // FIXME: Paddles?
-    );
+    private static final int[] GAMEPAD_BUTTON_KEYS = {
+        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y,
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+        KeyEvent.KEYCODE_DPAD_UP_LEFT, KeyEvent.KEYCODE_DPAD_UP_RIGHT,
+        KeyEvent.KEYCODE_DPAD_DOWN_LEFT, KeyEvent.KEYCODE_DPAD_DOWN_RIGHT,
+        KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1,
+        KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR,
+        KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BACK,
+        KeyEvent.KEYCODE_BUTTON_MODE, KeyEvent.KEYCODE_MEDIA_RECORD, KeyEvent.KEYCODE_BUTTON_1
+    };
 
     private final SparseArray<InputDeviceContext> inputDeviceContexts = new SparseArray<>();
     private final SparseArray<UsbDeviceContext> usbDeviceContexts = new SparseArray<>();
@@ -473,6 +450,20 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         return true;
     }
 
+    private void reserveControllerNumber(GenericControllerContext context) {
+        context.controllerNumber = 0;
+        LimeLog.info("Reserving the next available controller number");
+        for (short i = 0; i < MAX_GAMEPADS; i++) {
+            int bit = 1 << i;
+            if ((currentControllers & bit) != 0) continue;
+            currentControllers |= bit;
+            initialControllers &= ~bit;
+            context.controllerNumber = i;
+            context.reservedControllerNumber = true;
+            break;
+        }
+    }
+
     // Called before sending input but after we've determined that this
     // is definitely a controller (not a keyboard, mouse, or something else)
     private void assignControllerNumberIfNeeded(GenericControllerContext context) {
@@ -489,22 +480,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 context.controllerNumber = 0;
             }
             else if (prefConfig.multiController && devContext.hasJoystickAxes) {
-                context.controllerNumber = 0;
-
-                LimeLog.info("Reserving the next available controller number");
-                for (short i = 0; i < MAX_GAMEPADS; i++) {
-                    if ((currentControllers & (1 << i)) == 0) {
-                        // Found an unused controller value
-                        currentControllers |= (1 << i);
-
-                        // Take this value out of the initial gamepad set
-                        initialControllers &= ~(1 << i);
-
-                        context.controllerNumber = i;
-                        context.reservedControllerNumber = true;
-                        break;
-                    }
-                }
+                reserveControllerNumber(context);
             }
             else if (!devContext.hasJoystickAxes) {
                 // If this device doesn't have joystick axes, it may be an input device associated
@@ -556,22 +532,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
         else {
             if (prefConfig.multiController) {
-                context.controllerNumber = 0;
-
-                LimeLog.info("Reserving the next available controller number");
-                for (short i = 0; i < MAX_GAMEPADS; i++) {
-                    if ((currentControllers & (1 << i)) == 0) {
-                        // Found an unused controller value
-                        currentControllers |= (1 << i);
-
-                        // Take this value out of the initial gamepad set
-                        initialControllers &= ~(1 << i);
-
-                        context.controllerNumber = i;
-                        context.reservedControllerNumber = true;
-                        break;
-                    }
-                }
+                reserveControllerNumber(context);
             }
             else {
                 LimeLog.info("Not reserving a controller number");
@@ -613,13 +574,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O) {
             try {
                 return (Boolean) dev.getClass().getMethod("hasButtonUnderPad").invoke(dev);
-            } catch (NoSuchMethodException e) {
-                e.printStackTrace();
-            } catch (IllegalAccessException e) {
-                e.printStackTrace();
-            } catch (InvocationTargetException e) {
-                e.printStackTrace();
-            } catch (ClassCastException e) {
+            } catch (NoSuchMethodException | IllegalAccessException | InvocationTargetException | ClassCastException e) {
                 e.printStackTrace();
             }
         }
@@ -658,13 +613,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             try {
                 // Landroid/view/InputDevice;->isExternal()Z is on the light graylist in Android P
                 return (Boolean)dev.getClass().getMethod("isExternal").invoke(dev);
-            } catch (NoSuchMethodException e) {
-                e.printStackTrace();
-            } catch (IllegalAccessException e) {
-                e.printStackTrace();
-            } catch (InvocationTargetException e) {
-                e.printStackTrace();
-            } catch (ClassCastException e) {
+            } catch (NoSuchMethodException | IllegalAccessException | InvocationTargetException | ClassCastException e) {
                 e.printStackTrace();
             }
         }
@@ -755,11 +704,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         context.hasShare = MoonBridge.guessControllerHasShareButton(context.vendorId, context.productId);
 
         // Try to use the InputDevice's associated vibrators first
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasQuadAmplitudeControlledRumbleVibrators(dev.getVibratorManager())) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasRumbleVibrators(dev.getVibratorManager(), 4)) {
             context.vibratorManager = dev.getVibratorManager();
             context.quadVibrators = true;
         }
-        else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasDualAmplitudeControlledRumbleVibrators(dev.getVibratorManager())) {
+        else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasRumbleVibrators(dev.getVibratorManager(), 2)) {
             context.vibratorManager = dev.getVibratorManager();
             context.quadVibrators = false;
         }
@@ -768,11 +717,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
         else if (!context.external) {
             // If this is an internal controller, try to use the device's vibrator
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasQuadAmplitudeControlledRumbleVibrators(deviceVibratorManager)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasRumbleVibrators(deviceVibratorManager, 4)) {
                 context.vibratorManager = deviceVibratorManager;
                 context.quadVibrators = true;
             }
-            else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasDualAmplitudeControlledRumbleVibrators(deviceVibratorManager)) {
+            else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasRumbleVibrators(deviceVibratorManager, 2)) {
                 context.vibratorManager = deviceVibratorManager;
                 context.quadVibrators = false;
             }
@@ -1073,26 +1022,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         return context;
     }
 
-    private byte maxByMagnitude(byte a, byte b) {
-        int absA = Math.abs(a);
-        int absB = Math.abs(b);
-        if (absA > absB) {
-            return a;
-        }
-        else {
-            return b;
-        }
-    }
-
-    private short maxByMagnitude(short a, short b) {
-        int absA = Math.abs(a);
-        int absB = Math.abs(b);
-        if (absA > absB) {
-            return a;
-        }
-        else {
-            return b;
-        }
+    private static int maxByMagnitude(int a, int b) {
+        return Math.abs(a) > Math.abs(b) ? a : b;
     }
 
     private short getActiveControllerMask() {
@@ -1322,258 +1253,129 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private static final int REMAP_IGNORE = -1;
     private static final int REMAP_CONSUME = -2;
 
-    // Return a valid keycode, -2 to consume, or -1 to not consume the event
-    // Device MAY BE NULL
+    // Device-specific mappings take precedence over the generic Android key.
     private int handleRemapping(InputDeviceContext context, KeyEvent event) {
-        // Don't capture the back button if configured
-        if (context.ignoreBack) {
-            if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
-                return REMAP_IGNORE;
-            }
+        int keyCode = event.getKeyCode();
+        int scan = event.getScanCode();
+        if (context.ignoreBack && keyCode == KeyEvent.KEYCODE_BACK) return REMAP_IGNORE;
+        if (context.hasShare && keyCode == KeyEvent.KEYCODE_UNKNOWN && scan == 167) {
+            return KeyEvent.KEYCODE_MEDIA_RECORD;
         }
 
-        // If we know this gamepad has a share button and receive an unmapped
-        // KEY_RECORD event, report that as a share button press.
-        if (context.hasShare) {
-            if (event.getKeyCode() == KeyEvent.KEYCODE_UNKNOWN &&
-                    event.getScanCode() == 167) {
-                return KeyEvent.KEYCODE_MEDIA_RECORD;
-            }
-        }
-
-        // The Shield's key layout files map the DualShock 4 clickpad button to
-        // BUTTON_SELECT instead of something sane like BUTTON_1 as the standard AOSP
-        // mapping does. If we get a button from a Sony device reported as BUTTON_SELECT
-        // that matches the keycode used by hid-sony for the clickpad or it's from the
-        // separate touchpad input device, remap it to BUTTON_1 to match the current AOSP
-        // layout and trigger our touchpad button logic.
-        if (context.vendorId == 0x054c &&
-                event.getKeyCode() == KeyEvent.KEYCODE_BUTTON_SELECT &&
-                (event.getScanCode() == 317 || context.isDualShockStandaloneTouchpad)) {
+        // Shield reports the Sony clickpad as SELECT. Match the AOSP layout.
+        if (context.vendorId == 0x054c && keyCode == KeyEvent.KEYCODE_BUTTON_SELECT &&
+                (scan == 317 || context.isDualShockStandaloneTouchpad)) {
             return KeyEvent.KEYCODE_BUTTON_1;
         }
+        if (context.vendorId == 0x2dc8 && scan == 306) return KeyEvent.KEYCODE_BUTTON_MODE; // 8BitDo
 
-        // Override mode button for 8BitDo controllers
-        if (context.vendorId == 0x2dc8 && event.getScanCode() == 306) {
-            return KeyEvent.KEYCODE_BUTTON_MODE;
-        }
-
-        // This mapping was adding in Android 10, then changed based on
-        // kernel changes (adding hid-nintendo) in Android 11. If we're
-        // on anything newer than Pie, just use the built-in mapping.
-        if ((context.vendorId == 0x057e && context.productId == 0x2009 && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) || // Switch Pro controller
-                (context.vendorId == 0x0f0d && context.productId == 0x00c1)) { // HORIPAD for Switch
-            switch (event.getScanCode()) {
-                case 0x130:
-                    return KeyEvent.KEYCODE_BUTTON_A;
-                case 0x131:
-                    return KeyEvent.KEYCODE_BUTTON_B;
-                case 0x132:
-                    return KeyEvent.KEYCODE_BUTTON_X;
-                case 0x133:
-                    return KeyEvent.KEYCODE_BUTTON_Y;
-                case 0x134:
-                    return KeyEvent.KEYCODE_BUTTON_L1;
-                case 0x135:
-                    return KeyEvent.KEYCODE_BUTTON_R1;
-                case 0x136:
-                    return KeyEvent.KEYCODE_BUTTON_L2;
-                case 0x137:
-                    return KeyEvent.KEYCODE_BUTTON_R2;
-                case 0x138:
-                    return KeyEvent.KEYCODE_BUTTON_SELECT;
-                case 0x139:
-                    return KeyEvent.KEYCODE_BUTTON_START;
-                case 0x13A:
-                    return KeyEvent.KEYCODE_BUTTON_THUMBL;
-                case 0x13B:
-                    return KeyEvent.KEYCODE_BUTTON_THUMBR;
-                case 0x13D:
-                    return KeyEvent.KEYCODE_BUTTON_MODE;
+        // Android 10 added the Switch Pro layout. HORIPAD still needs this mapping.
+        if ((context.vendorId == 0x057e && context.productId == 0x2009 && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) ||
+                (context.vendorId == 0x0f0d && context.productId == 0x00c1)) {
+            switch (scan) {
+                case 0x130: return KeyEvent.KEYCODE_BUTTON_A;
+                case 0x131: return KeyEvent.KEYCODE_BUTTON_B;
+                case 0x132: return KeyEvent.KEYCODE_BUTTON_X;
+                case 0x133: return KeyEvent.KEYCODE_BUTTON_Y;
+                case 0x134: return KeyEvent.KEYCODE_BUTTON_L1;
+                case 0x135: return KeyEvent.KEYCODE_BUTTON_R1;
+                case 0x136: return KeyEvent.KEYCODE_BUTTON_L2;
+                case 0x137: return KeyEvent.KEYCODE_BUTTON_R2;
+                case 0x138: return KeyEvent.KEYCODE_BUTTON_SELECT;
+                case 0x139: return KeyEvent.KEYCODE_BUTTON_START;
+                case 0x13A: return KeyEvent.KEYCODE_BUTTON_THUMBL;
+                case 0x13B: return KeyEvent.KEYCODE_BUTTON_THUMBR;
+                case 0x13D: return KeyEvent.KEYCODE_BUTTON_MODE;
             }
         }
 
         if (context.usesLinuxGamepadStandardFaceButtons) {
-            // Android's Generic.kl swaps BTN_NORTH and BTN_WEST
-            switch (event.getScanCode()) {
-                case 304:
-                    return KeyEvent.KEYCODE_BUTTON_A;
-                case 305:
-                    return KeyEvent.KEYCODE_BUTTON_B;
-                case 307:
-                    return KeyEvent.KEYCODE_BUTTON_Y;
-                case 308:
-                    return KeyEvent.KEYCODE_BUTTON_X;
+            // Android's Generic.kl swaps BTN_NORTH and BTN_WEST.
+            switch (scan) {
+                case 304: return KeyEvent.KEYCODE_BUTTON_A;
+                case 305: return KeyEvent.KEYCODE_BUTTON_B;
+                case 307: return KeyEvent.KEYCODE_BUTTON_Y;
+                case 308: return KeyEvent.KEYCODE_BUTTON_X;
             }
         }
 
         if (context.isNonStandardDualShock4) {
-            switch (event.getScanCode()) {
-                case 304:
-                    return KeyEvent.KEYCODE_BUTTON_X;
-                case 305:
-                    return KeyEvent.KEYCODE_BUTTON_A;
-                case 306:
-                    return KeyEvent.KEYCODE_BUTTON_B;
-                case 307:
-                    return KeyEvent.KEYCODE_BUTTON_Y;
-                case 308:
-                    return KeyEvent.KEYCODE_BUTTON_L1;
-                case 309:
-                    return KeyEvent.KEYCODE_BUTTON_R1;
-                /*
-                **** Using analog triggers instead ****
-                case 310:
-                    return KeyEvent.KEYCODE_BUTTON_L2;
-                case 311:
-                    return KeyEvent.KEYCODE_BUTTON_R2;
-                */
-                case 312:
-                    return KeyEvent.KEYCODE_BUTTON_SELECT;
-                case 313:
-                    return KeyEvent.KEYCODE_BUTTON_START;
-                case 314:
-                    return KeyEvent.KEYCODE_BUTTON_THUMBL;
-                case 315:
-                    return KeyEvent.KEYCODE_BUTTON_THUMBR;
-                case 316:
-                    return KeyEvent.KEYCODE_BUTTON_MODE;
-                default:
-                    return REMAP_CONSUME;
+            // The triggers (310/311) are reported through analog axes.
+            return switch (scan) {
+                case 304 -> KeyEvent.KEYCODE_BUTTON_X;
+                case 305 -> KeyEvent.KEYCODE_BUTTON_A;
+                case 306 -> KeyEvent.KEYCODE_BUTTON_B;
+                case 307 -> KeyEvent.KEYCODE_BUTTON_Y;
+                case 308 -> KeyEvent.KEYCODE_BUTTON_L1;
+                case 309 -> KeyEvent.KEYCODE_BUTTON_R1;
+                case 312 -> KeyEvent.KEYCODE_BUTTON_SELECT;
+                case 313 -> KeyEvent.KEYCODE_BUTTON_START;
+                case 314 -> KeyEvent.KEYCODE_BUTTON_THUMBL;
+                case 315 -> KeyEvent.KEYCODE_BUTTON_THUMBR;
+                case 316 -> KeyEvent.KEYCODE_BUTTON_MODE;
+                default -> REMAP_CONSUME;
+            };
+        } else if (context.isServal && keyCode == KeyEvent.KEYCODE_UNKNOWN) {
+            if (scan == 314) return KeyEvent.KEYCODE_BUTTON_SELECT;
+            if (scan == 315) return KeyEvent.KEYCODE_BUTTON_START;
+        } else if (context.isNonStandardXboxBtController) {
+            switch (scan) {
+                case 306: return KeyEvent.KEYCODE_BUTTON_X;
+                case 307: return KeyEvent.KEYCODE_BUTTON_Y;
+                case 308: return KeyEvent.KEYCODE_BUTTON_L1;
+                case 309: return KeyEvent.KEYCODE_BUTTON_R1;
+                case 310: return KeyEvent.KEYCODE_BUTTON_SELECT;
+                case 311: return KeyEvent.KEYCODE_BUTTON_START;
+                case 312: return KeyEvent.KEYCODE_BUTTON_THUMBL;
+                case 313: return KeyEvent.KEYCODE_BUTTON_THUMBR;
+                case 139: return KeyEvent.KEYCODE_BUTTON_MODE;
             }
+            if (keyCode == KeyEvent.KEYCODE_MENU) return KeyEvent.KEYCODE_BUTTON_MODE;
+        } else if (context.vendorId == 0x0b05 && (context.productId == 0x7900 || context.productId == 0x7902)) {
+            // ROG Kunai USB and Bluetooth M1-M4 buttons.
+            if (scan == 264 || scan == 266) return KeyEvent.KEYCODE_BUTTON_START;
+            if (scan == 265 || scan == 267) return KeyEvent.KEYCODE_BUTTON_SELECT;
         }
-        // If this is a Serval controller sending an unknown key code, it's probably
-        // the start and select buttons
-        else if (context.isServal && event.getKeyCode() == KeyEvent.KEYCODE_UNKNOWN) {
-            switch (event.getScanCode())  {
-                case 314:
-                    return KeyEvent.KEYCODE_BUTTON_SELECT;
-                case 315:
-                    return KeyEvent.KEYCODE_BUTTON_START;
-            }
-        }
-        else if (context.isNonStandardXboxBtController) {
-            switch (event.getScanCode()) {
-                case 306:
-                    return KeyEvent.KEYCODE_BUTTON_X;
-                case 307:
-                    return KeyEvent.KEYCODE_BUTTON_Y;
-                case 308:
-                    return KeyEvent.KEYCODE_BUTTON_L1;
-                case 309:
-                    return KeyEvent.KEYCODE_BUTTON_R1;
-                case 310:
-                    return KeyEvent.KEYCODE_BUTTON_SELECT;
-                case 311:
-                    return KeyEvent.KEYCODE_BUTTON_START;
-                case 312:
-                    return KeyEvent.KEYCODE_BUTTON_THUMBL;
-                case 313:
-                    return KeyEvent.KEYCODE_BUTTON_THUMBR;
-                case 139:
-                    return KeyEvent.KEYCODE_BUTTON_MODE;
-                default:
-                    // Other buttons are mapped correctly
-            }
 
-            // The Xbox button is sent as MENU
-            if (event.getKeyCode() == KeyEvent.KEYCODE_MENU) {
-                return KeyEvent.KEYCODE_BUTTON_MODE;
-            }
-        }
-        else if (context.vendorId == 0x0b05 && // ASUS
-                     (context.productId == 0x7900 || // Kunai - USB
-                      context.productId == 0x7902)) // Kunai - Bluetooth
-        {
-            // ROG Kunai has special M1-M4 buttons that are accessible via the
-            // joycon-style detachable controllers that we should map to Start
-            // and Select.
-            switch (event.getScanCode()) {
-                case 264:
-                case 266:
-                    return KeyEvent.KEYCODE_BUTTON_START;
-
-                case 265:
-                case 267:
-                    return KeyEvent.KEYCODE_BUTTON_SELECT;
+        // Raw xpad D-pad scan codes are useful only if Android supplied no axes or key.
+        if (context.hatXAxis == -1 && context.hatYAxis == -1 && keyCode == KeyEvent.KEYCODE_UNKNOWN) {
+            switch (scan) {
+                case 704: return KeyEvent.KEYCODE_DPAD_LEFT;
+                case 705: return KeyEvent.KEYCODE_DPAD_RIGHT;
+                case 706: return KeyEvent.KEYCODE_DPAD_UP;
+                case 707: return KeyEvent.KEYCODE_DPAD_DOWN;
             }
         }
 
-        if (context.hatXAxis == -1 &&
-                 context.hatYAxis == -1 &&
-                 /* FIXME: There's no good way to know for sure if xpad is bound
-                    to this device, so we won't use the name to validate if these
-                    scancodes should be mapped to DPAD
-
-                    context.isXboxController &&
-                  */
-                 event.getKeyCode() == KeyEvent.KEYCODE_UNKNOWN) {
-            // If there's not a proper Xbox controller mapping, we'll translate the raw d-pad
-            // scan codes into proper key codes
-            switch (event.getScanCode())
-            {
-            case 704:
-                return KeyEvent.KEYCODE_DPAD_LEFT;
-            case 705:
-                return KeyEvent.KEYCODE_DPAD_RIGHT;
-            case 706:
-                return KeyEvent.KEYCODE_DPAD_UP;
-            case 707:
-                return KeyEvent.KEYCODE_DPAD_DOWN;
-            }
+        // Tablet Remote sends a modified software BACK for B.
+        if (keyCode == KeyEvent.KEYCODE_BACK && !event.hasNoModifiers() &&
+                (event.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD) != 0) {
+            return KeyEvent.KEYCODE_BUTTON_B;
         }
 
-        // Past here we can fixup the keycode and potentially trigger
-        // another special case so we need to remember what keycode we're using
-        int keyCode = event.getKeyCode();
-
-        // This is a hack for (at least) the "Tablet Remote" app
-        // which sends BACK with META_ALT_ON instead of KEYCODE_BUTTON_B
-        if (keyCode == KeyEvent.KEYCODE_BACK &&
-                !event.hasNoModifiers() &&
-                (event.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD) != 0)
-        {
-            keyCode = KeyEvent.KEYCODE_BUTTON_B;
-        }
-
-        if (keyCode == KeyEvent.KEYCODE_BUTTON_START ||
-                keyCode == KeyEvent.KEYCODE_MENU) {
-            // Ensure that we never use back as start if we have a real start
+        // Real Start/Select keys disable their fallback mappings for this device.
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_START || keyCode == KeyEvent.KEYCODE_MENU) {
             context.backIsStart = false;
-        }
-        else if (keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) {
-            // Don't use mode as select if we have a select
+        } else if (keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) {
             context.modeIsSelect = false;
-        }
-        else if (context.backIsStart && keyCode == KeyEvent.KEYCODE_BACK) {
-            // Emulate the start button with back
+        } else if (context.backIsStart && keyCode == KeyEvent.KEYCODE_BACK) {
             return KeyEvent.KEYCODE_BUTTON_START;
-        }
-        else if (context.modeIsSelect && keyCode == KeyEvent.KEYCODE_BUTTON_MODE) {
-            // Emulate the select button with mode
+        } else if (context.modeIsSelect && keyCode == KeyEvent.KEYCODE_BUTTON_MODE) {
             return KeyEvent.KEYCODE_BUTTON_SELECT;
-        }
-        else if (context.searchIsMode && keyCode == KeyEvent.KEYCODE_SEARCH) {
-            // Emulate the mode button with search
+        } else if (context.searchIsMode && keyCode == KeyEvent.KEYCODE_SEARCH) {
             return KeyEvent.KEYCODE_BUTTON_MODE;
         }
-
         return keyCode;
     }
 
     private int handleFlipFaceButtons(int keyCode) {
-        switch (keyCode) {
-            case KeyEvent.KEYCODE_BUTTON_A:
-                return KeyEvent.KEYCODE_BUTTON_B;
-            case KeyEvent.KEYCODE_BUTTON_B:
-                return KeyEvent.KEYCODE_BUTTON_A;
-            case KeyEvent.KEYCODE_BUTTON_X:
-                return KeyEvent.KEYCODE_BUTTON_Y;
-            case KeyEvent.KEYCODE_BUTTON_Y:
-                return KeyEvent.KEYCODE_BUTTON_X;
-            default:
-                return keyCode;
-        }
+        return switch (keyCode) {
+            case KeyEvent.KEYCODE_BUTTON_A -> KeyEvent.KEYCODE_BUTTON_B;
+            case KeyEvent.KEYCODE_BUTTON_B -> KeyEvent.KEYCODE_BUTTON_A;
+            case KeyEvent.KEYCODE_BUTTON_X -> KeyEvent.KEYCODE_BUTTON_Y;
+            case KeyEvent.KEYCODE_BUTTON_Y -> KeyEvent.KEYCODE_BUTTON_X;
+            default -> keyCode;
+        };
     }
 
     private int filterAxes(GenericControllerContext context, float lsX, float lsY, float rsX,
@@ -1872,155 +1674,74 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         return true;
     }
 
-    private Vector2d convertRawStickAxisToPixelMovement(short stickX, short stickY) {
-        Vector2d vector = new Vector2d();
-        vector.initialize(stickX, stickY);
-        vector.scalarMultiply(1 / 32766.0f);
-        vector.scalarMultiply(4);
-        if (vector.getMagnitude() > 0) {
-            // Move faster as the stick is pressed further from center
-            vector.scalarMultiply(Math.pow(vector.getMagnitude(), 2));
-        }
-        return vector;
-    }
+    private void sendStickMouseInput(short stickX, short stickY, boolean scroll) {
+        // Keep the float rounding before and after acceleration. The one-pixel
+        // threshold applies to the accelerated vector, not to each axis.
+        float x = stickX * (1 / 32766.0f) * 4;
+        float y = stickY * (1 / 32766.0f) * 4;
+        double speed = Math.sqrt(Math.pow(x, 2) + Math.pow(y, 2));
+        if (speed == 0) return;
+        double acceleration = Math.pow(speed, 2);
+        x = (float) (x * acceleration);
+        y = (float) (y * acceleration);
+        if (Math.sqrt(Math.pow(x, 2) + Math.pow(y, 2)) < 1) return;
 
-    private void sendEmulatedMouseMove(short x, short y) {
-        Vector2d vector = convertRawStickAxisToPixelMovement(x, y);
-        if (vector.getMagnitude() >= 1) {
-            conn.sendMouseMove((short)vector.getX(), (short)-vector.getY());
-        }
-    }
-
-    private void sendEmulatedMouseScroll(short x, short y) {
-        Vector2d vector = convertRawStickAxisToPixelMovement(x, y);
-        if (vector.getMagnitude() >= 1) {
-            conn.sendMouseHighResScroll((short)vector.getY());
-            conn.sendMouseHighResHScroll((short)vector.getX());
+        if (scroll) {
+            conn.sendMouseHighResScroll((short) y);
+            conn.sendMouseHighResHScroll((short) x);
+        } else {
+            conn.sendMouseMove((short) x, (short) -y);
         }
     }
 
     @TargetApi(31)
-    private boolean hasDualAmplitudeControlledRumbleVibrators(VibratorManager vm) {
-        int[] vibratorIds = vm.getVibratorIds();
-
-        // There must be exactly 2 vibrators on this device
-        if (vibratorIds.length != 2) {
-            return false;
+    private static boolean hasRumbleVibrators(VibratorManager vm, int count) {
+        int[] ids = vm.getVibratorIds();
+        if (ids.length != count) return false;
+        for (int id : ids) {
+            if (!vm.getVibrator(id).hasAmplitudeControl()) return false;
         }
-
-        // Both vibrators must have amplitude control
-        for (int vid : vibratorIds) {
-            if (!vm.getVibrator(vid).hasAmplitudeControl()) {
-                return false;
-            }
-        }
-
         return true;
     }
 
-    // This must only be called if hasDualAmplitudeControlledRumbleVibrators() is true!
-    @TargetApi(31)
-    private void rumbleDualVibrators(VibratorManager vm, short lowFreqMotor, short highFreqMotor) {
-        // Normalize motor values to 0-255 amplitudes for VibrationManager
-        highFreqMotor = (short)((highFreqMotor >> 8) & 0xFF);
-        lowFreqMotor = (short)((lowFreqMotor >> 8) & 0xFF);
+    private static int amplitude(short motor) {
+        return (motor >> 8) & 0xff;
+    }
 
-        // If they're both zero, we can just call cancel().
-        if (lowFreqMotor == 0 && highFreqMotor == 0) {
+    @TargetApi(31)
+    private void rumbleVibrators(InputDeviceContext context) {
+        VibratorManager vm = context.vibratorManager;
+        int low = amplitude(context.lowFreqMotor);
+        int high = amplitude(context.highFreqMotor);
+        int left = context.quadVibrators ? amplitude(context.leftTriggerMotor) : 0;
+        int right = context.quadVibrators ? amplitude(context.rightTriggerMotor) : 0;
+        if ((low | high | left | right) == 0) {
             vm.cancel();
             return;
         }
 
-        // There's no documentation that states that vibrators for FF_RUMBLE input devices will
-        // always be enumerated in this order, but it seems consistent between Xbox Series X (USB),
-        // PS3 (USB), and PS4 (USB+BT) controllers on Android 12 Beta 3.
-        int[] vibratorIds = vm.getVibratorIds();
-        int[] vibratorAmplitudes = new int[] { highFreqMotor, lowFreqMotor };
-
+        // Xbox and PlayStation expose high/low in this order. The trigger
+        // order on four-motor devices follows FF_RUMBLE and is still assumed.
+        int[] ids = vm.getVibratorIds();
+        int[] values = context.quadVibrators ? new int[]{high, low, left, right} : new int[]{high, low};
         CombinedVibration.ParallelCombination combo = CombinedVibration.startParallel();
-
-        for (int i = 0; i < vibratorIds.length; i++) {
-            // It's illegal to create a VibrationEffect with an amplitude of 0.
-            // Simply excluding that vibrator from our ParallelCombination will turn it off.
-            if (vibratorAmplitudes[i] != 0) {
-                combo.addVibrator(vibratorIds[i], VibrationEffect.createOneShot(60000, vibratorAmplitudes[i]));
-            }
+        for (int i = 0; i < ids.length; i++) {
+            // Omit idle motors. Android rejects a one-shot with zero amplitude.
+            if (values[i] != 0) combo.addVibrator(ids[i], VibrationEffect.createOneShot(60000, values[i]));
         }
 
-        VibrationAttributes.Builder vibrationAttributes = new VibrationAttributes.Builder();
-
+        VibrationAttributes.Builder attributes = new VibrationAttributes.Builder();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            vibrationAttributes.setUsage(VibrationAttributes.USAGE_MEDIA);
+            attributes.setUsage(VibrationAttributes.USAGE_MEDIA);
         }
-
-        vm.vibrate(combo.combine(), vibrationAttributes.build());
-    }
-
-    @TargetApi(31)
-    private boolean hasQuadAmplitudeControlledRumbleVibrators(VibratorManager vm) {
-        int[] vibratorIds = vm.getVibratorIds();
-
-        // There must be exactly 4 vibrators on this device
-        if (vibratorIds.length != 4) {
-            return false;
-        }
-
-        // All vibrators must have amplitude control
-        for (int vid : vibratorIds) {
-            if (!vm.getVibrator(vid).hasAmplitudeControl()) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    // This must only be called if hasQuadAmplitudeControlledRumbleVibrators() is true!
-    @TargetApi(31)
-    private void rumbleQuadVibrators(VibratorManager vm, short lowFreqMotor, short highFreqMotor, short leftTrigger, short rightTrigger) {
-        // Normalize motor values to 0-255 amplitudes for VibrationManager
-        highFreqMotor = (short)((highFreqMotor >> 8) & 0xFF);
-        lowFreqMotor = (short)((lowFreqMotor >> 8) & 0xFF);
-        leftTrigger = (short)((leftTrigger >> 8) & 0xFF);
-        rightTrigger = (short)((rightTrigger >> 8) & 0xFF);
-
-        // If they're all zero, we can just call cancel().
-        if (lowFreqMotor == 0 && highFreqMotor == 0 && leftTrigger == 0 && rightTrigger == 0) {
-            vm.cancel();
-            return;
-        }
-
-        // This is a guess based upon the behavior of FF_RUMBLE, but untested due to lack of Linux
-        // support for trigger rumble!
-        int[] vibratorIds = vm.getVibratorIds();
-        int[] vibratorAmplitudes = new int[] { highFreqMotor, lowFreqMotor, leftTrigger, rightTrigger };
-
-        CombinedVibration.ParallelCombination combo = CombinedVibration.startParallel();
-
-        for (int i = 0; i < vibratorIds.length; i++) {
-            // It's illegal to create a VibrationEffect with an amplitude of 0.
-            // Simply excluding that vibrator from our ParallelCombination will turn it off.
-            if (vibratorAmplitudes[i] != 0) {
-                combo.addVibrator(vibratorIds[i], VibrationEffect.createOneShot(60000, vibratorAmplitudes[i]));
-            }
-        }
-
-        VibrationAttributes.Builder vibrationAttributes = new VibrationAttributes.Builder();
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            vibrationAttributes.setUsage(VibrationAttributes.USAGE_MEDIA);
-        }
-
-        vm.vibrate(combo.combine(), vibrationAttributes.build());
+        vm.vibrate(combo.combine(), attributes.build());
     }
 
     private void rumbleSingleVibrator(Vibrator vibrator, short lowFreqMotor, short highFreqMotor) {
         // Since we can only use a single amplitude value, compute the desired amplitude
         // by taking 80% of the big motor and 33% of the small motor, then capping to 255.
         // NB: This value is now 0-255 as required by VibrationEffect.
-        short lowFreqMotorMSB = (short)((lowFreqMotor >> 8) & 0xFF);
-        short highFreqMotorMSB = (short)((highFreqMotor >> 8) & 0xFF);
-        int simulatedAmplitude = Math.min(255, (int)((lowFreqMotorMSB * 0.80) + (highFreqMotorMSB * 0.33)));
+        int simulatedAmplitude = Math.min(255, (int)(amplitude(lowFreqMotor) * 0.80 + amplitude(highFreqMotor) * 0.33));
 
         if (simulatedAmplitude == 0) {
             // This case is easy - just cancel the current effect and get out.
@@ -2091,15 +1812,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 // Prefer the documented Android 12 rumble API which can handle dual vibrators on PS/Xbox controllers
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && deviceContext.vibratorManager != null) {
                     vibrated = true;
-                    if (deviceContext.quadVibrators) {
-                        rumbleQuadVibrators(deviceContext.vibratorManager,
-                                deviceContext.lowFreqMotor, deviceContext.highFreqMotor,
-                                deviceContext.leftTriggerMotor, deviceContext.rightTriggerMotor);
-                    }
-                    else {
-                        rumbleDualVibrators(deviceContext.vibratorManager,
-                                deviceContext.lowFreqMotor, deviceContext.highFreqMotor);
-                    }
+                    rumbleVibrators(deviceContext);
                 }
                 // On Shield devices, we can use their special API to rumble Shield controllers
                 else if (sceManager.rumble(deviceContext.inputDevice, deviceContext.lowFreqMotor, deviceContext.highFreqMotor)) {
@@ -2183,9 +1896,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                     deviceContext.rightTriggerMotor = rightTrigger;
 
                     if (deviceContext.quadVibrators) {
-                        rumbleQuadVibrators(deviceContext.vibratorManager,
-                                deviceContext.lowFreqMotor, deviceContext.highFreqMotor,
-                                deviceContext.leftTriggerMotor, deviceContext.rightTriggerMotor);
+                        rumbleVibrators(deviceContext);
                     }
                 }
             }
@@ -2376,32 +2087,41 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private static final int DIGITAL_LT = -3;
     private static final int DIGITAL_RT = -4;
 
-    private static int buttonFor(InputDeviceContext pad, int keyCode, int scanCode) {
-        boolean hat = pad.hatXAxisUsed && pad.hatYAxisUsed;
+    // Use the same protocol flags for controller arrival and key events.
+    // Suppress a directional key only when all of its axes are already active.
+    private static int standardButton(int keyCode, boolean hatX, boolean hatY) {
+        boolean hat = hatX && hatY;
         return switch (keyCode) {
             case KeyEvent.KEYCODE_BUTTON_MODE -> ControllerPacket.SPECIAL_BUTTON_FLAG;
             case KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MENU -> ControllerPacket.PLAY_FLAG;
             case KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BACK -> ControllerPacket.BACK_FLAG;
-            case KeyEvent.KEYCODE_DPAD_LEFT -> pad.hatXAxisUsed ? REMAP_CONSUME : ControllerPacket.LEFT_FLAG;
-            case KeyEvent.KEYCODE_DPAD_RIGHT -> pad.hatXAxisUsed ? REMAP_CONSUME : ControllerPacket.RIGHT_FLAG;
-            case KeyEvent.KEYCODE_DPAD_UP -> pad.hatYAxisUsed ? REMAP_CONSUME : ControllerPacket.UP_FLAG;
-            case KeyEvent.KEYCODE_DPAD_DOWN -> pad.hatYAxisUsed ? REMAP_CONSUME : ControllerPacket.DOWN_FLAG;
+            case KeyEvent.KEYCODE_DPAD_LEFT -> hatX ? REMAP_CONSUME : ControllerPacket.LEFT_FLAG;
+            case KeyEvent.KEYCODE_DPAD_RIGHT -> hatX ? REMAP_CONSUME : ControllerPacket.RIGHT_FLAG;
+            case KeyEvent.KEYCODE_DPAD_UP -> hatY ? REMAP_CONSUME : ControllerPacket.UP_FLAG;
+            case KeyEvent.KEYCODE_DPAD_DOWN -> hatY ? REMAP_CONSUME : ControllerPacket.DOWN_FLAG;
             case KeyEvent.KEYCODE_DPAD_UP_LEFT -> hat ? REMAP_CONSUME : ControllerPacket.UP_FLAG | ControllerPacket.LEFT_FLAG;
             case KeyEvent.KEYCODE_DPAD_UP_RIGHT -> hat ? REMAP_CONSUME : ControllerPacket.UP_FLAG | ControllerPacket.RIGHT_FLAG;
             case KeyEvent.KEYCODE_DPAD_DOWN_LEFT -> hat ? REMAP_CONSUME : ControllerPacket.DOWN_FLAG | ControllerPacket.LEFT_FLAG;
             case KeyEvent.KEYCODE_DPAD_DOWN_RIGHT -> hat ? REMAP_CONSUME : ControllerPacket.DOWN_FLAG | ControllerPacket.RIGHT_FLAG;
-            case KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> ControllerPacket.A_FLAG;
+            case KeyEvent.KEYCODE_BUTTON_A -> ControllerPacket.A_FLAG;
             case KeyEvent.KEYCODE_BUTTON_B -> ControllerPacket.B_FLAG;
             case KeyEvent.KEYCODE_BUTTON_X -> ControllerPacket.X_FLAG;
             case KeyEvent.KEYCODE_BUTTON_Y -> ControllerPacket.Y_FLAG;
             case KeyEvent.KEYCODE_BUTTON_L1 -> ControllerPacket.LB_FLAG;
             case KeyEvent.KEYCODE_BUTTON_R1 -> ControllerPacket.RB_FLAG;
-            case KeyEvent.KEYCODE_BUTTON_L2 -> pad.leftTriggerAxisUsed ? REMAP_CONSUME : DIGITAL_LT;
-            case KeyEvent.KEYCODE_BUTTON_R2 -> pad.rightTriggerAxisUsed ? REMAP_CONSUME : DIGITAL_RT;
             case KeyEvent.KEYCODE_BUTTON_THUMBL -> ControllerPacket.LS_CLK_FLAG;
             case KeyEvent.KEYCODE_BUTTON_THUMBR -> ControllerPacket.RS_CLK_FLAG;
-            case KeyEvent.KEYCODE_MEDIA_RECORD -> ControllerPacket.MISC_FLAG;
-            case KeyEvent.KEYCODE_BUTTON_1 -> ControllerPacket.TOUCHPAD_FLAG;
+            case KeyEvent.KEYCODE_MEDIA_RECORD -> ControllerPacket.MISC_FLAG; // Xbox Share
+            case KeyEvent.KEYCODE_BUTTON_1 -> ControllerPacket.TOUCHPAD_FLAG; // DualShock/DualSense clickpad
+            default -> REMAP_IGNORE;
+        };
+    }
+
+    private static int buttonFor(InputDeviceContext pad, int keyCode, int scanCode) {
+        return switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_CENTER -> ControllerPacket.A_FLAG;
+            case KeyEvent.KEYCODE_BUTTON_L2 -> pad.leftTriggerAxisUsed ? REMAP_CONSUME : DIGITAL_LT;
+            case KeyEvent.KEYCODE_BUTTON_R2 -> pad.rightTriggerAxisUsed ? REMAP_CONSUME : DIGITAL_RT;
             // Unmapped evdev BTN_TRIGGER_HAPPY5 through BTN_TRIGGER_HAPPY8.
             case KeyEvent.KEYCODE_UNKNOWN -> pad.hasPaddles ? switch (scanCode) {
                 case 0x2c4 -> ControllerPacket.PADDLE1_FLAG;
@@ -2410,7 +2130,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 case 0x2c7 -> ControllerPacket.PADDLE4_FLAG;
                 default -> REMAP_IGNORE;
             } : REMAP_IGNORE;
-            default -> REMAP_IGNORE;
+            default -> standardButton(keyCode, pad.hatXAxisUsed, pad.hatYAxisUsed);
         };
     }
 
@@ -2662,16 +2382,16 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 nextMouseTick = SystemClock.uptimeMillis() + mouseEmulationReportPeriod;
                 // Send mouse events from analog sticks
                 if (prefConfig.analogStickForScrolling == PreferenceConfiguration.AnalogStickForScrolling.RIGHT) {
-                    sendEmulatedMouseMove(leftStickX, leftStickY);
-                    sendEmulatedMouseScroll(rightStickX, rightStickY);
+                    sendStickMouseInput(leftStickX, leftStickY, false);
+                    sendStickMouseInput(rightStickX, rightStickY, true);
                 }
                 else if (prefConfig.analogStickForScrolling == PreferenceConfiguration.AnalogStickForScrolling.LEFT) {
-                    sendEmulatedMouseMove(rightStickX, rightStickY);
-                    sendEmulatedMouseScroll(leftStickX, leftStickY);
+                    sendStickMouseInput(rightStickX, rightStickY, false);
+                    sendStickMouseInput(leftStickX, leftStickY, true);
                 }
                 else {
-                    sendEmulatedMouseMove(leftStickX, leftStickY);
-                    sendEmulatedMouseMove(rightStickX, rightStickY);
+                    sendStickMouseInput(leftStickX, leftStickY, false);
+                    sendStickMouseInput(rightStickX, rightStickY, false);
                 }
 
                 scheduleMouseEmulation();
@@ -2904,9 +2624,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             }
 
             int supportedButtonFlags = 0;
-            for (Map.Entry<Integer, Integer> entry : ANDROID_TO_LI_BUTTON_MAP.entrySet()) {
-                if (inputDevice.hasKeys(entry.getKey())[0]) {
-                    supportedButtonFlags |= entry.getValue();
+            for (int key : GAMEPAD_BUTTON_KEYS) {
+                if (inputDevice.hasKeys(key)[0]) {
+                    supportedButtonFlags |= standardButton(key, false, false);
                 }
             }
 
@@ -2970,7 +2690,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             byte reportedType;
             if (type != MoonBridge.LI_CTYPE_PS && sensorManager != null) {
                 // Override the detected controller type if we're emulating motion sensors on an Xbox controller
-                Toast.makeText(activityContext, activityContext.getResources().getText(R.string.toast_controller_type_changed), Toast.LENGTH_LONG).show();
+                Toast.makeText(activityContext, ClientText.get(activityContext, R.array.toast_controller_type_changed), Toast.LENGTH_LONG).show();
                 reportedType = MoonBridge.LI_CTYPE_UNKNOWN;
 
                 // Remember that we should enable the clickpad emulation combo (Select+LB) for this device

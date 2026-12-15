@@ -371,7 +371,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         // Warn the user if they're on a metered connection
         ConnectivityManager connMgr = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
         if (connMgr.isActiveNetworkMetered()) {
-            displayTransientMessage(getResources().getString(R.string.conn_metered));
+            displayTransientMessage(ClientText.get(Game.this, R.array.conn_metered));
         }
 
         if (!prepareSession(false)) return;
@@ -491,8 +491,8 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         decoderRenderer.setLocalUpdateTarget(streamView);
 
         if (!decoderRenderer.isAvcSupported()) {
-            showStreamError(next, getString(R.string.conn_error_title),
-                    getString(R.string.video_decoder_init_failed), 0);
+            showStreamError(next, ClientText.get(Game.this, R.array.conn_error_title),
+                    ClientText.get(Game.this, R.array.video_decoder_init_failed), 0);
             return false;
         }
 
@@ -1133,13 +1133,13 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                 int averageDecoderLat = finalDecoder.getAverageDecoderLatency();
                 String message = null;
                 if (averageEndToEndLat > 0) {
-                    message = getResources().getString(R.string.conn_client_latency)+" "+averageEndToEndLat+" ms";
+                    message = ClientText.get(Game.this, R.array.conn_client_latency)+" "+averageEndToEndLat+" ms";
                     if (averageDecoderLat > 0) {
-                        message += " ("+getResources().getString(R.string.conn_client_latency_hw)+" "+averageDecoderLat+" ms)";
+                        message += " ("+ClientText.get(Game.this, R.array.conn_client_latency_hw)+" "+averageDecoderLat+" ms)";
                     }
                 }
                 else if (averageDecoderLat > 0) {
-                    message = getResources().getString(R.string.conn_hardware_latency)+" "+averageDecoderLat+" ms";
+                    message = ClientText.get(Game.this, R.array.conn_hardware_latency)+" "+averageDecoderLat+" ms";
                 }
 
                 // Add the video codec to the post-stream toast
@@ -1735,9 +1735,6 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         }
     }
 
-    // Lint flags AndroidX's internal bridge annotation here. This overrides the public
-    // Android Activity callback and delegates unhandled keys through its normal dispatcher.
-    @SuppressLint("RestrictedApi")
     private static boolean physicalKeyboard(KeyEvent event) {
         InputDevice device = event.getDevice();
         return event.isFromSource(InputDevice.SOURCE_KEYBOARD) && device != null && !device.isVirtual()
@@ -1797,6 +1794,9 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         }
     }
 
+    // AndroidX marks the bridge as restricted. Delegate unhandled keys
+    // through the public Activity callback so normal dispatch still runs.
+    @SuppressLint("RestrictedApi")
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (dispatchPhysicalKeyboard(event)) return true;
@@ -2899,13 +2899,13 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
             String error = null;
             try {
                 switch (connection.host().quitAppIfRunning(appId, 30_000)) {
-                    case APP_CHANGED: error = getString(R.string.ui_running_app_changed); break;
-                    case FAILED: error = getString(R.string.applist_quit_fail); break;
+                    case APP_CHANGED: error = ClientText.get(Game.this, R.array.ui_running_app_changed); break;
+                    case FAILED: error = ClientText.get(Game.this, R.array.applist_quit_fail); break;
                     case QUIT: break;
                 }
             } catch (IOException | org.xmlpull.v1.XmlPullParserException e) {
                 error = e.getLocalizedMessage();
-                if (error == null) error = getString(R.string.applist_quit_fail);
+                if (error == null) error = ClientText.get(Game.this, R.array.applist_quit_fail);
             }
             String result = error;
             current.dispatch(() -> finishRemoteQuit(current, result));
@@ -2930,11 +2930,11 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         // Only an established connection needs an explicit stop.
         LimeLog.severe(stage + " failed: " + errorCode);
         String message = session.lastMessage != null ? session.lastMessage :
-                getString(R.string.conn_error_msg) + " " + stage + " (error " + errorCode + ")";
+                ClientText.get(Game.this, R.array.conn_error_msg) + " " + stage + " (error " + errorCode + ")";
         if (stage.contains("video") && streamView.getHolder().getSurface().isValid()) {
-            message += "\n\n" + getString(R.string.video_decoder_init_failed);
+            message += "\n\n" + ClientText.get(Game.this, R.array.video_decoder_init_failed);
         }
-        showStreamError(session, getString(R.string.conn_error_title), message, portFlags);
+        showStreamError(session, ClientText.get(Game.this, R.array.conn_error_title), message, portFlags);
     }
 
     private void onConnectionTerminated(StreamAttempt session, int errorCode) {
@@ -2950,33 +2950,33 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     private void showConnectionTermination(StreamAttempt session, int errorCode, String quitError) {
         if (errorCode == MoonBridge.ML_ERROR_GRACEFUL_TERMINATION) {
             if (quitError == null) leaveStream();
-            else showStreamError(session, getString(R.string.conn_terminated_title), quitError, 0);
+            else showStreamError(session, ClientText.get(Game.this, R.array.conn_terminated_title), quitError, 0);
             return;
         }
 
         String message;
         switch (errorCode) {
             case MoonBridge.ML_ERROR_NO_VIDEO_TRAFFIC:
-                message = getString(R.string.no_video_received_error);
+                message = ClientText.get(Game.this, R.array.no_video_received_error);
                 break;
             case MoonBridge.ML_ERROR_NO_VIDEO_FRAME:
-                message = getString(R.string.no_frame_received_error);
+                message = ClientText.get(Game.this, R.array.no_frame_received_error);
                 break;
             case MoonBridge.ML_ERROR_UNEXPECTED_EARLY_TERMINATION:
             case MoonBridge.ML_ERROR_PROTECTED_CONTENT:
-                message = getString(R.string.early_termination_error);
+                message = ClientText.get(Game.this, R.array.early_termination_error);
                 break;
             case MoonBridge.ML_ERROR_FRAME_CONVERSION:
-                message = getString(R.string.frame_conversion_error);
+                message = ClientText.get(Game.this, R.array.frame_conversion_error);
                 break;
             default:
                 String code = Math.abs(errorCode) > 1000 ?
                         Integer.toHexString(errorCode) : Integer.toString(errorCode);
-                message = getString(R.string.conn_terminated_msg) + "\n\n" +
-                        getString(R.string.error_code_prefix) + " " + code;
+                message = ClientText.get(Game.this, R.array.conn_terminated_msg) + "\n\n" +
+                        ClientText.get(Game.this, R.array.error_code_prefix) + " " + code;
         }
         if (quitError != null) message = quitError + "\n\n" + message;
-        showStreamError(session, getString(R.string.conn_terminated_title), message,
+        showStreamError(session, ClientText.get(Game.this, R.array.conn_terminated_title), message,
                 MoonBridge.getPortFlagsFromTerminationErrorCode(errorCode));
     }
 
@@ -2986,7 +2986,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         showingStreamError = true;
         int revision = ++streamErrorRevision;
         if (portFlags != 0) {
-            message += "\n\n" + getString(R.string.check_ports_msg) + "\n" +
+            message += "\n\n" + ClientText.get(Game.this, R.array.check_ports_msg) + "\n" +
                     MoonBridge.stringifyPortFlags(portFlags, "\n");
             String portMessage = message;
             new Thread(() -> {
@@ -2994,7 +2994,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                 if (result != MoonBridge.ML_TEST_RESULT_INCONCLUSIVE && result != 0) {
                     runOnUiThread(() -> {
                         if (showingStreamError && revision == streamErrorRevision && !isFinishing()) {
-                            overlay.showError(title, portMessage + "\n\n" + getString(R.string.nettest_text_blocked));
+                            overlay.showError(title, portMessage + "\n\n" + ClientText.get(Game.this, R.array.nettest_text_blocked));
                         }
                     });
                 }
@@ -3025,10 +3025,10 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                 connection.updateSuperScreen(config, size.x, size.y);
                 SuperScreenSettings.save(this, superScreenUuid, config);
                 int nextFps = config.streamFps(globalStreamFps);
-                result = nextFps == prefConfig.fps ? getString(R.string.super_screen_applied) :
-                        getString(R.string.super_screen_reconnect_fps, nextFps);
+                result = nextFps == prefConfig.fps ? ClientText.get(Game.this, R.array.super_screen_applied) :
+                        ClientText.get(Game.this, R.array.super_screen_reconnect_fps, nextFps);
             } catch (IOException | org.xmlpull.v1.XmlPullParserException | IllegalArgumentException e) {
-                result = getString(R.string.super_screen_failure, e.getLocalizedMessage());
+                result = ClientText.get(Game.this, R.array.super_screen_failure, e.getLocalizedMessage());
             }
             String message = result;
             runOnUiThread(() -> {
@@ -3134,8 +3134,8 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         try {
             session.connection.setSuperScreenLaunchConfig(launchSuperScreen, desktopSize.x, desktopSize.y);
         } catch (IllegalArgumentException e) {
-            showStreamError(session, getString(R.string.conn_error_title),
-                    getString(R.string.super_screen_failure, e.getMessage()), 0);
+            showStreamError(session, ClientText.get(Game.this, R.array.conn_error_title),
+                    ClientText.get(Game.this, R.array.super_screen_failure, e.getMessage()), 0);
             return;
         }
         session.nativeStartIssued = true;
@@ -3388,8 +3388,8 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         StreamAttempt session = attempt;
         if (session != null && session.startRequested) {
             session.decoder.prepareForStop();
-            showStreamError(session, getString(R.string.conn_terminated_title),
-                    getString(R.string.conn_terminated_msg), 0);
+            showStreamError(session, ClientText.get(Game.this, R.array.conn_terminated_title),
+                    ClientText.get(Game.this, R.array.conn_terminated_msg), 0);
         }
     }
 

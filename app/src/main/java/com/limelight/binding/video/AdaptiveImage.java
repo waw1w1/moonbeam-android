@@ -42,15 +42,17 @@ final class AdaptiveImage {
     }
 
     final Region[] regions;
-    final boolean cachePatterns;
+    final boolean hdr, cachePatterns, reusable;
 
     AdaptiveImage(AdaptiveUpdate update, AdaptiveImage reference, int width, int height)
             throws DataFormatException {
+        hdr = update.hdr;
+        if (reference != null && reference.hdr != hdr) throw new DataFormatException("colour mode");
         ByteBuffer body = update.body();
         regions = new Region[update.rectCount];
         int budget = 16384, patterns = 0;
-        boolean referenced = update.foreground;
-        int maxOp = update.patternReferences ? 7 : update.version == 3 ? 5 : 4;
+        boolean referenced = update.foreground, bitmaps = false;
+        int maxOp = update.patternReferences ? 7 : update.version >= 3 ? 5 : 4;
         for (int i = 0; i < regions.length; i++) {
             if (body.remaining() < 9) throw new DataFormatException("region prefix");
             int x = body.getChar(), y = body.getChar(), w = body.getChar(), h = body.getChar();
@@ -64,8 +66,10 @@ final class AdaptiveImage {
                     throw new DataFormatException("overlap");
             }
             if (op == 1) {
-                if (body.remaining() < 3) throw new DataFormatException("fill");
-                int color = 0xff000000 | (body.getChar() << 8) | (body.get() & 255);
+                if (body.remaining() < (hdr ? 4 : 3)) throw new DataFormatException("fill");
+                int color = hdr ? Integer.reverseBytes(body.getInt()) :
+                        0xff000000 | (body.getChar() << 8) | (body.get() & 255);
+                if (hdr && color >>> 30 != 3) throw new DataFormatException("fill alpha");
                 regions[i] = new Region(x, y, w, h, color, null);
                 continue;
             }
@@ -84,6 +88,7 @@ final class AdaptiveImage {
                 referenced = true;
             }
 
+            if (op < 5) bitmaps = true;
             int sourceW = w, sourceH = h;
             if (op >= 5) {
                 if (++patterns > 32) throw new DataFormatException("pattern count");
@@ -111,19 +116,23 @@ final class AdaptiveImage {
                 if (body.remaining() < sourcePixels * 4) throw new DataFormatException("bitmap");
                 pixels = new int[sourcePixels];
                 for (int j = 0; j < pixels.length; j++) {
-                    int argb = Integer.rotateRight(body.getInt(), 8);
-                    if (op == 4) argb = addBytes(previous.pixels[j], argb);
+                    // Keep PQ samples packed as R10G10B10A2. Deltas operate on
+                    // four independent bytes, even across a 10-bit channel boundary.
+                    int pixel = hdr ? Integer.reverseBytes(body.getInt()) : Integer.rotateRight(body.getInt(), 8);
+                    if (op == 4) pixel = addBytes(previous.pixels[j], pixel);
                     if (op == 7) {
                         int prediction = previous.predict(x + j % sourceW, y + j / sourceW);
-                        argb = addBytes(prediction, argb);
+                        pixel = addBytes(prediction, pixel);
                     }
-                    if (argb != 0 && (argb >>> 24) != 255) throw new DataFormatException("alpha");
-                    pixels[j] = argb;
+                    if (pixel != 0 && (hdr ? pixel >>> 30 != 3 : pixel >>> 24 != 255))
+                        throw new DataFormatException("alpha");
+                    pixels[j] = pixel;
                 }
             }
             regions[i] = new Region(x, y, w, h, 0, pixels, op >= 5 ? sourceW : 0);
         }
         cachePatterns = update.patternReferences && patterns != 0;
+        reusable = bitmaps || cachePatterns;
         if (body.hasRemaining() || referenced != (update.reference != 0))
             throw new DataFormatException("trailing data or unused reference");
     }

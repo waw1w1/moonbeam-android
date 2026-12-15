@@ -1,5 +1,6 @@
 package com.limelight.ui.focus
 
+import android.view.KeyEvent
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -45,7 +46,25 @@ enum class LensKind {
 }
 
 /** Directions and commands every screen understands, whatever the input device. */
-enum class Nav { Left, Right, Up, Down, Confirm, Back, Prev, Next, Menu }
+enum class Nav {
+    Left, Right, Up, Down, Confirm, Back, Prev, Next, Menu;
+
+    internal val isDirection get() = this == Left || this == Right || this == Up || this == Down
+
+    companion object {
+        // System Back, Tab and page keys have different owners on each screen.
+        internal fun fromKeyCode(code: Int): Nav? = when (code) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> Left
+            KeyEvent.KEYCODE_DPAD_RIGHT -> Right
+            KeyEvent.KEYCODE_DPAD_UP -> Up
+            KeyEvent.KEYCODE_DPAD_DOWN -> Down
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_SPACE -> Confirm
+            KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_B -> Back
+            else -> null
+        }
+    }
+}
 
 @Stable
 class FocusNode internal constructor(val key: Any) {

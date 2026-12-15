@@ -56,7 +56,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -68,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.preferences.StreamSettings
 import com.limelight.ui.focus.FocusHub
 import com.limelight.ui.focus.FocusLens
@@ -87,12 +87,12 @@ internal const val SettingsScope = "settings"
 internal const val EditorScope = "settings-editor"
 
 private enum class SettingsGroup(val title: Int, vararg val sections: Int) {
-    Video(R.string.settings_group_video, R.string.category_basic_settings),
-    Audio(R.string.settings_group_audio, R.string.category_audio_settings),
-    Controls(R.string.settings_group_controls, R.string.category_input_settings),
-    Controllers(R.string.settings_group_controllers, R.string.category_gamepad_settings, R.string.category_on_screen_controls_settings),
-    Host(R.string.settings_group_host, R.string.category_host_settings),
-    Interface(R.string.settings_group_interface, R.string.category_ui_settings, R.string.settings_stream_shortcuts, R.string.category_advanced_settings),
+    Video(R.array.settings_group_video, R.array.category_basic_settings),
+    Audio(R.array.settings_group_audio, R.array.category_audio_settings),
+    Controls(R.array.settings_group_controls, R.array.category_input_settings),
+    Controllers(R.array.settings_group_controllers, R.array.category_gamepad_settings, R.array.category_on_screen_controls_settings),
+    Host(R.array.settings_group_host, R.array.category_host_settings),
+    Interface(R.array.settings_group_interface, R.array.category_ui_settings, R.array.settings_stream_shortcuts, R.array.category_advanced_settings),
 }
 
 private data class Prompt(val title: Int, val message: Int, val accept: Int, val commit: () -> Unit)
@@ -156,8 +156,8 @@ internal fun SettingsScreen(
         if (entry.key == "list_languages") activity.applyLanguageChange()
     }
 
-    val sections = group.sections.map { stringResource(it) }
-    val formatSection = stringResource(R.string.settings_video_format)
+    val sections = group.sections.map { clientText(it) }
+    val formatSection = clientText(R.array.settings_video_format)
     val filtered = if (query.isBlank()) entries.filter {
         if (it.key in AdvancedVideoKeys) group == SettingsGroup.Video else it.category in sections
     } else {
@@ -193,8 +193,8 @@ internal fun SettingsScreen(
             ) {
                 val pending = prompt
                 if (pending != null) {
-                        SettingsPrompt(hub, stringResource(pending.title), stringResource(pending.message),
-                            stringResource(pending.accept), ::back) {
+                        SettingsPrompt(hub, clientText(pending.title), clientText(pending.message),
+                            clientText(pending.accept), ::back) {
                             prompt = null
                             pending.commit()
                         }
@@ -220,10 +220,10 @@ internal fun SettingsScreen(
                             stopEditing()
                             when (entry.kind) {
                                 SettingKind.TOGGLE -> commit(entry, (!catalog.value(entry.key).toBoolean()).toString())
-                                SettingKind.ACTION -> prompt = Prompt(R.string.dialog_title_reset_osc,
-                                    R.string.dialog_text_reset_osc, R.string.settings_reset) {
+                                SettingKind.ACTION -> prompt = Prompt(R.array.dialog_title_reset_osc,
+                                    R.array.dialog_text_reset_osc, R.array.settings_reset) {
                                     catalog.resetControllerLayout()
-                                    Toast.makeText(activity, R.string.toast_reset_osc_success, Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(activity, activity.clientText(R.array.toast_reset_osc_success), Toast.LENGTH_SHORT).show()
                                 }
                                 else -> if (entry.key != "list_languages" || !activity.openSystemLanguageSettings()) {
                                     editorKey = entry.key.takeUnless { it == editorKey }
@@ -246,9 +246,9 @@ internal fun SettingsScreen(
                                 if (!wide) {
                                     GroupButtons(hub, group, query.isBlank(), fillWidth = false, select)
                                 }
-                                val heading = if (query.isBlank()) stringResource(group.title) else stringResource(R.string.settings_results)
+                                val heading = if (query.isBlank()) clientText(group.title) else clientText(R.array.settings_results)
                                 BasicText(heading, Modifier.padding(start = 8.dp, top = 8.dp).semantics { heading() }, style = Type.Title.copy(color = Palette.PaperInk))
-                                if (filtered.isEmpty()) BasicText(stringResource(R.string.settings_no_results), Modifier.padding(8.dp), style = Type.Body.copy(color = Palette.PaperSecondary))
+                                if (filtered.isEmpty()) BasicText(clientText(R.array.settings_no_results), Modifier.padding(8.dp), style = Type.Body.copy(color = Palette.PaperSecondary))
                                 for ((section, settings) in groups) {
                                     if (groups.size > 1) BasicText(section, Modifier.padding(start = 8.dp, top = 8.dp).semantics { heading() }, style = Type.Small.copy(color = Palette.PaperSecondary))
                                     settings.forEach { entry -> key(entry.key) {
@@ -262,8 +262,8 @@ internal fun SettingsScreen(
                                                 exit = shrinkVertically(motion.water(390), shrinkTowards = Alignment.Top) + fadeOut(motion.water(170))) {
                                                 SettingsEditor(hub, entry, value, showEditor) { next ->
                                                     if (entry.options.any { it.value == next && it.native } && next != value) {
-                                                        val title = if (entry.key == "list_fps") R.string.title_native_fps_dialog else R.string.title_native_res_dialog
-                                                        prompt = Prompt(title, R.string.text_native_res_dialog, R.string.ui_save) { commit(entry, next) }
+                                                        val title = if (entry.key == "list_fps") R.array.title_native_fps_dialog else R.array.title_native_res_dialog
+                                                        prompt = Prompt(title, R.array.text_native_res_dialog, R.array.ui_save) { commit(entry, next) }
                                                     } else commit(entry, next)
                                                 }
                                             }
@@ -287,18 +287,18 @@ private fun SettingsHeader(hub: FocusHub, query: String, onQuery: (String) -> Un
 ) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        val backLabel = stringResource(R.string.ui_back)
-        val clearLabel = stringResource(R.string.settings_clear_search)
+        val backLabel = clientText(R.array.ui_back)
+        val clearLabel = clientText(R.array.settings_clear_search)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).settingsGlass(24.dp).semantics { contentDescription = backLabel }
                 .focusTarget(hub, "settings:back", SettingsScope, radius = 24.dp, onActivate = onBack),
                 contentAlignment = Alignment.Center) {
                 LineIcon(Icon.ChevronLeft, color = Palette.PaperInk)
             }
-            BasicText(stringResource(R.string.ui_settings), Modifier.padding(start = 8.dp).semantics { heading() }, style = Type.Title.copy(color = Palette.PaperInk))
+            BasicText(clientText(R.string.ui_settings), Modifier.padding(start = 8.dp).semantics { heading() }, style = Type.Title.copy(color = Palette.PaperInk))
         }
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GlassTextField(hub, "settings:search", SettingsScope, query, onQuery, stringResource(R.string.settings_search),
+            GlassTextField(hub, "settings:search", SettingsScope, query, onQuery, clientText(R.array.settings_search),
                 modifier = Modifier.weight(1f), light = true, onEditing = onEditing, onDone = onSearchDone)
             if (query.isNotEmpty()) Box(Modifier.size(48.dp)
                 .semantics { contentDescription = clearLabel }
@@ -340,7 +340,7 @@ private fun GroupButtons(
                     }) { onSelect(item) }
                     .semantics { this.selected = selected }.padding(horizontal = 16.dp, vertical = 10.dp),
                     contentAlignment = Alignment.CenterStart) {
-                    BasicText(stringResource(item.title), style = Type.Label.copy(color =
+                    BasicText(clientText(item.title), style = Type.Label.copy(color =
                         if (selected) Palette.PaperInk else Palette.PaperSecondary))
                 }
             }
@@ -354,10 +354,10 @@ private fun GroupButtons(
 private fun SettingCard(hub: FocusHub, entry: SettingEntry, value: String, label: String?, enabled: Boolean,
     onAdjust: ((Int) -> Boolean)?, expanded: Boolean, onClick: () -> Unit,
 ) {
-    val timing = stringResource(when {
-        entry.key in ImmediateKeys -> R.string.settings_timing_live
-        entry.key in InterfaceKeys -> R.string.settings_timing_local
-        else -> R.string.settings_timing_connect
+    val timing = clientText(when {
+        entry.key in ImmediateKeys -> R.array.settings_timing_live
+        entry.key in InterfaceKeys -> R.array.settings_timing_local
+        else -> R.array.settings_timing_connect
     })
     val checked = value.toBoolean()
     val readout = when (entry.kind) {

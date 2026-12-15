@@ -33,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -43,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.ui.focus.FocusHub
 import com.limelight.ui.focus.focusTarget
 import com.limelight.ui.glass.Icon
@@ -119,7 +119,7 @@ internal fun SettingsEditor(hub: FocusHub, entry: SettingEntry, current: String,
             val initial = current.toIntOrNull() ?: entry.min
             var draft by rememberSaveable(entry.key, initial) { mutableIntStateOf(initial.coerceIn(entry.min, entry.max)) }
             RangeEditor(hub, entry, draft, enabled) { draft = it }
-            val save = stringResource(R.string.ui_save)
+            val save = clientText(R.array.ui_save)
             SettingsRow(hub, "editor:${entry.key}:save", EditorScope, save, enabled = enabled, onClick = { onSave(draft.toString()) })
         }
     }
@@ -136,7 +136,7 @@ internal fun SettingsPrompt(hub: FocusHub, title: String, message: String, accep
 @Composable
 private fun EditorLayout(hub: FocusHub, title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val back = stringResource(R.string.ui_back)
+        val back = clientText(R.array.ui_back)
         Row(Modifier.fillMaxWidth().settingsGlass(26.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.heightIn(min = 48.dp)
@@ -202,4 +202,4 @@ internal fun settingRangeValue(entry: SettingEntry, value: Int): String {
 }
 
 @Composable
-internal fun bitrateUsage(kbps: Int): String = stringResource(R.string.settings_bitrate_usage, number(kbps * 0.00045))
+internal fun bitrateUsage(kbps: Int): String = clientText(R.array.settings_bitrate_usage, number(kbps * 0.00045))

@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Vibrator
 import android.preference.PreferenceManager
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.binding.input.virtual_controller.VirtualControllerConfigurationLoader
 import com.limelight.preferences.PreferenceConfiguration
 import org.xmlpull.v1.XmlPullParser
@@ -55,7 +56,7 @@ class SettingsCatalog(private val activity: Activity) {
                 in hiddenKeys -> null
                 RESOLUTION -> entry.copy(options = displayChoices.resolutions(entry.options, value(entry)))
                 FRAME_RATE -> frameRateEntry(unlocked = value(UNLOCK_FPS).toBoolean())
-                HDR -> if (hdrDisabled) entry.copy(enabled = false, summary = activity.getString(R.string.settings_hdr_firmware)) else entry
+                HDR -> if (hdrDisabled) entry.copy(enabled = false, summary = activity.clientText(R.array.settings_hdr_firmware)) else entry
                 else -> entry
             }
         }.also { cachedEntries = it }
@@ -135,7 +136,7 @@ class SettingsCatalog(private val activity: Activity) {
         val pm = activity.packageManager
         val version = Build.VERSION.SDK_INT
         if (!pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
-            definitions.filter { it.category == activity.getString(R.string.category_on_screen_controls_settings) }
+            definitions.filter { it.category == activity.clientText(R.array.category_on_screen_controls_settings) }
                 .forEach { add(it.key) }
         }
         if (version < Build.VERSION_CODES.O || pm.hasSystemFeature("com.nvidia.feature.shield")) {
@@ -184,7 +185,7 @@ class SettingsCatalog(private val activity: Activity) {
                 }
                 val key = if (kind == SettingKind.ACTION) "reset_osc_layout" else xml.text("key")
                 val options = if (kind == SettingKind.CHOICE) {
-                    val names = activity.resources.getStringArray(xml.getAttributeResourceValue(ANDROID_NS, "entries", 0))
+                    val names = xml.choiceLabels()
                     val values = activity.resources.getStringArray(xml.getAttributeResourceValue(ANDROID_NS, "entryValues", 0))
                     values.zip(names, ::SettingChoice)
                 } else emptyList()
@@ -212,11 +213,11 @@ class SettingsCatalog(private val activity: Activity) {
                 ))
             }
         }
-        val category = activity.getString(R.string.settings_stream_shortcuts)
+        val category = activity.clientText(R.array.settings_stream_shortcuts)
         add(SettingEntry(
             key = "stream_key_open",
-            title = activity.getString(R.string.settings_keyboard_shortcut),
-            summary = activity.getString(R.string.settings_stream_shortcut_summary),
+            title = activity.clientText(R.array.settings_keyboard_shortcut),
+            summary = activity.clientText(R.array.settings_stream_shortcut_summary),
             kind = SettingKind.CHOICE,
             options = listOf(SettingChoice("m", "Ctrl + Alt + Shift + M"), SettingChoice("f8", "F8")),
             category = category,
@@ -224,8 +225,8 @@ class SettingsCatalog(private val activity: Activity) {
         ))
         add(SettingEntry(
             key = "stream_pad_open",
-            title = activity.getString(R.string.settings_controller_shortcut),
-            summary = activity.getString(R.string.settings_stream_shortcut_summary),
+            title = activity.clientText(R.array.settings_controller_shortcut),
+            summary = activity.clientText(R.array.settings_stream_shortcut_summary),
             kind = SettingKind.CHOICE,
             options = listOf(SettingChoice("lb_rb_back", "LB + RB + Back"), SettingChoice("lb_rb_start", "LB + RB + Start")),
             category = category,
@@ -233,9 +234,21 @@ class SettingsCatalog(private val activity: Activity) {
         ))
     }
 
+    private fun XmlResourceParser.choiceLabels(): List<String> {
+        val labels = activity.resources.obtainTypedArray(getAttributeResourceValue(ANDROID_NS, "entries", 0))
+        try {
+            return List(labels.length()) { i ->
+                val id = labels.getResourceId(i, 0)
+                if (id == 0) labels.getString(i).orEmpty() else activity.clientText(id)
+            }
+        } finally {
+            labels.recycle()
+        }
+    }
+
     private fun XmlResourceParser.text(name: String): String {
         val resource = getAttributeResourceValue(ANDROID_NS, name, 0)
-        return if (resource != 0) activity.getString(resource) else getAttributeValue(ANDROID_NS, name).orEmpty()
+        return if (resource != 0) activity.clientText(resource) else getAttributeValue(ANDROID_NS, name).orEmpty()
     }
 
     private companion object {

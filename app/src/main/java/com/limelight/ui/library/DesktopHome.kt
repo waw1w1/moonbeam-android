@@ -42,12 +42,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.limelight.Game
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.ui.data.AppsState
 import com.limelight.ui.data.HostState
 import com.limelight.ui.data.PairStep
@@ -106,14 +106,14 @@ internal fun DesktopHome(model: LibraryModel, actions: LibraryActions, tvPadding
     val pair = host?.let { model.pairingStep(it.uuid) }
     val waking = host?.let { model.wakeState(it.uuid) }
     val action = when {
-        launch != null -> R.string.ui_add_working
-        host == null -> R.string.ui_add_host
+        launch != null -> R.array.ui_add_working
+        host == null -> R.array.ui_add_host
         pair == PairStep.Connecting || pair is PairStep.ShowPin -> android.R.string.cancel
-        host.state == HostState.Offline -> waking?.labelRes ?: if (host.canWake) R.string.ui_act_wake else R.string.ui_host_offline
-        host.state == HostState.Unknown -> R.string.ui_host_connecting
-        !host.paired -> R.string.ui_pair_start
-        apps is AppsState.Failed -> R.string.ui_retry
-        else -> R.string.ui_connect_desktop
+        host.state == HostState.Offline -> waking?.labelRes ?: if (host.canWake) R.array.ui_act_wake else R.array.ui_host_offline
+        host.state == HostState.Unknown -> R.array.ui_host_connecting
+        !host.paired -> R.array.ui_pair_start
+        apps is AppsState.Failed -> R.array.ui_retry
+        else -> R.array.ui_connect_desktop
     }
     val enabled = !open && launch == null && when {
         host == null -> true
@@ -136,13 +136,13 @@ internal fun DesktopHome(model: LibraryModel, actions: LibraryActions, tvPadding
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
-                    BasicText(stringResource(R.string.app_label), style = Type.Title)
+                    BasicText(clientText(R.string.app_label), style = Type.Title)
                     Row(Modifier.clearGlass({ 24.dp })
                         .focusTarget(hub, KEY_SETTINGS, SCOPE_LIBRARY, enabled = !open && launch == null, radius = 24.dp) { actions.openSettings() }
                         .heightIn(min = 48.dp).padding(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         LineIcon(Icon.Sliders, size = 17.dp)
-                        BasicText(stringResource(R.string.ui_settings), style = Type.Small)
+                        BasicText(clientText(R.string.ui_settings), style = Type.Small)
                     }
                 }
                 Column(Modifier.align(Alignment.CenterHorizontally)
@@ -159,7 +159,7 @@ internal fun DesktopHome(model: LibraryModel, actions: LibraryActions, tvPadding
                             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             MonitorGlyph()
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                BasicText(host?.name ?: stringResource(R.string.ui_hosts_searching), style = Type.Label,
+                                BasicText(host?.name ?: clientText(R.array.ui_hosts_searching), style = Type.Label,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 if (host != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     StatusDot(dotOf(host))
@@ -200,15 +200,15 @@ internal fun DesktopHome(model: LibraryModel, actions: LibraryActions, tvPadding
                             }.padding(horizontal = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically) {
-                            BasicText(stringResource(action), style = Type.Button.copy(color = if (enabled || launch != null) Palette.Ink else Palette.Ink2))
-                            if (action == R.string.ui_connect_desktop && enabled) LineIcon(Icon.ChevronRight, size = 15.dp)
+                            BasicText(clientText(action), style = Type.Button.copy(color = if (enabled || launch != null) Palette.Ink else Palette.Ink2))
+                            if (action == R.array.ui_connect_desktop && enabled) LineIcon(Icon.ChevronRight, size = 15.dp)
                         }
                         val detail = when {
-                            pair is PairStep.ShowPin -> stringResource(R.string.ui_pin_body) + "\n" + pair.pin
+                            pair is PairStep.ShowPin -> clientText(R.array.ui_pin_body) + "\n" + pair.pin
                             pair is PairStep.Failed && !host.paired -> pair.message
                             apps is AppsState.Failed && host.state == HostState.Online && host.paired -> apps.reason
-                            apps is AppsState.Ready && desktop == null && host.state == HostState.Online && host.paired -> stringResource(R.string.ui_desktop_missing)
-                            host?.state == HostState.Online && host.paired && apps == AppsState.Loading -> stringResource(R.string.ui_desktop_checking)
+                            apps is AppsState.Ready && desktop == null && host.state == HostState.Online && host.paired -> clientText(R.array.ui_desktop_missing)
+                            host?.state == HostState.Online && host.paired && apps == AppsState.Loading -> clientText(R.array.ui_desktop_checking)
                             else -> null
                         }
                         if (detail != null) BasicText(detail, Modifier.padding(horizontal = 6.dp), style = Type.Small)

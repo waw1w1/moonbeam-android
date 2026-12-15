@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.lifecycleScope
 import com.limelight.Game
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.StreamKeyboardService
 import com.limelight.nvstream.SuperScreenConfig
 import com.limelight.preferences.PreferenceConfiguration
@@ -39,10 +40,10 @@ import kotlin.math.abs
 enum class StreamPhase { CONNECTING, LIVE, ERROR, LEAVING }
 enum class StreamAlert { NONE, NETWORK, DECODE, HOST }
 enum class KeyboardCaptureMode(val label: Int) {
-    NATIVE(R.string.stream_keyboard_native),
-    ACCESSIBILITY(R.string.stream_keyboard_accessibility),
-    BASIC(R.string.stream_keyboard_basic),
-    OFF(R.string.stream_keyboard_off),
+    NATIVE(R.array.stream_keyboard_native),
+    ACCESSIBILITY(R.array.stream_keyboard_accessibility),
+    BASIC(R.array.stream_keyboard_basic),
+    OFF(R.array.stream_keyboard_off),
 }
 
 /** Owns only the controls above the video. The video surface continues to receive normal input outside them. */
@@ -120,7 +121,7 @@ class StreamOverlayHost private constructor(
         } catch (_: SecurityException) {
             // Device policy can restrict access to system settings.
         }
-        Toast.makeText(activity, R.string.stream_keyboard_settings_error, Toast.LENGTH_LONG).show()
+        Toast.makeText(activity, activity.clientText(R.array.stream_keyboard_settings_error), Toast.LENGTH_LONG).show()
     }
     internal var handingOffKeyboard by mutableStateOf(false)
         private set
@@ -211,7 +212,7 @@ class StreamOverlayHost private constructor(
         if (applied) {
             returnToControls = false
             togglePanel()
-            showMessage(activity.getString(R.string.stream_reconnected))
+            showMessage(activity.clientText(R.array.stream_reconnected))
         }
     }
 
@@ -389,18 +390,12 @@ class StreamOverlayHost private constructor(
         }
         if (event.action != KeyEvent.ACTION_DOWN) return true
         val nav = when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> Nav.Up
-            KeyEvent.KEYCODE_DPAD_DOWN -> Nav.Down
-            KeyEvent.KEYCODE_DPAD_LEFT -> Nav.Left
-            KeyEvent.KEYCODE_DPAD_RIGHT -> Nav.Right
-            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE,
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_A -> Nav.Confirm
-            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> Nav.Back
+            KeyEvent.KEYCODE_BACK -> Nav.Back
             KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_PAGE_UP -> Nav.Prev
             KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_PAGE_DOWN -> Nav.Next
-            else -> return true
+            else -> Nav.fromKeyCode(event.keyCode) ?: return true
         }
-        if (event.repeatCount > 0 && nav in listOf(Nav.Confirm, Nav.Back, Nav.Prev, Nav.Next)) return true
+        if (event.repeatCount > 0 && !nav.isDirection) return true
         when {
             nav == Nav.Back && phase == StreamPhase.ERROR -> callbacks.disconnect()
             nav == Nav.Back -> backFromPanel()

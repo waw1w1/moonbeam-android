@@ -6,13 +6,13 @@ import java.util.zip.DataFormatException;
 
 import static com.limelight.binding.video.LocalUpdatePacket.newer;
 
-/** One V2 or V3 update. The control receiver only retains the authenticated slices.
+/** One V2–V4 update. The control receiver only retains the authenticated slices.
  * The worker owns a complete set exclusively and performs XOR and inflation. */
 final class AdaptiveUpdate {
     private static final int HEADER = 32, MAX_BODY = 12800;
     final int version, sequence, base, reference, rectCount;
-    private static final int ZLIB = 1, FOREGROUND = 2;
-    final boolean patternReferences, foreground;
+    private static final int ZLIB = 1, FOREGROUND = 2, HDR = 4;
+    final boolean patternReferences, foreground, hdr;
     final long firstNs;
     private final int flags, rawSize, packedSize, stride, count;
     private final byte[][] parts;
@@ -27,13 +27,14 @@ final class AdaptiveUpdate {
         rectCount = h.getChar(16);
         flags = h.getChar(18);
         foreground = (flags & FOREGROUND) != 0;
+        hdr = (flags & HDR) != 0;
         reference = h.getInt(20);
         int rawMinusOne = h.getChar(24);
         packedSize = h.getChar(26);
         count = h.getChar(30);
         firstNs = now;
-        if (count < 1 || count > 16 || rectCount > 256 || (flags & ~(ZLIB | FOREGROUND)) != 0 ||
-                packedSize > MAX_BODY) throw new DataFormatException("limits");
+        if (count < 1 || count > 16 || rectCount > 256 || (flags & ~(ZLIB | FOREGROUND | HDR)) != 0 ||
+                (hdr && version != 4) || packedSize > MAX_BODY) throw new DataFormatException("limits");
         if (foreground && (patternVersion != 3 || reference == 0))
             throw new DataFormatException("foreground capability or reference");
         if (reference != 0 && (!newer(sequence, reference) || sequence - reference > 8))
@@ -100,9 +101,10 @@ final class AdaptiveUpdate {
         private int newestComplete, lastRequest;
 
         Assembler(int version, int patternVersion) {
-            if (version != 2 && version != 3) throw new IllegalArgumentException("local update version");
+            if (version < 2 || version > 4 || (version == 4 && patternVersion != 3))
+                throw new IllegalArgumentException("local update version");
             this.version = version;
-            this.patternVersion = version == 3 ? patternVersion : 0;
+            this.patternVersion = version >= 3 ? patternVersion : 0;
         }
 
         void clear() {
@@ -110,13 +112,16 @@ final class AdaptiveUpdate {
             newestComplete = lastRequest = 0;
         }
 
-        AdaptiveUpdate receive(byte[] data, int width, int height, int displayed, long now)
+        AdaptiveUpdate receive(byte[] data, int width, int height, int displayed, long now, boolean hdr)
                 throws DataFormatException {
             if (data.length < HEADER || data.length > 832) throw new DataFormatException("fragment size");
             ByteBuffer h = ByteBuffer.wrap(data);
             int sequence = h.getInt(4), base = h.getInt(8);
             if (h.getInt(0) != version || sequence == 0 || base == 0 || h.getChar(12) != width ||
                     h.getChar(14) != height) throw new DataFormatException("canvas");
+            // A delayed fragment from the previous transfer mode must not
+            // displace an in-flight image or reset the new colour session.
+            if (version == 4 && ((h.getChar(18) & HDR) != 0) != hdr) return null;
             if ((displayed != 0 && newer(displayed, base)) ||
                     (newestComplete != 0 && newer(newestComplete, sequence))) return null;
             // Parity arriving after the final data slice is not a retransmission.

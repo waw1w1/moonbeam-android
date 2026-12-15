@@ -6,6 +6,7 @@ import android.os.Build
 import android.util.DisplayMetrics
 import android.view.Display
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.binding.video.MediaCodecHelper
 import com.limelight.preferences.GlPreferences
 import com.limelight.preferences.PreferenceConfiguration
@@ -46,8 +47,8 @@ internal class DisplaySettingChoices(private val activity: Activity) {
         } }.toMutableList()
         val native = maxRefreshRate.roundToInt()
         if (native > 0 && choices.none { it.value == native.toString() }) {
-            val name = activity.getString(R.string.resolution_prefix_native)
-            val unit = activity.getString(R.string.fps_suffix_fps)
+            val name = activity.clientText(R.array.resolution_prefix_native)
+            val unit = activity.clientText(R.array.fps_suffix_fps)
             choices += SettingChoice(native.toString(), "$name ($native $unit)", native = true)
         }
         return choices
@@ -111,14 +112,14 @@ internal class DisplaySettingChoices(private val activity: Activity) {
 
     private fun nativeChoices(width: Int, height: Int, fullscreen: Boolean): List<SettingChoice> {
         if (width <= 0 || height <= 0) return emptyList()
-        val prefix = activity.getString(if (fullscreen) R.string.resolution_prefix_native_fullscreen else R.string.resolution_prefix_native)
+        val prefix = activity.clientText(if (fullscreen) R.array.resolution_prefix_native_fullscreen else R.array.resolution_prefix_native)
         fun choice(w: Int, h: Int, label: String): SettingChoice {
             val value = "${w}x$h"
             return SettingChoice(value, "$label ($value)", native = true)
         }
         if (!PreferenceConfiguration.isSquarishScreen(width, height)) return listOf(choice(width, height, prefix))
-        val portrait = activity.getString(R.string.resolution_prefix_native_portrait)
-        val landscape = activity.getString(R.string.resolution_prefix_native_landscape)
+        val portrait = activity.clientText(R.array.resolution_prefix_native_portrait)
+        val landscape = activity.clientText(R.array.resolution_prefix_native_landscape)
         return listOf(choice(height, width, "$prefix $portrait"), choice(width, height, "$prefix $landscape"))
     }
 }

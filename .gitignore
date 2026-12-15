@@ -45,3 +45,10 @@ app/.externalNativeBuild/
 .cxx/
 
 /MEMORY.md
+
+# Local design sessions and generated prototype captures
+/.impeccable/direction-options*.json
+/.impeccable/questions/
+/.impeccable/prototype/shots/
+/.impeccable/prototype/steps*.json
+/.impeccable/prototype/shot.mjs

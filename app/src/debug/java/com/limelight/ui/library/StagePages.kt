@@ -26,7 +26,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.ui.data.PairStep
 import com.limelight.ui.glass.Icon
 import com.limelight.ui.glass.Pill
@@ -55,25 +55,25 @@ fun StagePage(model: LibraryModel, content: StageContent, actions: LibraryAction
     var body: String
     val buttons = ArrayList<@Composable () -> Unit>()
     val switchHost: @Composable () -> Unit = {
-        Pill(hub, "stage:switch", SCOPE_LIBRARY, stringResource(R.string.ui_switch_host), PillStyle.Glass) { model.openHosts() }
+        Pill(hub, "stage:switch", SCOPE_LIBRARY, clientText(R.array.ui_switch_host), PillStyle.Glass) { model.openHosts() }
     }
     var pin: String? = null
     when (content) {
         StageContent.Searching -> {
-            title = stringResource(R.string.ui_searching_title)
-            body = stringResource(R.string.ui_searching_body)
-            buttons += { Pill(hub, "stage:add", SCOPE_LIBRARY, stringResource(R.string.ui_add_host), PillStyle.Primary, icon = Icon.Plus) { model.openHosts(HostPage.Add) } }
-            buttons += { Pill(hub, "stage:help", SCOPE_LIBRARY, stringResource(R.string.help).trim(), PillStyle.Glass) { actions.openHelp() } }
+            title = clientText(R.array.ui_searching_title)
+            body = clientText(R.array.ui_searching_body)
+            buttons += { Pill(hub, "stage:add", SCOPE_LIBRARY, clientText(R.array.ui_add_host), PillStyle.Primary, icon = Icon.Plus) { model.openHosts(HostPage.Add) } }
+            buttons += { Pill(hub, "stage:help", SCOPE_LIBRARY, clientText(R.array.help).trim(), PillStyle.Glass) { actions.openHelp() } }
         }
         is StageContent.Offline -> {
             val h = content.host
-            title = stringResource(R.string.ui_offline_title, h.name)
-            body = stringResource(if (h.canWake) R.string.ui_offline_body else R.string.ui_offline_body_nomac)
+            title = clientText(R.array.ui_offline_title, h.name)
+            body = clientText(if (h.canWake) R.array.ui_offline_body else R.array.ui_offline_body_nomac)
             if (h.canWake) {
                 val wake = model.wakeState(h.uuid)
                 buttons += {
                     Pill(hub, "stage:wake", SCOPE_LIBRARY,
-                        stringResource(wake?.labelRes ?: R.string.ui_act_wake),
+                        clientText(wake?.labelRes ?: R.array.ui_act_wake),
                         if (wake == null) PillStyle.Primary else PillStyle.Disabled, icon = if (wake == null) Icon.Power else null) {
                         hub.setFocus("stage:switch", scroll = false)
                         model.wake(h)
@@ -84,32 +84,32 @@ fun StagePage(model: LibraryModel, content: StageContent, actions: LibraryAction
         }
         is StageContent.Unpaired -> {
             val h = content.host
-            title = stringResource(R.string.ui_unpaired_title, h.name)
-            body = stringResource(R.string.ui_unpaired_body)
-            buttons += { Pill(hub, "stage:pair", SCOPE_LIBRARY, stringResource(R.string.ui_pair_start), PillStyle.Primary) { model.pair(h) } }
+            title = clientText(R.array.ui_unpaired_title, h.name)
+            body = clientText(R.array.ui_unpaired_body)
+            buttons += { Pill(hub, "stage:pair", SCOPE_LIBRARY, clientText(R.array.ui_pair_start), PillStyle.Primary) { model.pair(h) } }
             buttons += switchHost
         }
         is StageContent.Pairing -> {
             val h = content.host
             when (val s = content.step) {
                 PairStep.Connecting, PairStep.Done -> {
-                    title = stringResource(R.string.ui_pair_connecting, h.name)
-                    body = stringResource(R.string.ui_unpaired_body)
+                    title = clientText(R.array.ui_pair_connecting, h.name)
+                    body = clientText(R.array.ui_unpaired_body)
                 }
                 is PairStep.ShowPin -> {
-                    title = stringResource(R.string.ui_pin_title, h.name)
-                    body = stringResource(R.string.ui_pin_body)
+                    title = clientText(R.array.ui_pin_title, h.name)
+                    body = clientText(R.array.ui_pin_body)
                     pin = s.pin
                 }
                 is PairStep.Failed -> {
-                    title = stringResource(R.string.ui_pair_failed_title)
+                    title = clientText(R.array.ui_pair_failed_title)
                     body = s.message
-                    buttons += { Pill(hub, "stage:retry", SCOPE_LIBRARY, stringResource(R.string.ui_retry), PillStyle.Primary) { model.pair(h) } }
+                    buttons += { Pill(hub, "stage:retry", SCOPE_LIBRARY, clientText(R.array.ui_retry), PillStyle.Primary) { model.pair(h) } }
                 }
             }
             if (model.isPairing(h.uuid)) {
                 buttons += {
-                    Pill(hub, "stage:cancelPair", SCOPE_LIBRARY, stringResource(android.R.string.cancel), PillStyle.Glass) {
+                    Pill(hub, "stage:cancelPair", SCOPE_LIBRARY, clientText(android.R.string.cancel), PillStyle.Glass) {
                         model.cancelPairing(h.uuid)
                     }
                 }
@@ -117,22 +117,22 @@ fun StagePage(model: LibraryModel, content: StageContent, actions: LibraryAction
             buttons += switchHost
         }
         is StageContent.Failed -> {
-            title = stringResource(R.string.ui_failed_title, content.host.name)
+            title = clientText(R.array.ui_failed_title, content.host.name)
             body = content.reason + "\n" + content.advice
-            buttons += { Pill(hub, "stage:hostMenu", SCOPE_LIBRARY, stringResource(R.string.ui_host_actions, content.host.name), PillStyle.Glass) { model.openHosts(HostPage.Actions(content.host.uuid)) } }
+            buttons += { Pill(hub, "stage:hostMenu", SCOPE_LIBRARY, clientText(R.array.ui_host_actions, content.host.name), PillStyle.Glass) { model.openHosts(HostPage.Actions(content.host.uuid)) } }
             buttons += switchHost
         }
         is StageContent.Empty -> {
-            title = stringResource(R.string.ui_empty_title, content.host.name)
-            body = stringResource(if (content.hiddenCount > 0) R.string.ui_empty_hidden_body else R.string.ui_empty_body)
+            title = clientText(R.array.ui_empty_title, content.host.name)
+            body = clientText(if (content.hiddenCount > 0) R.array.ui_empty_hidden_body else R.array.ui_empty_body)
             if (content.hiddenCount > 0) {
-                buttons += { Pill(hub, "stage:showHidden", SCOPE_LIBRARY, stringResource(R.string.ui_act_show_hidden), PillStyle.Primary) { model.showHidden[content.host.uuid] = true } }
+                buttons += { Pill(hub, "stage:showHidden", SCOPE_LIBRARY, clientText(R.array.ui_act_show_hidden), PillStyle.Primary) { model.showHidden[content.host.uuid] = true } }
             }
             buttons += switchHost
         }
         is StageContent.NoMatch -> {
-            title = stringResource(R.string.ui_nomatch_title, content.query)
-            body = stringResource(R.string.ui_nomatch_body)
+            title = clientText(R.array.ui_nomatch_title, content.query)
+            body = clientText(R.array.ui_nomatch_body)
         }
         is StageContent.Loading, is StageContent.Wall -> return
     }
@@ -156,7 +156,7 @@ fun StagePage(model: LibraryModel, content: StageContent, actions: LibraryAction
 
 @Composable
 private fun PinDigits(pin: String) {
-    val label = stringResource(R.string.ui_pin_label, pin.toCharArray().joinToString(" "))
+    val label = clientText(R.array.ui_pin_label, pin.toCharArray().joinToString(" "))
     Row(Modifier.semantics { contentDescription = label }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         for (c in pin) {
             Box(

@@ -58,7 +58,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -73,6 +72,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.binding.input.virtual_controller.VirtualController
 import com.limelight.binding.input.virtual_controller.VirtualControllerConfigurationLoader
 import com.limelight.preferences.PreferenceConfiguration
@@ -206,21 +206,13 @@ private class EditorDialog(
         if (StreamInputKeyState.isSystemVolumeKey(event)) return super.dispatchKeyEvent(event)
         onKey.accept(event)
         val nav = when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> Nav.Left
-            KeyEvent.KEYCODE_DPAD_RIGHT -> Nav.Right
-            KeyEvent.KEYCODE_DPAD_UP -> Nav.Up
-            KeyEvent.KEYCODE_DPAD_DOWN -> Nav.Down
-            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
-            KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE -> Nav.Confirm
-            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BACK -> Nav.Back
+            KeyEvent.KEYCODE_BACK -> Nav.Back
             KeyEvent.KEYCODE_BUTTON_L1 -> Nav.Prev
             KeyEvent.KEYCODE_BUTTON_R1 -> Nav.Next
-            else -> null
+            else -> Nav.fromKeyCode(event.keyCode)
         }
         if (nav != null) {
-            if (event.action == KeyEvent.ACTION_DOWN &&
-                (event.repeatCount == 0 || nav in setOf(Nav.Left, Nav.Right, Nav.Up, Nav.Down))
-            ) navigate(nav)
+            if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || nav.isDirection)) navigate(nav)
             return true
         }
         if (event.keyCode == KeyEvent.KEYCODE_Z && (event.isCtrlPressed || event.isMetaPressed)) {
@@ -281,7 +273,7 @@ private class EditorDialog(
 @Composable
 private fun EditorScreen(draft: ControllerLayoutDraft, hub: FocusHub, cancel: () -> Unit, save: () -> Unit) {
     val density = LocalDensity.current
-    val title = stringResource(R.string.osc_editor_title)
+    val title = clientText(R.array.osc_editor_title)
     LaunchedEffect(hub) {
         withFrameNanos { }
         hub.setFocus(MOVE_BUTTON, scroll = false)
@@ -415,23 +407,23 @@ private fun BoxScope.EditorBars(draft: ControllerLayoutDraft, hub: FocusHub, can
             horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            EditorButton(hub, MOVE_BUTTON, stringResource(R.string.osc_editor_move), selected = draft.mode == LayoutAdjustment.MOVE) {
+            EditorButton(hub, MOVE_BUTTON, clientText(R.array.osc_editor_move), selected = draft.mode == LayoutAdjustment.MOVE) {
                 draft.mode = LayoutAdjustment.MOVE
             }
-            EditorButton(hub, "editor:resize", stringResource(R.string.osc_editor_resize), selected = draft.mode == LayoutAdjustment.RESIZE) {
+            EditorButton(hub, "editor:resize", clientText(R.array.osc_editor_resize), selected = draft.mode == LayoutAdjustment.RESIZE) {
                 draft.mode = LayoutAdjustment.RESIZE
             }
-            EditorButton(hub, "editor:undo", stringResource(R.string.osc_editor_undo), enabled = draft.canUndo, action = draft::undoLast)
-            EditorButton(hub, "editor:defaults", stringResource(R.string.osc_editor_default), action = draft::restoreDefaults)
-            EditorButton(hub, "editor:cancel", stringResource(android.R.string.cancel), action = cancel)
-            EditorButton(hub, "editor:save", stringResource(R.string.osc_editor_save), primary = true, action = save)
+            EditorButton(hub, "editor:undo", clientText(R.array.osc_editor_undo), enabled = draft.canUndo, action = draft::undoLast)
+            EditorButton(hub, "editor:defaults", clientText(R.array.osc_editor_default), action = draft::restoreDefaults)
+            EditorButton(hub, "editor:cancel", clientText(android.R.string.cancel), action = cancel)
+            EditorButton(hub, "editor:save", clientText(R.array.osc_editor_save), primary = true, action = save)
         }
         val message = if (draft.active in draft.positions.indices) {
-            stringResource(
-                if (draft.mode == LayoutAdjustment.MOVE) R.string.osc_editor_moving else R.string.osc_editor_resizing,
+            clientText(
+                if (draft.mode == LayoutAdjustment.MOVE) R.array.osc_editor_moving else R.array.osc_editor_resizing,
                 draft.label(draft.active),
             )
-        } else stringResource(R.string.osc_editor_help)
+        } else clientText(R.array.osc_editor_help)
         BasicText(message, Modifier.padding(vertical = 8.dp, horizontal = 12.dp), style = Type.Caption.copy(color = Color.White))
     }
 }

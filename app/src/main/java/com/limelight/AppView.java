@@ -6,7 +6,6 @@ public final class AppView {
 
     public static final String NAME_EXTRA = "Name";
     public static final String UUID_EXTRA = "UUID";
-    public static final String NEW_PAIR_EXTRA = "NewPair";
     public static final String SHOW_HIDDEN_APPS_EXTRA = "ShowHiddenApps";
 
     private AppView() {}

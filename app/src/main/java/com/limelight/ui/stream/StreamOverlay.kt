@@ -28,7 +28,6 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -40,6 +39,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.ui.focus.FocusLens
 import com.limelight.ui.focus.scrollableDetails
 import com.limelight.ui.glass.PanelRow
@@ -84,16 +84,16 @@ internal fun StreamOverlay(host: StreamOverlayHost) {
 
 @Composable
 private fun ConnectionCapsule(host: StreamOverlayHost, modifier: Modifier) {
-    val label = if (host.reconnecting) R.string.stream_reconnecting else R.string.stream_connecting
+    val label = if (host.reconnecting) R.array.stream_reconnecting else R.array.stream_connecting
     Column(modifier.padding(horizontal = 16.dp, vertical = 32.dp)
         .tintGlass({ Palette.StreamTint.copy(alpha = .84f) }, { 28.dp })
         .padding(horizontal = 24.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        BasicText(stringResource(label, host.appName), style = Type.Button)
+        BasicText(clientText(label, host.appName), style = Type.Button)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            listOf(R.string.stream_handshake, R.string.stream_video, R.string.stream_audio, R.string.stream_input)
+            listOf(R.array.stream_handshake, R.array.stream_video, R.array.stream_audio, R.array.stream_input)
                 .forEachIndexed { index, name ->
                     val done = host.stages and (1 shl index) != 0
-                    BasicText((if (done) "✓ " else "") + stringResource(name), style = Type.Caption.copy(
+                    BasicText((if (done) "✓ " else "") + clientText(name), style = Type.Caption.copy(
                         color = if (done) Palette.Ok else Palette.Ink2))
                 }
         }
@@ -112,10 +112,10 @@ private fun ErrorPanel(host: StreamOverlayHost, modifier: Modifier) {
             BasicText(error.second, style = Type.Body)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PanelRow(host.hub, "error:retry", "stream-error", stringResource(R.string.stream_retry), Modifier.weight(1f)) {
+            PanelRow(host.hub, "error:retry", "stream-error", clientText(R.array.stream_retry), Modifier.weight(1f)) {
                 host.callbacks.requestReconnect()
             }
-            PanelRow(host.hub, "error:back", "stream-error", stringResource(R.string.stream_return), Modifier.weight(1f)) {
+            PanelRow(host.hub, "error:back", "stream-error", clientText(R.array.stream_return), Modifier.weight(1f)) {
                 host.callbacks.disconnect()
             }
         }
@@ -126,28 +126,30 @@ private fun ErrorPanel(host: StreamOverlayHost, modifier: Modifier) {
     }
 }
 
+private fun formatMetric(value: Float, pattern: String = "%.0f"): String =
+    if (value.isFinite()) String.format(Locale.getDefault(), pattern, value) else "—"
+
 @Composable
 internal fun receiveRate(mbps: Float): String {
-    if (!mbps.isFinite()) return stringResource(R.string.island_unavailable)
-    val value = String.format(Locale.getDefault(), if (mbps < 1f) "%.3f" else "%.2f", mbps)
-    return stringResource(R.string.island_mbps, value)
+    if (!mbps.isFinite()) return clientText(R.array.island_unavailable)
+    val value = formatMetric(mbps, if (mbps < 1f) "%.3f" else "%.2f")
+    return clientText(R.array.island_mbps, value)
 }
 
 @Composable
 private fun PinnedStats(host: StreamOverlayHost, modifier: Modifier) {
     val s = host.stats
     if (s == null && !host.trafficPinned) return
-    fun format(f: Float, digits: Int) = if (f.isFinite()) String.format(Locale.getDefault(), "%.${digits}f", f) else "—"
     val style = Type.style(14.sp, FontWeight.SemiBold, tabular = true).onVideo()
     Column(modifier.clearGlass({ 18.dp }, Color(0x17101620))
         .padding(horizontal = 14.dp, vertical = 7.dp)) {
-        if (s != null) BasicText(stringResource(R.string.stream_pinned_format,
-            format(s.renderedFps, 0), format(s.networkMs, 0), format(s.lossPercent, 1)), style = style)
+        if (s != null) BasicText(clientText(R.array.stream_pinned_format,
+            formatMetric(s.renderedFps), formatMetric(s.networkMs), formatMetric(s.lossPercent, "%.1f")), style = style)
         if (s != null && s.localUpdatesPerSecond.isFinite()) BasicText(
-            stringResource(R.string.island_local_updates) + "  " +
-                stringResource(R.string.island_local_rate, format(s.localUpdatesPerSecond, 0)), style = style)
+            clientText(R.array.island_local_updates) + "  " +
+                clientText(R.array.island_local_rate, formatMetric(s.localUpdatesPerSecond)), style = style)
         if (host.trafficPinned) BasicText(
-            stringResource(R.string.island_traffic) + "  " + receiveRate(host.receiveMbps), style = style)
+            clientText(R.array.island_traffic) + "  " + receiveRate(host.receiveMbps), style = style)
     }
 }
 
@@ -172,7 +174,7 @@ private fun ControlIsland(host: StreamOverlayHost) {
         if (!host.panel && host.orbAlert == StreamAlert.NONE && drag == null) { delay(3500); idle = true }
     }
     val opacity by animateFloatAsState(if (idle) .42f else 1f, motion.ease(250), label = "opacity")
-    val openLabel = stringResource(R.string.stream_open)
+    val openLabel = clientText(R.array.stream_open)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val maxW = constraints.maxWidth.toFloat()
         val maxH = constraints.maxHeight.toFloat()
@@ -321,11 +323,11 @@ private fun OrbFace(host: StreamOverlayHost, modifier: Modifier) {
         }
         if (host.orbAlert != StreamAlert.NONE) {
             val label = when (host.orbAlert) {
-                StreamAlert.NETWORK -> R.string.stream_network
-                StreamAlert.DECODE -> R.string.stream_decoder
-                else -> R.string.stream_host
+                StreamAlert.NETWORK -> R.array.stream_network
+                StreamAlert.DECODE -> R.array.stream_decoder
+                else -> R.array.stream_host
             }
-            BasicText(stringResource(label) + (if (host.alertMs >= 0) " ${host.alertMs} ms" else ""),
+            BasicText(clientText(label) + (if (host.alertMs >= 0) " ${host.alertMs} ms" else ""),
                 style = Type.Button.onVideo(), maxLines = 1)
         }
     }

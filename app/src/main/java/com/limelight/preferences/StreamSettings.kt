@@ -142,23 +142,16 @@ class StreamSettings : ComponentActivity() {
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val nav = when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> Nav.Up
-            KeyEvent.KEYCODE_DPAD_DOWN -> Nav.Down
-            KeyEvent.KEYCODE_DPAD_LEFT -> Nav.Left
-            KeyEvent.KEYCODE_DPAD_RIGHT -> Nav.Right
-            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER,
-            KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> Nav.Confirm
-            KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_B -> Nav.Back
             KeyEvent.KEYCODE_TAB -> if (event.isShiftPressed) Nav.Up else Nav.Down
             KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_PAGE_UP -> Nav.Up
             KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_PAGE_DOWN -> Nav.Down
-            else -> return super.dispatchKeyEvent(event)
+            else -> Nav.fromKeyCode(event.keyCode) ?: return super.dispatchKeyEvent(event)
         }
         if (editingSearch && nav != Nav.Back && event.keyCode != KeyEvent.KEYCODE_BUTTON_A &&
             event.keyCode != KeyEvent.KEYCODE_TAB &&
             !(event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK))
         ) return super.dispatchKeyEvent(event)
-        if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || nav !in setOf(Nav.Confirm, Nav.Back))) {
+        if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || nav.isDirection)) {
             hub.lensOn = true
             if (editingSearch) {
                 stopEditing()

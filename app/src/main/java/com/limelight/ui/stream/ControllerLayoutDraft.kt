@@ -12,10 +12,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntSize
 import com.limelight.R
+import com.limelight.clientText
+import com.limelight.binding.input.virtual_controller.DigitalButton
 import com.limelight.binding.input.virtual_controller.VirtualController
 import com.limelight.binding.input.virtual_controller.VirtualControllerConfigurationLoader
 import com.limelight.binding.input.virtual_controller.VirtualControllerElement
-import com.limelight.preferences.PreferenceConfiguration
 import org.json.JSONException
 import org.json.JSONObject
 import kotlin.math.abs
@@ -43,7 +44,6 @@ internal object DefaultGuidePlacement {
 /** A detached, non-interactive OSC. The existing Canvas controls draw the preview. */
 internal class ControllerLayoutDraft(private val context: Context) {
     private data class Snapshot(val positions: List<Rect>, val resetAll: Boolean = false)
-    private data class Control(val id: Int, val label: String)
 
     val preview = object : FrameLayout(context) {
         override fun dispatchTouchEvent(event: MotionEvent) = false
@@ -51,7 +51,6 @@ internal class ControllerLayoutDraft(private val context: Context) {
     }
     private val controller = VirtualController(null, preview, context)
     private val prefs = context.getSharedPreferences(VirtualControllerConfigurationLoader.OSC_PREFERENCE, Context.MODE_PRIVATE)
-    private val controls = controlOrder()
     private val defaults: List<Rect>
     private val undo = ArrayDeque<Snapshot>()
     private var snapshot by mutableStateOf(Snapshot(emptyList()))
@@ -73,12 +72,11 @@ internal class ControllerLayoutDraft(private val context: Context) {
         // The preview has no old gear and no event path to the stream.
         controller.setOpacity(75)
         val upstreamDefaults = controller.elements.map { element -> readBounds(element.configuration) }
-        check(upstreamDefaults.size == controls.size) { "The OSC layout order changed" }
         defaults = centerDefaultGuide(upstreamDefaults)
         val startingLayout = if (DefaultGuidePlacement.hasSavedPositions(prefs)) upstreamDefaults else defaults
         val saved = startingLayout.mapIndexed { index, bounds ->
             try {
-                prefs.getString(controls[index].id.toString(), null)?.let { readBounds(JSONObject(it)) } ?: bounds
+                prefs.getString(stableId(index).toString(), null)?.let { readBounds(JSONObject(it)) } ?: bounds
             } catch (_: JSONException) {
                 bounds
             } catch (_: ClassCastException) {
@@ -88,8 +86,18 @@ internal class ControllerLayoutDraft(private val context: Context) {
         apply(Snapshot(saved))
     }
 
-    fun label(index: Int): String = controls[index].label
-    fun stableId(index: Int): Int = controls[index].id
+    // The rendered control owns its storage ID, including when A/B and X/Y are flipped.
+    fun stableId(index: Int): Int = controller.elements[index].elementId
+
+    fun label(index: Int): String = when (stableId(index)) {
+        VirtualControllerElement.EID_DPAD -> context.clientText(R.array.osc_editor_dpad)
+        VirtualControllerElement.EID_LS -> context.clientText(R.array.osc_editor_left_stick)
+        VirtualControllerElement.EID_RS -> context.clientText(R.array.osc_editor_right_stick)
+        VirtualControllerElement.EID_BACK -> "Back"
+        VirtualControllerElement.EID_START -> "Start"
+        VirtualControllerElement.EID_GDB -> "Guide"
+        else -> (controller.elements[index] as DigitalButton).text
+    }
 
     fun hitTest(point: Offset, preferred: Int? = null, cycleAfter: Int? = null): Int? {
         val matches = positions.indices.reversed().filter { index ->
@@ -173,17 +181,17 @@ internal class ControllerLayoutDraft(private val context: Context) {
         val changes = positions.indices.filter { positions[it] != baseline.getOrNull(it) }
         if (snapshot.resetAll) edit.clear()
         for (index in changes) {
-            val key = controls[index].id.toString()
+            val key = stableId(index).toString()
             edit.putString(key, controller.elements[index].configuration.toString())
         }
         // If the user moves a neighboring control, preserve the GUIDE they saw in the draft.
         val movesGuideNeighbors = changes.any { index ->
-            val id = controls[index].id
+            val id = stableId(index)
             id == VirtualControllerElement.EID_BACK || id == VirtualControllerElement.EID_START
         }
         if (movesGuideNeighbors && (snapshot.resetAll || !DefaultGuidePlacement.hasSavedPositions(prefs))) {
-            val guide = controls.indexOfFirst { it.id == VirtualControllerElement.EID_GDB }
-            if (guide >= 0 && guide !in changes) edit.putString(controls[guide].id.toString(), controller.elements[guide].configuration.toString())
+            val guide = controller.elements.indexOfFirst { it.elementId == VirtualControllerElement.EID_GDB }
+            if (guide >= 0 && guide !in changes) edit.putString(stableId(guide).toString(), controller.elements[guide].configuration.toString())
         }
         edit.apply()
     }
@@ -277,35 +285,11 @@ internal class ControllerLayoutDraft(private val context: Context) {
     }
 
     private fun centerDefaultGuide(upstream: List<Rect>): List<Rect> {
-        val back = controls.indexOfFirst { it.id == VirtualControllerElement.EID_BACK }
-        val start = controls.indexOfFirst { it.id == VirtualControllerElement.EID_START }
-        val guide = controls.indexOfFirst { it.id == VirtualControllerElement.EID_GDB }
+        val back = controller.elements.indexOfFirst { it.elementId == VirtualControllerElement.EID_BACK }
+        val start = controller.elements.indexOfFirst { it.elementId == VirtualControllerElement.EID_START }
+        val guide = controller.elements.indexOfFirst { it.elementId == VirtualControllerElement.EID_GDB }
         if (back < 0 || start < 0 || guide < 0) return upstream
         val corrected = DefaultGuidePlacement.correctedGuide(upstream[back], upstream[start], upstream[guide]) ?: return upstream
         return upstream.toMutableList().apply { set(guide, corrected) }
-    }
-
-    // Same order as VirtualControllerConfigurationLoader.createDefaultLayout. IDs remain the storage keys.
-    private fun controlOrder(): List<Control> = buildList {
-        val cfg = PreferenceConfiguration.readPreferences(context)
-        if (cfg.onlyL3R3) {
-            add(Control(VirtualControllerElement.EID_LSB, "L3"))
-            add(Control(VirtualControllerElement.EID_RSB, "R3"))
-        } else {
-            add(Control(VirtualControllerElement.EID_DPAD, context.getString(R.string.osc_editor_dpad)))
-            add(Control(VirtualControllerElement.EID_A, if (cfg.flipFaceButtons) "B" else "A"))
-            add(Control(VirtualControllerElement.EID_B, if (cfg.flipFaceButtons) "A" else "B"))
-            add(Control(VirtualControllerElement.EID_X, if (cfg.flipFaceButtons) "Y" else "X"))
-            add(Control(VirtualControllerElement.EID_Y, if (cfg.flipFaceButtons) "X" else "Y"))
-            add(Control(VirtualControllerElement.EID_LT, "LT"))
-            add(Control(VirtualControllerElement.EID_RT, "RT"))
-            add(Control(VirtualControllerElement.EID_LB, "LB"))
-            add(Control(VirtualControllerElement.EID_RB, "RB"))
-            add(Control(VirtualControllerElement.EID_LS, context.getString(R.string.osc_editor_left_stick)))
-            add(Control(VirtualControllerElement.EID_RS, context.getString(R.string.osc_editor_right_stick)))
-            add(Control(VirtualControllerElement.EID_BACK, "Back"))
-            add(Control(VirtualControllerElement.EID_START, "Start"))
-        }
-        if (cfg.showGuideButton) add(Control(VirtualControllerElement.EID_GDB, "Guide"))
     }
 }

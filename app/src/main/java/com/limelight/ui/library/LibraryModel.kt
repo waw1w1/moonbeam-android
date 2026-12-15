@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.ui.data.AppUi
 import com.limelight.ui.data.AppsState
@@ -44,8 +45,8 @@ sealed interface AppPage {
 data class AppMenu(val uuid: String, val app: AppUi, val page: AppPage = AppPage.Actions)
 
 enum class WakeState(val labelRes: Int) {
-    Sending(R.string.ui_wake_sending),
-    Waiting(R.string.ui_wake_waiting),
+    Sending(R.array.ui_wake_sending),
+    Waiting(R.array.ui_wake_waiting),
 }
 
 /** What fills the stage under the capsules for the selected host. */
@@ -164,7 +165,7 @@ class LibraryModel(
             try {
                 backend.pair(uuid) { step ->
                     pairing[uuid] = step
-                    if (step == PairStep.Done) toast(context.getString(R.string.ui_paired, host.name))
+                    if (step == PairStep.Done) toast(context.clientText(R.array.ui_paired, host.name))
                 }
             } finally {
                 pairingJobs.remove(uuid)
@@ -207,9 +208,9 @@ class LibraryModel(
                 }
                 val online = hosts?.firstOrNull { it.uuid == uuid }
                 if (online != null) {
-                    toast(context.getString(R.string.ui_host_woke, online.name))
+                    toast(context.clientText(R.array.ui_host_woke, online.name))
                 } else if (hosts == null) {
-                    toast(context.getString(R.string.ui_wake_timeout, host.name))
+                    toast(context.clientText(R.array.ui_wake_timeout, host.name))
                 }
             } finally {
                 wakingHosts.remove(uuid)

@@ -10,7 +10,6 @@ import android.os.Bundle;
 import android.os.IBinder;
 
 import com.limelight.computers.ComputerDatabaseManager;
-import com.limelight.computers.ComputerManagerListener;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.nvstream.StreamStartPolicy;
 import com.limelight.nvstream.http.ComputerDetails;
@@ -27,17 +26,14 @@ import org.xmlpull.v1.XmlPullParserException;
 
 import java.io.IOException;
 import java.io.StringReader;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 public class ShortcutTrampoline extends Activity {
     private String uuidString;
     private NvApp app;
-    private ArrayList<Intent> intentStack = new ArrayList<>();
 
     private int wakeHostTries = 10;
-    private ComputerDetails computer;
     private Dialog currentDialog;
     private boolean serviceBound;
     private Thread serviceThread;
@@ -45,177 +41,112 @@ public class ShortcutTrampoline extends Activity {
     private volatile ComputerManagerService.ComputerManagerBinder managerBinder;
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
+        @Override
         public void onServiceConnected(ComponentName className, IBinder binder) {
             if (!serviceBound || isFinishing() || isDestroyed()) return;
-            final ComputerManagerService.ComputerManagerBinder localBinder =
-                    ((ComputerManagerService.ComputerManagerBinder)binder);
-            managerBinder = localBinder;
-
-            // Wait in a separate thread to avoid stalling the UI
-            serviceThread = new Thread("Shortcut host lookup") {
-                @Override
-                public void run() {
-                    // Wait for the binder to be ready
-                    localBinder.waitForReady();
-                    if (Thread.currentThread().isInterrupted() || managerBinder != localBinder) return;
-
-                    // Get the computer object
-                    computer = localBinder.getComputer(uuidString);
-
-                    if (computer == null) {
-                        runOnUiThread(() -> {
-                            if (managerBinder != localBinder || isFinishing() || isDestroyed()) return;
-                            releaseService();
-                            showError(R.string.scut_pc_not_found);
-                        });
-                        return;
-                    }
-
-                    // Force CMS to repoll this machine
-                    localBinder.invalidateStateForComputer(computer.uuid);
-
-                    // Start polling
-                    if (managerBinder != localBinder) return;
-                    localBinder.startPolling(new ComputerManagerListener() {
-                        @Override
-                        public void notifyComputerUpdated(final ComputerDetails details) {
-                            // Don't care about other computers
-                            if (managerBinder != localBinder || !details.uuid.equalsIgnoreCase(uuidString)) {
-                                return;
-                            }
-
-                            // Try to wake the target PC if it's offline (up to some retry limit)
-                            if (details.state == ComputerDetails.State.OFFLINE && details.macAddress != null && --wakeHostTries >= 0) {
-                                try {
-                                    // Make a best effort attempt to wake the target PC
-                                    WakeOnLanSender.sendWolPacket(computer);
-
-                                    // If we sent at least one WoL packet, reset the computer state
-                                    // to force ComputerManager to poll it again.
-                                    if (managerBinder == localBinder) localBinder.invalidateStateForComputer(computer.uuid);
-                                    return;
-                                } catch (IOException e) {
-                                    // If we got an exception, we couldn't send a single WoL packet,
-                                    // so fallthrough into the offline error path.
-                                    e.printStackTrace();
-                                }
-                            }
-
-                            if (details.state != ComputerDetails.State.UNKNOWN) {
-                                runOnUiThread(new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        if (managerBinder != localBinder || isFinishing() || isDestroyed()) return;
-                                        dismissDialog();
-
-                                        if (details.state == ComputerDetails.State.ONLINE && details.pairState == PairingManager.PairState.PAIRED) {
-                                            
-                                            // Launch game if provided app ID, otherwise launch app view
-                                            int runningAppId = details.runningGameId;
-                                            if (app != null) {
-                                                if (runningAppId == 0 || runningAppId == app.getAppId()) {
-                                                    intentStack.add(ServerHelper.createStartIntent(ShortcutTrampoline.this,
-                                                            app, details, managerBinder));
-
-                                                    // Close this activity
-                                                    finish();
-
-                                                    // Now start the activities
-                                                    startActivities(intentStack.toArray(new Intent[]{}));
-                                                } else {
-                                                    // Create the start intent immediately, so we can safely unbind the managerBinder
-                                                    // below before we return.
-                                                    final Intent startIntent = ServerHelper.createStartIntent(ShortcutTrampoline.this,
-                                                            app, details, managerBinder);
-
-                                                    currentDialog = GlassDialogs.confirmQuit(ShortcutTrampoline.this, new Runnable() {
-                                                        @Override
-                                                        public void run() {
-                                                            intentStack.add(ServerHelper.setStartPolicy(startIntent,
-                                                                    StreamStartPolicy.replace(runningAppId)));
-
-                                                            // Close this activity
-                                                            finish();
-
-                                                            // Now start the activities
-                                                            startActivities(intentStack.toArray(new Intent[]{}));
-                                                        }
-                                                    }, new Runnable() {
-                                                        @Override
-                                                        public void run() {
-                                                            // Close this activity
-                                                            finish();
-                                                        }
-                                                    });
-                                                }
-                                            } else {
-                                                // Close this activity
-                                                finish();
-
-                                                // The library (AppView is an alias of it) opens on this PC,
-                                                // at the back of a fresh task
-                                                Intent i = new Intent(getIntent());
-                                                i.setClassName(ShortcutTrampoline.this, AppView.ALIAS_CLASS);
-                                                i.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK);
-                                                intentStack.add(i);
-
-                                                // If a game is running, we'll make the stream the top level activity
-                                                if (runningAppId != 0) {
-                                                    intentStack.add(ServerHelper.createStartIntent(ShortcutTrampoline.this,
-                                                            new NvApp(null, runningAppId, false), details, managerBinder,
-                                                            StreamStartPolicy.RESUME_ONLY));
-                                                }
-
-                                                // Now start the activities
-                                                startActivities(intentStack.toArray(new Intent[]{}));
-                                            }
-                                            
-                                        }
-                                        else if (details.state == ComputerDetails.State.OFFLINE) {
-                                            // Computer offline - display an error dialog
-                                            showError(R.string.error_pc_offline);
-                                        } else if (details.pairState != PairingManager.PairState.PAIRED) {
-                                            // Computer not paired - display an error dialog
-                                            showError(R.string.scut_not_paired);
-                                        }
-
-                                        // We don't want any more callbacks from now on, so go ahead
-                                        // and unbind from the service
-                                        releaseService();
-                                    }
-                                });
-                            }
-                        }
-                    });
-                }
-            };
+            ComputerManagerService.ComputerManagerBinder local = (ComputerManagerService.ComputerManagerBinder) binder;
+            managerBinder = local;
+            serviceThread = new Thread(() -> lookUpHost(local), "Shortcut host lookup");
             serviceThread.start();
         }
 
+        @Override
         public void onServiceDisconnected(ComponentName className) {
             releaseService();
-            showError(R.string.error_pc_offline);
+            showError(R.array.error_pc_offline);
         }
     };
 
-    protected boolean validateInput(String uuidString, String appIdString, String nameString) {
-        // Validate PC UUID/Name
-        if (uuidString == null && nameString == null) {
-            showError(R.string.scut_invalid_uuid);
-            return false;
+    private void lookUpHost(ComputerManagerService.ComputerManagerBinder local) {
+        local.waitForReady();
+        if (Thread.currentThread().isInterrupted() || managerBinder != local) return;
+        ComputerDetails computer = local.getComputer(uuidString);
+        if (computer == null) {
+            runOnUiThread(() -> {
+                if (managerBinder != local || isFinishing() || isDestroyed()) return;
+                releaseService();
+                showError(R.array.scut_pc_not_found);
+            });
+            return;
         }
 
+        local.invalidateStateForComputer(computer.uuid);
+        if (managerBinder != local) return;
+        local.startPolling(details -> {
+            if (managerBinder != local || !details.uuid.equalsIgnoreCase(uuidString)) return;
+
+            if (details.state == ComputerDetails.State.OFFLINE && details.macAddress != null && --wakeHostTries >= 0) {
+                try {
+                    WakeOnLanSender.sendWolPacket(computer);
+                    if (managerBinder == local) local.invalidateStateForComputer(computer.uuid);
+                    return;
+                } catch (IOException e) {
+                    // No packet was sent. Fall through to the offline message.
+                    e.printStackTrace();
+                }
+            }
+            if (details.state == ComputerDetails.State.UNKNOWN) return;
+            runOnUiThread(() -> {
+                if (managerBinder != local || isFinishing() || isDestroyed()) return;
+                dismissDialog();
+                if (details.state == ComputerDetails.State.ONLINE && details.pairState == PairingManager.PairState.PAIRED) {
+                    launchShortcut(details);
+                } else if (details.state == ComputerDetails.State.OFFLINE) {
+                    showError(R.array.error_pc_offline);
+                } else if (details.pairState != PairingManager.PairState.PAIRED) {
+                    showError(R.array.scut_not_paired);
+                }
+                releaseService();
+            });
+        });
+    }
+
+    private void launchShortcut(ComputerDetails details) {
+        int running = details.runningGameId;
+        if (app == null) {
+            finish();
+            // A host shortcut opens its library, with any active stream on top.
+            Intent library = new Intent(getIntent()).setClassName(this, AppView.ALIAS_CLASS)
+                    .setFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (running == 0) {
+                startActivities(new Intent[]{library});
+            } else {
+                Intent resume = ServerHelper.createStartIntent(this, new NvApp(null, running, false),
+                        details, managerBinder, StreamStartPolicy.RESUME_ONLY);
+                startActivities(new Intent[]{library, resume});
+            }
+            return;
+        }
+
+        // Build the intent while the service is bound. A replacement still
+        // requires confirmation for the specific app that was running.
+        Intent start = ServerHelper.createStartIntent(this, app, details, managerBinder);
+        if (running == 0 || running == app.getAppId()) {
+            launchApp(start);
+        } else {
+            currentDialog = GlassDialogs.confirmQuit(this,
+                    () -> launchApp(ServerHelper.setStartPolicy(start, StreamStartPolicy.replace(running))),
+                    this::finish);
+        }
+    }
+
+    private void launchApp(Intent intent) {
+        finish();
+        startActivities(new Intent[]{intent});
+    }
+
+    protected boolean validateInput(String uuidString, String appIdString, String nameString) {
         if (uuidString != null && !uuidString.isEmpty()) {
             try {
                 UUID.fromString(uuidString);
             } catch (IllegalArgumentException ex) {
-                showError(R.string.scut_invalid_uuid);
+                showError(R.array.scut_invalid_uuid);
                 return false;
             }
         } else {
             // UUID is null, so fallback to Name
             if (nameString == null || nameString.isEmpty()) {
-                showError(R.string.scut_invalid_uuid);
+                showError(R.array.scut_invalid_uuid);
                 return false;
             }
         }
@@ -225,7 +156,7 @@ public class ShortcutTrampoline extends Activity {
             try {
                 Integer.parseInt(appIdString);
             } catch (NumberFormatException ex) {
-                showError(R.string.scut_invalid_app_id);
+                showError(R.array.scut_invalid_app_id);
                 return false;
             }
         }
@@ -239,7 +170,6 @@ public class ShortcutTrampoline extends Activity {
 
         UiHelper.notifyNewRootView(this);
         ComputerDatabaseManager dbManager = new ComputerDatabaseManager(this);
-        ComputerDetails _computer = null;
 
         // PC arguments, both are optional, but at least one must be provided
         uuidString = getIntent().getStringExtra(AppView.UUID_EXTRA);
@@ -256,21 +186,21 @@ public class ShortcutTrampoline extends Activity {
 
         if (uuidString == null || uuidString.isEmpty()) {
             // Use nameString to find the corresponding UUID
-            _computer = dbManager.getComputerByName(nameString);
+            ComputerDetails computer = dbManager.getComputerByName(nameString);
 
-            if (_computer == null) {
-                showError(R.string.scut_pc_not_found);
+            if (computer == null) {
+                showError(R.array.scut_pc_not_found);
                 return;
             }
 
-            uuidString = _computer.uuid;
+            uuidString = computer.uuid;
 
             // Set the AppView UUID intent, since it wasn't provided
             setIntent(new Intent(getIntent()).putExtra(AppView.UUID_EXTRA, uuidString));
         }
 
         if (appIdString != null && !appIdString.isEmpty()) {
-            app = new NvApp(getIntent().getStringExtra(Game.EXTRA_APP_NAME),
+            app = new NvApp(appNameString,
                     Integer.parseInt(appIdString),
                     getIntent().getBooleanExtra(Game.EXTRA_APP_HDR, false));
         }
@@ -281,7 +211,7 @@ public class ShortcutTrampoline extends Activity {
                 String rawAppList = CacheHelper.readInputStreamToString(CacheHelper.openCacheFileForInput(getCacheDir(), "applist", uuidString));
 
                 if (rawAppList.isEmpty()) {
-                    showError(R.string.scut_invalid_app_id);
+                    showError(R.array.scut_invalid_app_id);
                     return;
                 }
                 List<NvApp> applist = NvHTTP.getAppListByReader(new StringReader(rawAppList));
@@ -293,7 +223,7 @@ public class ShortcutTrampoline extends Activity {
                     }
                 }
                 if (appId < 0) {
-                    showError(R.string.scut_invalid_app_id);
+                    showError(R.array.scut_invalid_app_id);
                     return;
                 }
                 setIntent(new Intent(getIntent()).putExtra(Game.EXTRA_APP_ID, appId));
@@ -302,22 +232,22 @@ public class ShortcutTrampoline extends Activity {
                         appId,
                         getIntent().getBooleanExtra(Game.EXTRA_APP_HDR, false));
             } catch (IOException | XmlPullParserException e) {
-                showError(R.string.scut_invalid_app_id);
+                showError(R.array.scut_invalid_app_id);
                 return;
             }
         }
 
         // Bind to the computer manager service
-        currentDialog = GlassDialogs.loading(this, getText(R.string.conn_establishing_title),
-                getText(R.string.applist_connect_msg), this::finish);
+        currentDialog = GlassDialogs.loading(this, ClientText.get(ShortcutTrampoline.this, R.array.conn_establishing_title),
+                ClientText.get(ShortcutTrampoline.this, R.array.applist_connect_msg), this::finish);
         serviceBound = bindService(new Intent(this, ComputerManagerService.class), serviceConnection,
                 Service.BIND_AUTO_CREATE);
-        if (!serviceBound) showError(R.string.scut_pc_not_found);
+        if (!serviceBound) showError(R.array.scut_pc_not_found);
     }
 
     private void showError(int message) {
         dismissDialog();
-        currentDialog = GlassDialogs.message(this, getText(R.string.conn_error_title), getText(message), this::finish, null);
+        currentDialog = GlassDialogs.message(this, ClientText.get(ShortcutTrampoline.this, R.array.conn_error_title), ClientText.get(this, message), this::finish, null);
     }
 
     private void dismissDialog() {

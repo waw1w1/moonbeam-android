@@ -30,6 +30,7 @@ import androidx.core.app.ActivityOptionsCompat
 import com.limelight.AppView
 import com.limelight.LimeLog
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.preferences.GlPreferences
 import com.limelight.preferences.StreamSettings
 import com.limelight.ui.VariantHooks
@@ -212,7 +213,9 @@ class LibraryActivity : ComponentActivity(), LibraryActions {
         val nav = navFor(event.keyCode)
         if (nav == null) return super.dispatchKeyEvent(event)
         // While typing, the text field keeps its own keys; only leaving the field is ours
-        if (model.textEditing && nav !in setOf(Nav.Up, Nav.Down, Nav.Back) && event.keyCode != KeyEvent.KEYCODE_BUTTON_A) {
+        if (model.textEditing && nav != Nav.Up && nav != Nav.Down && nav != Nav.Back &&
+            event.keyCode != KeyEvent.KEYCODE_BUTTON_A
+        ) {
             return super.dispatchKeyEvent(event)
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
@@ -286,17 +289,10 @@ class LibraryActivity : ComponentActivity(), LibraryActions {
     }
 
     private fun navFor(code: Int): Nav? = when (code) {
-        KeyEvent.KEYCODE_DPAD_LEFT -> Nav.Left
-        KeyEvent.KEYCODE_DPAD_RIGHT -> Nav.Right
-        KeyEvent.KEYCODE_DPAD_UP -> Nav.Up
-        KeyEvent.KEYCODE_DPAD_DOWN -> Nav.Down
-        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
-        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_SPACE -> Nav.Confirm
-        KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_B -> Nav.Back
         KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_Q, KeyEvent.KEYCODE_PAGE_UP -> Nav.Prev
         KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_E, KeyEvent.KEYCODE_PAGE_DOWN -> Nav.Next
         KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_BUTTON_X -> Nav.Menu
-        else -> null
+        else -> Nav.fromKeyCode(code)
     }
 
     private fun onNav(nav: Nav) {
@@ -343,7 +339,7 @@ class LibraryActivity : ComponentActivity(), LibraryActions {
         } catch (e: ActivityNotFoundException) {
             LimeLog.warning("Unable to open stream: ${e.message}")
             returnFromStream()
-            model.toast(getString(R.string.conn_error_title))
+            model.toast(clientText(R.array.conn_error_title))
         }
     }
 

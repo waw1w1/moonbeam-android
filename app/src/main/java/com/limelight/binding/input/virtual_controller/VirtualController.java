@@ -21,13 +21,13 @@ import java.util.List;
 
 public class VirtualController {
     public static class ControllerInputContext {
-        public short inputMap = 0x0000;
-        public byte leftTrigger = 0x00;
-        public byte rightTrigger = 0x00;
-        public short rightStickX = 0x0000;
-        public short rightStickY = 0x0000;
-        public short leftStickX = 0x0000;
-        public short leftStickY = 0x0000;
+        public short inputMap;
+        public byte leftTrigger;
+        public byte rightTrigger;
+        public short rightStickX;
+        public short rightStickY;
+        public short leftStickX;
+        public short leftStickY;
     }
 
     public enum ControllerMode {
@@ -40,59 +40,42 @@ public class VirtualController {
     private final Context context;
     private final Handler handler;
 
-    private final Runnable delayedRetransmitRunnable = new Runnable() {
-        @Override
-        public void run() {
-            sendControllerInputContextInternal();
-        }
-    };
+    private final Runnable delayedRetransmitRunnable = this::sendControllerInputContextInternal;
+    private final FrameLayout frameLayout;
+    private final ControllerInputContext inputContext = new ControllerInputContext();
+    private final Button buttonConfigure;
+    private final List<VirtualControllerElement> elements = new ArrayList<>();
+    private ControllerMode currentMode = ControllerMode.Active;
 
-    private FrameLayout frame_layout = null;
-
-    ControllerMode currentMode = ControllerMode.Active;
-    ControllerInputContext inputContext = new ControllerInputContext();
-
-    private Button buttonConfigure = null;
-
-    private List<VirtualControllerElement> elements = new ArrayList<>();
-
-    public VirtualController(final ControllerHandler controllerHandler, FrameLayout layout, final Context context) {
+    public VirtualController(ControllerHandler controllerHandler, FrameLayout layout, Context context) {
         this.controllerHandler = controllerHandler;
-        this.frame_layout = layout;
+        this.frameLayout = layout;
         this.context = context;
-        this.handler = new Handler(Looper.getMainLooper());
+        handler = new Handler(Looper.getMainLooper());
 
         buttonConfigure = new Button(context);
         buttonConfigure.setAlpha(0.25f);
         buttonConfigure.setFocusable(false);
         buttonConfigure.setBackgroundResource(R.drawable.ic_settings);
-        buttonConfigure.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                String message;
+        buttonConfigure.setOnClickListener(v -> changeMode());
+    }
 
-                if (currentMode == ControllerMode.Active){
-                    currentMode = ControllerMode.MoveButtons;
-                    message = "Entering configuration mode (Move buttons)";
-                } else if (currentMode == ControllerMode.MoveButtons) {
-                    currentMode = ControllerMode.ResizeButtons;
-                    message = "Entering configuration mode (Resize buttons)";
-                } else {
-                    currentMode = ControllerMode.Active;
-                    VirtualControllerConfigurationLoader.saveProfile(VirtualController.this, context);
-                    message = "Exiting configuration mode";
-                }
-
-                Toast.makeText(context, message, Toast.LENGTH_SHORT).show();
-
-                buttonConfigure.invalidate();
-
-                for (VirtualControllerElement element : elements) {
-                    element.invalidate();
-                }
-            }
-        });
-
+    private void changeMode() {
+        String message;
+        if (currentMode == ControllerMode.Active) {
+            currentMode = ControllerMode.MoveButtons;
+            message = "Entering configuration mode (Move buttons)";
+        } else if (currentMode == ControllerMode.MoveButtons) {
+            currentMode = ControllerMode.ResizeButtons;
+            message = "Entering configuration mode (Resize buttons)";
+        } else {
+            currentMode = ControllerMode.Active;
+            VirtualControllerConfigurationLoader.saveProfile(this, context);
+            message = "Exiting configuration mode";
+        }
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show();
+        buttonConfigure.invalidate();
+        for (VirtualControllerElement element : elements) element.invalidate();
     }
 
     Handler getHandler() {
@@ -100,28 +83,25 @@ public class VirtualController {
     }
 
     public void hide() {
-        for (VirtualControllerElement element : elements) {
-            element.setVisibility(View.INVISIBLE);
-        }
-
-        buttonConfigure.setVisibility(View.INVISIBLE);
+        setVisibility(View.INVISIBLE);
     }
 
     public void show() {
-        for (VirtualControllerElement element : elements) {
-            element.setVisibility(View.VISIBLE);
-        }
+        setVisibility(View.VISIBLE);
+    }
 
-        buttonConfigure.setVisibility(View.VISIBLE);
+    private void setVisibility(int visibility) {
+        for (VirtualControllerElement element : elements) element.setVisibility(visibility);
+        buttonConfigure.setVisibility(visibility);
     }
 
     public void removeElements() {
         for (VirtualControllerElement element : elements) {
-            frame_layout.removeView(element);
+            frameLayout.removeView(element);
         }
         elements.clear();
 
-        frame_layout.removeView(buttonConfigure);
+        frameLayout.removeView(buttonConfigure);
     }
 
     public void setOpacity(int opacity) {
@@ -135,7 +115,7 @@ public class VirtualController {
         FrameLayout.LayoutParams layoutParams = new FrameLayout.LayoutParams(width, height);
         layoutParams.setMargins(x, y, 0, 0);
 
-        frame_layout.addView(element, layoutParams);
+        frameLayout.addView(element, layoutParams);
     }
 
     public List<VirtualControllerElement> getElements() {
@@ -151,7 +131,7 @@ public class VirtualController {
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(buttonSize, buttonSize);
         params.leftMargin = 15;
         params.topMargin = 15;
-        frame_layout.addView(buttonConfigure, params);
+        frameLayout.addView(buttonConfigure, params);
 
         // Start with the default layout
         VirtualControllerConfigurationLoader.createDefaultLayout(this, context);
@@ -168,8 +148,13 @@ public class VirtualController {
         return inputContext;
     }
 
-    private void sendControllerInputContextInternal() {
+    void setButton(int flag, boolean down) {
+        if (down) inputContext.inputMap |= flag;
+        else inputContext.inputMap &= ~flag;
+        sendControllerInputContext();
+    }
 
+    private void sendControllerInputContextInternal() {
         if (controllerHandler != null) {
             controllerHandler.reportOscState(
                     inputContext.inputMap,

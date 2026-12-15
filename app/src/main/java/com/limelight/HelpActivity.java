@@ -56,7 +56,7 @@ public class HelpActivity extends Activity {
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 if (loadingDialog == null) {
                     loadingDialog = GlassDialogs.loading(HelpActivity.this,
-                            getText(R.string.help_loading_title), getText(R.string.help_loading_msg), null);
+                            ClientText.get(HelpActivity.this, R.array.help_loading_title), ClientText.get(HelpActivity.this, R.array.help_loading_msg), null);
                 }
 
                 refreshBackDispatchState();

@@ -27,10 +27,10 @@ import static com.limelight.binding.video.LocalUpdatePacket.newer;
 final class LocalUpdateSession {
     private static final int READY = 1, APPLIED = 2, RESET = 3, MISSING = 4;
     private static final long REORDER_NS = 6_000_000L;
-    private static final int WAIT_MS = 180;
-    private final Handler main = new Handler(Looper.getMainLooper());
+    static final int WAIT_MS = 180;
+    final Handler main = new Handler(Looper.getMainLooper());
     private final HandlerThread thread = new HandlerThread("LocalUpdates");
-    private final Handler worker;
+    final Handler worker;
     private final SurfaceView video;
     private final int width, height;
     private final long[] timestamps = new long[128];
@@ -41,7 +41,13 @@ final class LocalUpdateSession {
     private final long[] recordedNs;
     private long queuedNs;
     private int cursor;
-    private volatile boolean closed, ready, hdr;
+    private static final int BLOCKED = 0, SDR = 1, PQ = 2;
+    private final boolean tenBit;
+    private final int[] outputColors; // V4 only. Stamp a frame before releasing it to the surface.
+    private boolean hostHdr, disabled;
+    private int videoColor, targetColor, decodedColor;
+    private volatile boolean closed, ready, hdr, switching;
+    private volatile int colorEpoch;
     private volatile int generation;
     private volatile long lastOutput;
     // Guarded by timingLock. Replacing a patch must not extend the video deadline.
@@ -67,11 +73,15 @@ final class LocalUpdateSession {
         if (l != ol || t != ot || r != or || b != ob) reset();
     };
 
-    LocalUpdateSession(SurfaceView video, int width, int height, int patternVersion) {
+    LocalUpdateSession(SurfaceView video, int width, int height, int patternVersion, boolean tenBit) {
         this.video = video;
         this.width = width;
         this.height = height;
+        this.tenBit = tenBit;
         int version = MoonBridge.localUpdateVersion();
+        outputColors = version == 4 ? new int[timestamps.length] : null;
+        disabled = outputColors != null && tenBit;
+        videoColor = targetColor = disabled ? BLOCKED : SDR;
         assembler = version >= 2 ? new AdaptiveUpdate.Assembler(version, patternVersion) : null;
         int statsVersion = MoonBridge.localUpdateStatsVersion();
         stats = statsVersion == 0 ? null : new LocalUpdateStats(statsVersion);
@@ -107,7 +117,16 @@ final class LocalUpdateSession {
             int slot = cursor++ & 127;
             timestamps[slot] = pts;
             frames[slot] = frame;
+            if (outputColors != null) outputColors[slot] = -1;
             if (stats != null) recordedNs[slot] = System.nanoTime();
+        }
+    }
+
+    void decoded(long pts) {
+        if (outputColors == null) return;
+        synchronized (timingLock) {
+            int slot = lookupSlot(pts);
+            if (slot >= 0) outputColors[slot] = colorEpoch;
         }
     }
 
@@ -136,11 +155,12 @@ final class LocalUpdateSession {
     }
 
     void rendered(long pts, long renderNs, long callbackNs) {
-        if (closed || hdr) return;
+        if (closed || switching || disabled || (hdr && outputColors == null)) return;
         int frame;
         long inputNs;
         synchronized (timingLock) {
             int slot = lookupSlot(pts);
+            if (slot >= 0 && outputColors != null && outputColors[slot] != colorEpoch) return;
             frame = slot < 0 ? 0 : frames[slot];
             inputNs = slot < 0 || stats == null ? 0 : recordedNs[slot];
         }
@@ -172,11 +192,15 @@ final class LocalUpdateSession {
             applied = 0;
             main.removeCallbacks(commitTimeout);
         }
-        if (!ready && !probing && layer.bindDisplay()) {
+        if (!ready && !probing && !disabled) {
+            if (!layer.bindDisplay(hdr)) {
+                if (hdr) hdrFailed();
+                return;
+            }
             probing = true;
             int epoch = generation;
             layer.replace(null, () -> {
-                if (closed || epoch != generation || !probing || hdr) return;
+                if (closed || switching || epoch != generation || !probing || !layer.usable()) return;
                 probing = false;
                 ready = true;
                 main.removeCallbacks(commitTimeout);
@@ -202,13 +226,13 @@ final class LocalUpdateSession {
 
     private final Runnable heartbeat = new Runnable() {
         @Override public void run() {
-            if (!ready || closed) return;
+            if (!ready || closed || switching) return;
             if (!layer.usable() || (lastOutput > lastRender + 10 &&
                     SystemClock.uptimeMillis() - lastRender > WAIT_MS)) {
                 reset();
                 return;
             }
-            send(READY, 0, displayed);
+            send(READY, hdr ? 1 : 0, displayed);
             main.postDelayed(this, 1000);
         }
     };
@@ -249,7 +273,7 @@ final class LocalUpdateSession {
             mask = update.missing;
             epoch = generation;
         }
-        if (ready && !closed && generation == epoch && !newer(displayed, base))
+        if (ready && !closed && !switching && generation == epoch && !newer(displayed, base))
             MoonBridge.sendLocalUpdateStatus(MISSING, sequence, base, mask, 0);
     }
 
@@ -264,10 +288,10 @@ final class LocalUpdateSession {
     synchronized void receive(byte[] data) {
         long receivedNs = stats == null && assembler == null ? 0 : System.nanoTime();
         if (assembler != null) {
-            if (closed || !ready) return;
+            if (closed || switching || !ready) return;
             AdaptiveUpdate complete;
             try {
-                complete = assembler.receive(data, width, height, displayed, receivedNs);
+                complete = assembler.receive(data, width, height, displayed, receivedNs, hdr);
             } catch (DataFormatException badPacket) {
                 failUpdate(generation, data.length >= 12 ? ByteBuffer.wrap(data).getInt(8) : 0,
                         data.length >= 8 ? sequence(data) : 0);
@@ -320,7 +344,11 @@ final class LocalUpdateSession {
             assembled = null;
             epoch = generation;
         }
-        if ((packet == null && complete == null) || closed || !ready) return;
+        if ((packet == null && complete == null) || closed || switching || !ready) return;
+        if (decodedColor != colorEpoch) {
+            decodedSequence = 0;
+            decodedColor = colorEpoch;
+        }
         int base = 0, sequence = 0;
         try {
             LocalUpdatePacket v1 = complete == null ? LocalUpdatePacket.decode(packet, width, height) : null;
@@ -331,7 +359,7 @@ final class LocalUpdateSession {
                 return;
             }
             if (sequence == applied && base == displayed) {
-                if (epoch == generation && ready && !closed) sendNow(APPLIED, sequence, base);
+                if (epoch == generation && ready && !closed && !switching) sendNow(APPLIED, sequence, base);
                 return;
             }
             if (decodedSequence != 0 && !newer(sequence, decodedSequence)) {
@@ -344,13 +372,13 @@ final class LocalUpdateSession {
             } else {
                 update = new Snapshot(v1, receivedNs);
             }
-            if (epoch != generation || !ready || closed) return;
+            if (epoch != generation || !ready || closed || switching) return;
             decodedSequence = sequence;
             Snapshot previous = pendingUi.getAndSet(update);
             if (previous != null && previous.sequence != update.sequence) replaced();
             main.removeCallbacksAndMessages(decode);
             main.postAtTime(() -> {
-                if (pendingUi.compareAndSet(update, null) && epoch == generation && ready && !closed)
+                if (pendingUi.compareAndSet(update, null) && epoch == generation && ready && !closed && !switching)
                     accept(update);
             }, decode, SystemClock.uptimeMillis());
         } catch (DataFormatException | RuntimeException | OutOfMemoryError error) {
@@ -365,7 +393,7 @@ final class LocalUpdateSession {
             if (epoch != generation || !ready || closed ||
                     (base != 0 && newer(displayed, base)) ||
                     (sequence != 0 && latest != 0 && !newer(sequence, latest))) return;
-            reset(sequence, base);
+            reset(sequence, base, false);
         });
     }
 
@@ -406,14 +434,14 @@ final class LocalUpdateSession {
         int epoch = generation;
         int sequence = update.sequence, base = update.base;
         layer.replace(update, baseWaitNs, () -> {
-            if (closed || !ready || generation != epoch || displayed != base ||
+            if (closed || !ready || switching || generation != epoch || displayed != base ||
                     (applied != 0 && !newer(sequence, applied))) return;
             if (current != null && current.sequence == sequence) main.removeCallbacks(commitTimeout);
             // Publish a reference only after this exact draw has committed.
-            if (update.adaptive != null) {
+            if (update.image != null) {
                 // Advance even for an unreferenceable update, so only the
                 // last eight committed snapshots can remain addressable.
-                boolean reusable = update.background != null || update.adaptive.hasReferences();
+                boolean reusable = update.baseImage != null || update.image.reusable;
                 committedImages.set(cacheCursor++ & 7, reusable ? update : null);
             }
             applied = sequence;
@@ -431,12 +459,15 @@ final class LocalUpdateSession {
         reset();
     };
     private final Runnable baseTimeout = this::reset;
-    private final Runnable commitTimeout = this::reset;
+    private final Runnable commitTimeout = () -> {
+        if (hdr) hdrFailed();
+        else reset();
+    };
 
     private void send(int status, int sequence, int frame) {
         int epoch = generation;
         worker.post(() -> {
-            if (status == RESET || (!closed && epoch == generation))
+            if (status == RESET || (!closed && !switching && epoch == generation))
                 sendNow(status, sequence, frame);
         });
     }
@@ -452,9 +483,45 @@ final class LocalUpdateSession {
         MoonBridge.sendLocalUpdateStatus(status, sequence, frame, width, height);
     }
 
-    void setHdr(boolean enabled) {
-        hdr = enabled;
-        if (enabled) reset();
+    synchronized void setHdr(boolean enabled) {
+        if (outputColors == null) {
+            hdr = enabled;
+            if (enabled) reset();
+        } else {
+            hostHdr = enabled;
+            selectColor();
+        }
+    }
+
+    // Control and codec callbacks arrive on different threads and in either
+    // order. Stop accepting and acknowledging packets as soon as they disagree.
+    private void selectColor() {
+        int next = hostHdr == (videoColor == PQ) ? videoColor : BLOCKED;
+        if (next == targetColor) return;
+        targetColor = next;
+        switching = true;
+        int revision = ++colorEpoch;
+        main.post(() -> {
+            if (closed || revision != colorEpoch) return;
+            // The first frame of the new format may already have been queued.
+            // Keep its PTS, but reject every output tagged with the old colour.
+            reset(0, 0, true);
+            latest = 0;
+            hdr = next == PQ;
+            disabled = next == BLOCKED;
+            synchronized (this) {
+                if (revision == colorEpoch) switching = false;
+            }
+        });
+    }
+
+    boolean canDrawHdr() {
+        return hdr && !closed && !switching && !disabled;
+    }
+
+    void hdrFailed() {
+        disabled = true;
+        reset();
     }
 
     void format(MediaFormat format) {
@@ -463,9 +530,23 @@ final class LocalUpdateSession {
         int h = format.getInteger("crop-bottom", format.getInteger(MediaFormat.KEY_HEIGHT, height) - 1)
                 - format.getInteger("crop-top", 0) + 1;
         int transfer = format.getInteger(MediaFormat.KEY_COLOR_TRANSFER, 0);
-        if (w != width || h != height || format.getInteger(MediaFormat.KEY_ROTATION, 0) != 0 ||
-                transfer == MediaFormat.COLOR_TRANSFER_ST2084 || transfer == MediaFormat.COLOR_TRANSFER_HLG)
+        if (w != width || h != height || format.getInteger(MediaFormat.KEY_ROTATION, 0) != 0) {
             close();
+            return;
+        }
+        boolean pq = transfer == MediaFormat.COLOR_TRANSFER_ST2084;
+        boolean hlg = transfer == MediaFormat.COLOR_TRANSFER_HLG;
+        if (outputColors == null) {
+            if (pq || hlg) close();
+            return;
+        }
+        int standard = format.getInteger(MediaFormat.KEY_COLOR_STANDARD, 0);
+        synchronized (this) {
+            if (pq) videoColor = tenBit && standard == MediaFormat.COLOR_STANDARD_BT2020 ? PQ : BLOCKED;
+            else videoColor = hlg || (transfer == 0 && standard == MediaFormat.COLOR_STANDARD_BT2020)
+                    ? BLOCKED : SDR;
+            selectColor();
+        }
     }
 
     void reset() {
@@ -473,7 +554,7 @@ final class LocalUpdateSession {
             main.post(this::reset);
             return;
         }
-        reset(0, 0);
+        reset(0, 0, false);
     }
 
     private void discardInput() {
@@ -484,7 +565,7 @@ final class LocalUpdateSession {
         worker.removeCallbacks(checkFragments);
     }
 
-    private void reset(int sequence, int base) {
+    private void reset(int sequence, int base, boolean colorChange) {
         if (closed) return;
         boolean active = ready || probing;
         ready = probing = false;
@@ -492,8 +573,10 @@ final class LocalUpdateSession {
             generation++;
             discardInput();
         }
-        synchronized (timingLock) {
-            Arrays.fill(timestamps, 0);
+        if (!colorChange) {
+            synchronized (timingLock) {
+                Arrays.fill(timestamps, 0);
+            }
         }
         Snapshot failed = future != null ? future : current;
         if (active) {
@@ -517,7 +600,7 @@ final class LocalUpdateSession {
         pendingUi.set(null);
         clearReferences();
         displayed = applied = 0;
-        if (layer != null) layer.replace(null, null);
+        if (layer != null) layer.reset();
     }
 
     boolean isClosed() { return closed; }

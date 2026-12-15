@@ -23,11 +23,11 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.nvstream.StreamStartPolicy
 import com.limelight.ui.data.CoverArt
 import com.limelight.ui.data.HostUi
@@ -81,7 +81,7 @@ fun AppPanel(
 
     val running = host.runningAppId == app.id
     val otherRunning = host.runningAppId != 0 && !running
-    val runningName = host.runningAppName ?: stringResource(R.string.ui_running_app_fallback)
+    val runningName = host.runningAppName ?: clientText(R.array.ui_running_app_fallback)
 
     Box(
         Modifier
@@ -102,8 +102,8 @@ fun AppPanel(
             .then(if (menu.page == AppPage.Details) Modifier else Modifier.verticalScroll(pageScroll)).padding(8.dp)) {
             SettleIn(menu.page, if (menu.page == AppPage.Actions) 0 else 1) {
                 val status = when {
-                    running -> stringResource(R.string.ui_app_running_status)
-                    app.hidden -> stringResource(R.string.ui_app_hidden_status)
+                    running -> clientText(R.array.ui_app_running_status)
+                    app.hidden -> clientText(R.array.ui_app_hidden_status)
                     else -> host.name
                 }
                 when (menu.page) {
@@ -118,13 +118,13 @@ fun AppPanel(
                         }
                         when {
                             running -> {
-                                PanelRow(hub, "app:resume", SCOPE_APP, stringResource(R.string.ui_app_resume)) {
+                                PanelRow(hub, "app:resume", SCOPE_APP, clientText(R.array.ui_app_resume)) {
                                     launch(StreamStartPolicy.RESUME_ONLY)
                                 }
                                 val quitKey = "app:quit:${host.uuid}:${app.id}"
                                 val armed = model.armed[quitKey] == true
                                 PanelRow(hub, "app:quit", SCOPE_APP,
-                                    stringResource(if (armed) R.string.ui_quit_armed else R.string.ui_app_quit), danger = true) {
+                                    clientText(if (armed) R.array.ui_quit_armed else R.array.ui_app_quit), danger = true) {
                                     model.twoStep(quitKey) {
                                         model.closeApp()
                                         model.launch { model.toast(backend.quit(host.uuid, app.id).message) }
@@ -136,40 +136,40 @@ fun AppPanel(
                                 val quitStartKey = "app:quitStart:${host.uuid}:${app.id}:$runningAppId"
                                 val armed = model.armed[quitStartKey] == true
                                 PanelRow(hub, "app:quitStart", SCOPE_APP,
-                                    if (armed) stringResource(R.string.ui_quit_start_armed, runningName)
-                                    else stringResource(R.string.ui_app_quit_start, runningName),
+                                    if (armed) clientText(R.array.ui_quit_start_armed, runningName)
+                                    else clientText(R.array.ui_app_quit_start, runningName),
                                     danger = armed) {
                                     model.twoStep(quitStartKey) { launch(StreamStartPolicy.replace(runningAppId)) }
                                 }
                             }
-                            else -> PanelRow(hub, "app:start", SCOPE_APP, stringResource(R.string.ui_app_start)) {
+                            else -> PanelRow(hub, "app:start", SCOPE_APP, clientText(R.array.ui_app_start)) {
                                 launch(StreamStartPolicy.START_OR_RESUME)
                             }
                         }
                         // Same rule as before: the running app cannot be hidden unless it already is
                         if (!running || app.hidden) {
-                            val feedback = stringResource(if (app.hidden) R.string.ui_app_unhidden else R.string.ui_app_hidden, app.name)
+                            val feedback = clientText(if (app.hidden) R.array.ui_app_unhidden else R.array.ui_app_hidden, app.name)
                             PanelRow(hub, "app:hide", SCOPE_APP,
-                                stringResource(if (app.hidden) R.string.ui_app_unhide else R.string.ui_app_hide)) {
+                                clientText(if (app.hidden) R.array.ui_app_unhide else R.array.ui_app_hide)) {
                                 backend.setHidden(host.uuid, app.id, !app.hidden)
                                 model.toast(feedback)
                                 model.closeApp()
                             }
                         }
-                        PanelRow(hub, "app:details", SCOPE_APP, stringResource(R.string.applist_menu_details).trim()) {
+                        PanelRow(hub, "app:details", SCOPE_APP, clientText(R.array.applist_menu_details).trim()) {
                             model.appPage(AppPage.Details)
                         }
                         if (backend.canPinShortcut() && (art is CoverArt.Image || backend.isDemo)) {
-                            val failure = stringResource(R.string.unable_to_pin_shortcut)
-                            PanelRow(hub, "app:pin", SCOPE_APP, stringResource(R.string.ui_app_shortcut)) {
+                            val failure = clientText(R.array.unable_to_pin_shortcut)
+                            PanelRow(hub, "app:pin", SCOPE_APP, clientText(R.array.ui_app_shortcut)) {
                                 if (!backend.pinShortcut(host.uuid, app, art)) model.toast(failure)
                                 model.closeApp()
                             }
                         }
                     }
                     AppPage.Details -> {
-                        PanelHeader(hub, SCOPE_APP, stringResource(R.string.title_details).trim(), app.name, "app:back",
-                            stringResource(R.string.ui_back)) { model.appPage(AppPage.Actions) }
+                        PanelHeader(hub, SCOPE_APP, clientText(R.array.title_details).trim(), app.name, "app:back",
+                            clientText(R.array.ui_back)) { model.appPage(AppPage.Actions) }
                         PanelText(backend.appDetails(host.uuid, app.id), hub, SCOPE_APP, mono = true)
                     }
                 }

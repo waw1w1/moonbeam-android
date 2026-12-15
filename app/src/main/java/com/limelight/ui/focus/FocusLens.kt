@@ -132,7 +132,7 @@ fun FocusLens(
     }
     if (refract) {
         m = m.drawPlainBackdrop(
-            backdrop = backdrop!!,
+            backdrop = backdrop,
             shape = { RoundedCornerShape(with(density) { r.value.toDp() }) },
             effects = { lens(14.dp.toPx(), 34.dp.toPx()) },
         )

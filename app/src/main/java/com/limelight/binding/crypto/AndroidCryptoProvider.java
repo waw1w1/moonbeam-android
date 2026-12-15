@@ -5,16 +5,19 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.OutputStreamWriter;
+import java.io.InputStreamReader;
 import java.io.StringWriter;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
-import java.security.Provider;
 import java.security.SecureRandom;
+import java.security.Signature;
+import java.security.cert.CertificateEncodingException;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
@@ -24,16 +27,26 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
 
-import org.bouncycastle.asn1.x500.X500Name;
-import org.bouncycastle.asn1.x500.X500NameBuilder;
-import org.bouncycastle.asn1.x500.style.BCStyle;
-import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
-import org.bouncycastle.cert.X509v3CertificateBuilder;
-import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
-import org.bouncycastle.jce.provider.BouncyCastleProvider;
-import org.bouncycastle.openssl.jcajce.JcaPEMWriter;
-import org.bouncycastle.operator.ContentSigner;
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.bouncycastle.asn1.ASN1Encodable;
+import org.bouncycastle.asn1.ASN1Encoding;
+import org.bouncycastle.asn1.ASN1Integer;
+import org.bouncycastle.asn1.ASN1ObjectIdentifier;
+import org.bouncycastle.asn1.ASN1Sequence;
+import org.bouncycastle.asn1.DERBitString;
+import org.bouncycastle.asn1.DERNull;
+import org.bouncycastle.asn1.DERSequence;
+import org.bouncycastle.asn1.DERSet;
+import org.bouncycastle.asn1.DERTaggedObject;
+import org.bouncycastle.asn1.DERUTF8String;
+import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
+import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
+import org.bouncycastle.asn1.pkcs.RSAPrivateKey;
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
+import org.bouncycastle.asn1.x509.Time;
+import org.bouncycastle.asn1.x509.Validity;
+import org.bouncycastle.util.io.pem.PemObject;
+import org.bouncycastle.util.io.pem.PemReader;
+import org.bouncycastle.util.io.pem.PemWriter;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -53,13 +66,10 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
 
     private static final Object globalCryptoLock = new Object();
 
-    private static final Provider bcProvider = new BouncyCastleProvider();
-
     public AndroidCryptoProvider(Context c) {
-        String dataPath = c.getFilesDir().getAbsolutePath();
-
-        certFile = new File(dataPath + File.separator + "client.crt");
-        keyFile = new File(dataPath + File.separator + "client.key");
+        File dir = c.getFilesDir();
+        certFile = new File(dir, "client.crt");
+        keyFile = new File(dir, "client.key");
     }
 
     private byte[] loadFileToBytes(File f) {
@@ -69,14 +79,43 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
 
         try (final FileInputStream fin = new FileInputStream(f)) {
             byte[] fileData = new byte[(int) f.length()];
-            if (fin.read(fileData) != f.length()) {
-                // Failed to read
-                fileData = null;
-            }
-            return fileData;
+            return fin.read(fileData) == f.length() ? fileData : null;
         } catch (IOException e) {
             return null;
         }
+    }
+
+    private static X509Certificate readCertificate(byte[] data) throws CertificateException {
+        // Some Android parsers reject PEM with a preamble. Decode only for
+        // the certificate factory. Pairing must still send the original bytes.
+        if (data.length != 0 && data[0] != 0x30) {
+            try (PemReader reader = new PemReader(new InputStreamReader(
+                    new ByteArrayInputStream(data), StandardCharsets.US_ASCII))) {
+                PemObject pem = reader.readPemObject();
+                if (pem == null || !("CERTIFICATE".equals(pem.getType()) || "X509 CERTIFICATE".equals(pem.getType())))
+                    throw new CertificateException("Missing PEM certificate");
+                data = pem.getContent();
+            } catch (IOException | RuntimeException e) {
+                throw new CertificateException(e);
+            }
+        }
+        CertificateFactory factory = CertificateFactory.getInstance("X.509");
+        return (X509Certificate) factory.generateCertificate(new ByteArrayInputStream(data));
+    }
+
+    private static PrivateKey readKey(byte[] data) throws NoSuchAlgorithmException, InvalidKeySpecException {
+        // Require one complete ASN.1 object even on platforms that ignore
+        // trailing bytes. Wrap legacy PKCS#1 keys in memory for older Android.
+        try {
+            ASN1Sequence sequence = ASN1Sequence.getInstance(data);
+            if (sequence.getObjectAt(1) instanceof ASN1Integer) {
+                AlgorithmIdentifier rsa = new AlgorithmIdentifier(PKCSObjectIdentifiers.rsaEncryption, DERNull.INSTANCE);
+                data = new PrivateKeyInfo(rsa, RSAPrivateKey.getInstance(sequence)).getEncoded();
+            }
+        } catch (IOException | RuntimeException e) {
+            throw new InvalidKeySpecException(e);
+        }
+        return KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(data));
     }
 
     private boolean loadCertKeyPair() {
@@ -90,11 +129,9 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
         }
 
         try {
-            CertificateFactory certFactory = CertificateFactory.getInstance("X.509", bcProvider);
-            cert = (X509Certificate) certFactory.generateCertificate(new ByteArrayInputStream(certBytes));
+            cert = readCertificate(certBytes);
             pemCertBytes = certBytes;
-            KeyFactory keyFactory = KeyFactory.getInstance("RSA", bcProvider);
-            key = keyFactory.generatePrivate(new PKCS8EncodedKeySpec(keyBytes));
+            key = readKey(keyBytes);
         } catch (CertificateException e) {
             // May happen if the cert is corrupt
             LimeLog.warning("Corrupted certificate");
@@ -110,45 +147,47 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
         return true;
     }
 
+    // This client has one fixed X.509 name and no extensions. Build that
+    // structure directly so we need no general-purpose X.500 name parser.
+    private static X509Certificate selfSigned(KeyPair pair, BigInteger serial, Date start, Date end)
+            throws GeneralSecurityException, IOException {
+        DERSequence commonName = new DERSequence(new ASN1ObjectIdentifier("2.5.4.3"),
+                new DERUTF8String("NVIDIA GameStream Client"));
+        DERSequence name = new DERSequence(new DERSet(commonName));
+        AlgorithmIdentifier algorithm = new AlgorithmIdentifier(
+                PKCSObjectIdentifiers.sha256WithRSAEncryption, DERNull.INSTANCE);
+        DERSequence body = new DERSequence(new ASN1Encodable[]{
+                new DERTaggedObject(true, 0, new ASN1Integer(2)), // version 3
+                new ASN1Integer(serial), algorithm, name,
+                new Validity(new Time(start, Locale.ENGLISH), new Time(end, Locale.ENGLISH)),
+                name, ASN1Sequence.getInstance(pair.getPublic().getEncoded())
+        });
+        Signature signer = Signature.getInstance("SHA256withRSA");
+        signer.initSign(pair.getPrivate());
+        signer.update(body.getEncoded(ASN1Encoding.DER));
+        return readCertificate(new DERSequence(new ASN1Encodable[]{
+                body, algorithm, new DERBitString(signer.sign())
+        }).getEncoded());
+    }
+
     @SuppressLint("TrulyRandom")
     private void generateCertKeyPair() {
         byte[] snBytes = new byte[8];
         new SecureRandom().nextBytes(snBytes);
 
-        KeyPair keyPair;
         try {
-            KeyPairGenerator keyPairGenerator = KeyPairGenerator.getInstance("RSA", bcProvider);
-            keyPairGenerator.initialize(2048);
-            keyPair = keyPairGenerator.generateKeyPair();
-        } catch (NoSuchAlgorithmException e) {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+            generator.initialize(2048);
+            KeyPair pair = generator.generateKeyPair();
+            Date now = new Date();
+            Calendar expiry = Calendar.getInstance();
+            expiry.setTime(now);
+            expiry.add(Calendar.YEAR, 20);
+            cert = selfSigned(pair, new BigInteger(snBytes).abs(), now, expiry.getTime());
+            key = pair.getPrivate();
+        } catch (GeneralSecurityException | IOException e) {
             throw new RuntimeException(e);
         }
-
-        Date now = new Date();
-
-        // Expires in 20 years
-        Calendar calendar = Calendar.getInstance();
-        calendar.setTime(now);
-        calendar.add(Calendar.YEAR, 20);
-        Date expirationDate = calendar.getTime();
-
-        BigInteger serial = new BigInteger(snBytes).abs();
-
-        X500NameBuilder nameBuilder = new X500NameBuilder(BCStyle.INSTANCE);
-        nameBuilder.addRDN(BCStyle.CN, "NVIDIA GameStream Client");
-        X500Name name = nameBuilder.build();
-
-        X509v3CertificateBuilder certBuilder = new X509v3CertificateBuilder(name, serial, now, expirationDate, Locale.ENGLISH, name,
-            SubjectPublicKeyInfo.getInstance(keyPair.getPublic().getEncoded()));
-
-        try {
-            ContentSigner sigGen = new JcaContentSignerBuilder("SHA256withRSA").setProvider(bcProvider).build(keyPair.getPrivate());
-            cert = new JcaX509CertificateConverter().setProvider(bcProvider).getCertificate(certBuilder.build(sigGen));
-            key = keyPair.getPrivate();
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
-
         LimeLog.info("Generated a new key pair");
 
         // Save the resulting pair
@@ -159,29 +198,17 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
         try (final FileOutputStream certOut = new FileOutputStream(certFile);
              final FileOutputStream keyOut = new FileOutputStream(keyFile)
         ) {
-            // Write the certificate in OpenSSL PEM format (important for the server)
-            StringWriter strWriter = new StringWriter();
-            try (final JcaPEMWriter pemWriter = new JcaPEMWriter(strWriter)) {
-                pemWriter.writeObject(cert);
+            // The server expects a PEM certificate with LF line endings.
+            StringWriter pem = new StringWriter();
+            try (PemWriter writer = new PemWriter(pem)) {
+                writer.writeObject(new PemObject("CERTIFICATE", cert.getEncoded()));
             }
-
-            // Line endings MUST be UNIX for the PC to accept the cert properly
-            try (final OutputStreamWriter certWriter = new OutputStreamWriter(certOut)) {
-                String pemStr = strWriter.getBuffer().toString();
-                for (int i = 0; i < pemStr.length(); i++) {
-                    char c = pemStr.charAt(i);
-                    if (c != '\r')
-                        certWriter.append(c);
-                }
-            }
-
-            // Write the private out in PKCS8 format
+            certOut.write(pem.toString().replace("\r", "").getBytes(StandardCharsets.US_ASCII));
             keyOut.write(key.getEncoded());
 
             LimeLog.info("Saved generated key pair to disk");
-        } catch (IOException e) {
-            // This isn't good because it means we'll have
-            // to re-pair next time
+        } catch (IOException | CertificateEncodingException e) {
+            // The client may have to pair again on the next launch.
             e.printStackTrace();
         }
     }

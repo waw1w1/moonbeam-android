@@ -21,6 +21,7 @@ final class LocalUpdateLayer extends View {
     private final int width, height;
     private final Paint paint = new Paint();
     private final Rect src = new Rect(), dst = new Rect();
+    private HdrUpdateLayer pq;
     private Snapshot snapshot;
     private DrawReceipt pending;
 
@@ -51,12 +52,14 @@ final class LocalUpdateLayer extends View {
         final long receivedNs;
         final int[] x, y;
         final Bitmap atlas;
-        final AdaptiveDrawing adaptive, background;
+        final AdaptiveImage image, baseImage;
+        private final AdaptiveDrawing adaptive, background;
 
         Snapshot(LocalUpdatePacket packet, long receivedNs) {
             this.receivedNs = receivedNs;
             sequence = packet.sequence;
             base = packet.base;
+            image = baseImage = null;
             adaptive = background = null;
             x = packet.x;
             y = packet.y;
@@ -71,22 +74,25 @@ final class LocalUpdateLayer extends View {
             // Only the referenced snapshot's own commands are indexable.
             // Flatten the background now: never keep a previous Snapshot or
             // replay its foreground, even when the new foreground is empty.
-            AdaptiveDrawing local = reference == null ? null : reference.adaptive;
+            AdaptiveImage local = reference == null ? null : reference.image;
             if (update.foreground) {
                 if (local == null) throw new DataFormatException("missing background");
-                background = reference.background != null ? reference.background : local;
-                if (!background.image.cachePatterns) throw new DataFormatException("background without pattern");
+                baseImage = reference.baseImage != null ? reference.baseImage : local;
+                if (!baseImage.cachePatterns) throw new DataFormatException("background without pattern");
+                background = reference.background != null ? reference.background : reference.adaptive;
             } else {
+                baseImage = null;
                 background = null;
             }
-            AdaptiveImage image = new AdaptiveImage(update, local == null ? null : local.image, width, height);
-            adaptive = new AdaptiveDrawing(image, local);
+            image = new AdaptiveImage(update, local, width, height);
+            // Never turn PQ words into an ARGB_8888 bitmap.
+            adaptive = image.hdr ? null : new AdaptiveDrawing(image, reference == null ? null : reference.adaptive);
             atlas = null;
             x = y = null;
         }
 
         boolean visible() {
-            return background != null || (adaptive != null ? adaptive.image.regions.length != 0 : atlas != null);
+            return baseImage != null || (image != null ? image.regions.length != 0 : atlas != null);
         }
 
         void draw(Canvas canvas, Paint paint, Rect src, Rect dst) {
@@ -123,17 +129,19 @@ final class LocalUpdateLayer extends View {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
     }
 
-    boolean bindDisplay() {
+    boolean bindDisplay(boolean hdr) {
         android.view.Display display = video.getDisplay();
         if (display == null) return false;
         displayId = display.getDisplayId();
         rotation = display.getRotation();
-        return usable();
+        if (!usable()) return false;
+        if (hdr) pq = HdrUpdateLayer.create(video, width, height, session);
+        return !hdr || pq != null;
     }
 
     boolean usable() {
         android.view.Display display = video.getDisplay();
-        return display != null && display.getDisplayId() == displayId && display.getRotation() == rotation &&
+        return (pq == null || pq.usable()) && display != null && display.getDisplayId() == displayId && display.getRotation() == rotation &&
                 isShown() && isHardwareAccelerated() && video.isShown() &&
                 video.getHolder().getSurface().isValid() && video.getWidth() > 0 && video.getHeight() > 0;
     }
@@ -143,6 +151,10 @@ final class LocalUpdateLayer extends View {
     }
 
     void replace(Snapshot next, long baseWaitNs, Runnable committed) {
+        if (pq != null) {
+            pq.replace(next, baseWaitNs, committed);
+            return;
+        }
         if (next == null && snapshot == null && committed == null && pending == null) return;
         if (pending != null) {
             getViewTreeObserver().unregisterFrameCommitCallback(pending);
@@ -152,6 +164,13 @@ final class LocalUpdateLayer extends View {
         pending = committed == null ? null : new DrawReceipt(committed, baseWaitNs);
         if (pending != null) getViewTreeObserver().registerFrameCommitCallback(pending);
         invalidate();
+    }
+
+    void reset() {
+        if (pq != null) {
+            pq.close();
+            pq = null;
+        } else replace(null, null);
     }
 
     void remove() {

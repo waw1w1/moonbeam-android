@@ -50,7 +50,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringArrayResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -64,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.nvstream.SuperScreenConfig
 import com.limelight.ui.theme.pageTransition
 import com.limelight.ui.glass.clearGlass
@@ -122,7 +122,7 @@ internal fun IslandPages(host: StreamOverlayHost, modifier: Modifier = Modifier)
                     when (host.tab) {
                         0 -> StatusPage(host)
                         1 -> if (host.pictureEditor) {
-                            IslandRow(host, "island:pictureBack", stringResource(R.string.ui_back),
+                            IslandRow(host, "island:pictureBack", clientText(R.array.ui_back),
                                 trailing = { LineIcon(Icon.ChevronLeft, color = Palette.VideoInk) }) { host.editPicture(false) }
                             PicturePage(host)
                         } else PictureOverview(host)
@@ -138,10 +138,10 @@ internal fun IslandPages(host: StreamOverlayHost, modifier: Modifier = Modifier)
 @Composable
 private fun IslandTabs(host: StreamOverlayHost) {
     val labels = listOf(
-        stringResource(R.string.island_tab_status),
-        stringResource(R.string.island_tab_picture),
-        stringResource(R.string.island_tab_input),
-        stringResource(R.string.island_tab_session),
+        clientText(R.array.island_tab_status),
+        clientText(R.array.island_tab_picture),
+        clientText(R.array.island_tab_input),
+        clientText(R.array.island_tab_session),
     )
     val selection by animateFloatAsState(host.tab.toFloat(), LocalMotion.current.spring(Springs.GlassSlide), label = "islandTab")
     BoxWithConstraints(
@@ -181,12 +181,12 @@ private fun IslandTabs(host: StreamOverlayHost) {
 @Composable
 private fun StatusPage(host: StreamOverlayHost) {
     (host.activity as? com.limelight.Game)?.streamAssist?.let { assist ->
-        IslandRow(host, "island:mic", stringResource(R.string.assist_mic),
+        IslandRow(host, "island:mic", clientText(R.array.assist_mic),
             enabled = assist.available,
             detail = when {
-                !assist.available -> stringResource(R.string.assist_update)
-                assist.micEnabled && !assist.recording -> stringResource(R.string.assist_connecting)
-                assist.recording -> stringResource(R.string.assist_active)
+                !assist.available -> clientText(R.array.assist_update)
+                assist.micEnabled && !assist.recording -> clientText(R.array.assist_connecting)
+                assist.recording -> clientText(R.array.assist_active)
                 else -> null
             },
             trailing = { GlassSwitch(assist.micEnabled) }, onClick = assist::toggleMic)
@@ -206,16 +206,16 @@ private fun StatusPage(host: StreamOverlayHost) {
         StreamAlert.NONE -> if (known) Color(0xFF78D2B0) else Palette.VideoSecondary
     }
     val title = when (host.alert) {
-        StreamAlert.NETWORK -> stringResource(R.string.island_network_title)
-        StreamAlert.DECODE -> stringResource(R.string.island_decoder_title)
-        StreamAlert.HOST -> stringResource(R.string.island_host_title)
-        StreamAlert.NONE -> stringResource(if (known) R.string.island_smooth else R.string.island_waiting)
+        StreamAlert.NETWORK -> clientText(R.array.island_network_title)
+        StreamAlert.DECODE -> clientText(R.array.island_decoder_title)
+        StreamAlert.HOST -> clientText(R.array.island_host_title)
+        StreamAlert.NONE -> clientText(if (known) R.array.island_smooth else R.array.island_waiting)
     }
     val detail = when (host.alert) {
-        StreamAlert.NETWORK -> stringResource(R.string.island_network_detail, networkMs, jitterMs, loss)
-        StreamAlert.DECODE -> stringResource(R.string.island_decoder_detail, decodeMs, rendered)
-        StreamAlert.HOST -> stringResource(R.string.island_host_detail, hostMs, received)
-        StreamAlert.NONE -> stringResource(if (known) R.string.island_smooth_detail else R.string.island_waiting_detail)
+        StreamAlert.NETWORK -> clientText(R.array.island_network_detail, networkMs, jitterMs, loss)
+        StreamAlert.DECODE -> clientText(R.array.island_decoder_detail, decodeMs, rendered)
+        StreamAlert.HOST -> clientText(R.array.island_host_detail, hostMs, received)
+        StreamAlert.NONE -> clientText(if (known) R.array.island_smooth_detail else R.array.island_waiting_detail)
     }
     Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.padding(top = 8.dp).size(12.dp).background(severity, CircleShape))
@@ -225,37 +225,37 @@ private fun StatusPage(host: StreamOverlayHost) {
         }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        LatencyCell(stringResource(R.string.island_host), hostMs,
+        LatencyCell(clientText(R.array.island_host), hostMs,
             if (host.alert == StreamAlert.HOST) severity else null, Modifier.weight(1f))
         LineIcon(Icon.ChevronRight, size = 14.dp, color = Palette.VideoSecondary)
-        LatencyCell(stringResource(R.string.island_network), networkMs,
+        LatencyCell(clientText(R.array.island_network), networkMs,
             if (host.alert == StreamAlert.NETWORK) severity else null, Modifier.weight(1f))
         LineIcon(Icon.ChevronRight, size = 14.dp, color = Palette.VideoSecondary)
-        LatencyCell(stringResource(R.string.island_decoder), decodeMs,
+        LatencyCell(clientText(R.array.island_decoder), decodeMs,
             if (host.alert == StreamAlert.DECODE) severity else null, Modifier.weight(1f))
     }
     FrameChart(host.samples, host.diagnosticTargetFps, stats?.frameTimeMs,
         if (host.alert == StreamAlert.NONE) Palette.VideoInk else severity)
     Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Metric(stringResource(R.string.island_fps), stringResource(R.string.island_fps_detail, received, rendered))
+        Metric(clientText(R.array.island_fps), clientText(R.array.island_fps_detail, received, rendered))
         if (stats != null && stats.localUpdatesPerSecond.isFinite()) {
-            Metric(stringResource(R.string.island_local_updates),
-                stringResource(R.string.island_local_rate, reading(stats.localUpdatesPerSecond, whole = true)))
+            Metric(clientText(R.array.island_local_updates),
+                clientText(R.array.island_local_rate, reading(stats.localUpdatesPerSecond, whole = true)))
         }
-        Metric(stringResource(R.string.island_loss), stringResource(R.string.island_percent, loss))
+        Metric(clientText(R.array.island_loss), clientText(R.array.island_percent, loss))
         val picture = if (stats != null && stats.width > 0 && stats.height > 0) {
             val decoder = stats.decoder.orEmpty()
-            if (decoder.isBlank()) stringResource(R.string.island_size, stats.width, stats.height)
-            else stringResource(R.string.island_video_detail, stats.width, stats.height, decoder)
-        } else stringResource(R.string.island_unavailable)
-        Metric(stringResource(R.string.island_tab_picture), picture)
-        val rate = if (host.configuredKbps > 0) reading(host.configuredKbps / 1000f) else stringResource(R.string.island_unavailable)
-        Metric(stringResource(R.string.island_bitrate_configured), stringResource(R.string.island_mbps, rate))
-        Metric(stringResource(R.string.island_traffic), receiveRate(host.receiveMbps))
+            if (decoder.isBlank()) clientText(R.array.island_size, stats.width, stats.height)
+            else clientText(R.array.island_video_detail, stats.width, stats.height, decoder)
+        } else clientText(R.array.island_unavailable)
+        Metric(clientText(R.array.island_tab_picture), picture)
+        val rate = if (host.configuredKbps > 0) reading(host.configuredKbps / 1000f) else clientText(R.array.island_unavailable)
+        Metric(clientText(R.array.island_bitrate_configured), clientText(R.array.island_mbps, rate))
+        Metric(clientText(R.array.island_traffic), receiveRate(host.receiveMbps))
     }
-    SwitchRow(host, "island:pin", stringResource(R.string.island_pin), host.pinned) { host.setPinned(!host.pinned) }
+    SwitchRow(host, "island:pin", clientText(R.array.island_pin), host.pinned) { host.setPinned(!host.pinned) }
     if (host.pinned) {
-        SwitchRow(host, "island:pinTraffic", stringResource(R.string.island_pin_traffic), host.trafficPinned) {
+        SwitchRow(host, "island:pinTraffic", clientText(R.array.island_pin_traffic), host.trafficPinned) {
             host.toggleTrafficPin()
         }
     }
@@ -273,7 +273,7 @@ private fun LatencyCell(label: String, reading: String, highlight: Color?, modif
         BasicText(label, style = Type.Caption.onVideo(Palette.VideoSecondary))
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             BasicText(reading, style = Type.Title.onVideo().copy(fontFeatureSettings = "tnum"), maxLines = 1)
-            BasicText(stringResource(R.string.island_ms_unit), style = Type.Caption.onVideo(Palette.VideoSecondary), modifier = Modifier.padding(bottom = 3.dp))
+            BasicText(clientText(R.array.island_ms_unit), style = Type.Caption.onVideo(Palette.VideoSecondary), modifier = Modifier.padding(bottom = 3.dp))
         }
     }
 }
@@ -296,8 +296,8 @@ private fun Metric(label: String, value: String) {
 private fun FrameChart(samples: List<Float>, fps: Int, current: Float?, color: Color) {
     Column(Modifier.padding(horizontal = 8.dp).padding(top = 4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            BasicText(stringResource(R.string.island_frame_history), style = Type.Caption.onVideo(Palette.VideoSecondary))
-            BasicText(stringResource(R.string.island_ms, reading(current)), style = Type.Caption.onVideo().copy(fontFeatureSettings = "tnum"))
+            BasicText(clientText(R.array.island_frame_history), style = Type.Caption.onVideo(Palette.VideoSecondary))
+            BasicText(clientText(R.array.island_ms, reading(current)), style = Type.Caption.onVideo().copy(fontFeatureSettings = "tnum"))
         }
         val budget = if (fps > 0) 1000f / fps else null
         Canvas(Modifier.fillMaxWidth().height(72.dp)) {
@@ -329,9 +329,9 @@ private fun FrameChart(samples: List<Float>, fps: Int, current: Float?, color: C
 
 @Composable
 private fun reading(value: Float?, whole: Boolean = false): String = when {
-    value == null || !value.isFinite() -> stringResource(R.string.island_unavailable)
-    whole -> stringResource(R.string.island_whole, value.roundToInt())
-    else -> stringResource(R.string.island_decimal, value)
+    value == null || !value.isFinite() -> clientText(R.array.island_unavailable)
+    whole -> clientText(R.array.island_whole, value.roundToInt())
+    else -> clientText(R.array.island_decimal, value)
 }
 
 @Composable
@@ -347,7 +347,7 @@ private fun PictureOverview(host: StreamOverlayHost) {
         }
         Metric(entry.title, value)
     }
-    IslandRow(host, "island:pictureEdit", stringResource(R.string.island_edit_picture),
+    IslandRow(host, "island:pictureEdit", clientText(R.array.island_edit_picture),
         trailing = { LineIcon(Icon.ChevronRight, color = Palette.VideoInk) }) { host.editPicture(true) }
 }
 
@@ -363,7 +363,7 @@ private fun PicturePage(host: StreamOverlayHost) {
     val requestedFps = host.pending[FrameRate] ?: host.catalog.value(FrameRate)
     val nextGlobalFps = if (locking) host.catalog.frameRateAfterLock(requestedFps) else requestedFps
     if (stretch != null || superScreen != null) {
-        SectionTitle(R.string.island_live)
+        SectionTitle(R.array.island_live)
         if (stretch != null) SettingRow(host, stretch, live = true)
         if (superScreen != null) SuperScreenControls(host, superScreen)
     }
@@ -381,9 +381,9 @@ private fun PicturePage(host: StreamOverlayHost) {
         catalogEntries["checkbox_mute_host_audio_on_exit"],
     )
     if (reconnectEntries.isNotEmpty()) {
-        SectionTitle(R.string.island_after_reconnect)
+        SectionTitle(R.array.island_after_reconnect)
         if (superScreenFps != null) {
-            BasicText(stringResource(R.string.island_super_screen_fps, superScreenFps),
+            BasicText(clientText(R.array.island_super_screen_fps, superScreenFps),
                 modifier = Modifier.padding(horizontal = 8.dp), style = Type.Small.onVideo())
         }
         reconnectEntries.forEach { entry ->
@@ -397,7 +397,7 @@ private fun PicturePage(host: StreamOverlayHost) {
     val nextFps = superScreenFps ?: nextGlobalFps.toIntOrNull()
     val superScreenNeedsReconnect = superScreen != null && nextFps != null && nextFps != host.targetFps
     if (changes.isNotEmpty() || superScreenNeedsReconnect) {
-        Pill(host.hub, "island:apply", IslandScope, stringResource(R.string.island_apply_reconnect),
+        Pill(host.hub, "island:apply", IslandScope, clientText(R.array.island_apply_reconnect),
             if (host.superScreenApplying) PillStyle.Disabled else PillStyle.Primary, modifier = Modifier.fillMaxWidth()) {
             if (host.panel && !host.superScreenApplying) host.reconnect(changes)
         }
@@ -425,11 +425,11 @@ private fun SuperScreenControls(host: StreamOverlayHost, config: SuperScreenConf
             focusManager.clearFocus(force = true)
             keyboard?.hide()
         }
-        val screenToggleLabel = stringResource(R.string.super_screen)
-        val state = stringResource(if (config.enabled) R.string.island_on else R.string.island_off)
+        val screenToggleLabel = clientText(R.array.super_screen)
+        val state = clientText(if (config.enabled) R.array.island_on else R.array.island_off)
         IslandRow(host, "island:super-screen", screenToggleLabel,
             modifier = Modifier.semantics { stateDescription = state },
-            detail = stringResource(if (applying) R.string.island_super_screen_applying else R.string.island_super_screen_note),
+            detail = clientText(if (applying) R.array.island_super_screen_applying else R.array.island_super_screen_note),
             enabled = !applying, trailing = { GlassSwitch(config.enabled) }) {
             if (!applying) {
                 done()
@@ -447,32 +447,32 @@ private fun SuperScreenControls(host: StreamOverlayHost, config: SuperScreenConf
                     host.applySuperScreen(SuperScreenConfig(true, mode, config.width, config.height, config.hz))
                 }
             }
-            IslandRow(host, "island:ss:mode", stringResource(R.string.super_screen_mode),
+            IslandRow(host, "island:ss:mode", clientText(R.array.super_screen_mode),
                 onAdjust = { delta -> selectMode((mode.ordinal + delta).coerceIn(modes.indices)); true },
                 trailing = { Segmented(modeLabels, mode.ordinal, selectMode) }) {
                 selectMode((mode.ordinal + 1) % modes.size)
             }
 
             if (custom) {
-                SuperScreenNumber(host, "island:ss:width", R.string.super_screen_width, width, done) { width = it; error = null }
-                SuperScreenNumber(host, "island:ss:height", R.string.super_screen_height, height, done) { height = it; error = null }
+                SuperScreenNumber(host, "island:ss:width", R.array.super_screen_width, width, done) { width = it; error = null }
+                SuperScreenNumber(host, "island:ss:height", R.array.super_screen_height, height, done) { height = it; error = null }
             }
-            SuperScreenNumber(host, "island:ss:hz", R.string.super_screen_hz, hz, done) { hz = it; error = null }
+            SuperScreenNumber(host, "island:ss:hz", R.array.super_screen_hz, hz, done) { hz = it; error = null }
             error?.let { message ->
                 BasicText(message, modifier = Modifier.padding(horizontal = 8.dp), style = Type.Small.onVideo(Palette.VideoWarning))
             }
             val changed = mode != config.mode || hz != config.hz.toString() ||
                 (custom && (width != config.width.toString() || height != config.height.toString()))
             if (changed) {
-                IslandRow(host, "island:ss:submit", stringResource(R.string.island_apply_super_screen),
+                IslandRow(host, "island:ss:submit", clientText(R.array.island_apply_super_screen),
                     trailing = { LineIcon(Icon.Check, color = Palette.VideoInk) }) {
                     val w = if (custom) width.toIntOrNull()?.takeIf { it in 1..SuperScreenConfig.MAX_DIMENSION } else config.width
                     val h = if (custom) height.toIntOrNull()?.takeIf { it in 1..SuperScreenConfig.MAX_DIMENSION } else config.height
                     val rate = hz.toIntOrNull()?.takeIf { it in 1..SuperScreenConfig.MAX_HZ }
                     if (w == null || h == null) {
-                        error = context.getString(R.string.super_screen_invalid, SuperScreenConfig.MAX_DIMENSION)
+                        error = context.clientText(R.array.super_screen_invalid, SuperScreenConfig.MAX_DIMENSION)
                     } else if (rate == null) {
-                        error = context.getString(R.string.super_screen_invalid, SuperScreenConfig.MAX_HZ)
+                        error = context.clientText(R.array.super_screen_invalid, SuperScreenConfig.MAX_HZ)
                     } else {
                         done()
                         host.hub.setFocus("island:super-screen", scroll = false)
@@ -487,7 +487,7 @@ private fun SuperScreenControls(host: StreamOverlayHost, config: SuperScreenConf
 @Composable
 private fun SuperScreenNumber(host: StreamOverlayHost, key: String, labelRes: Int, value: String,
                               onDone: () -> Unit, onChange: (String) -> Unit) {
-    val label = stringResource(labelRes)
+    val label = clientText(labelRes)
     Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         BasicText(label, modifier = Modifier.weight(1f), style = Type.Row.onVideo())
@@ -509,21 +509,21 @@ private fun InputPage(host: StreamOverlayHost) {
     val mode = host.keyboardCaptureBeforePanel
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Metric(stringResource(R.string.stream_keyboard_status), stringResource(mode.label))
+        Metric(clientText(R.array.stream_keyboard_status), clientText(mode.label))
         if (mode != KeyboardCaptureMode.OFF) {
-            BasicText(stringResource(if (mode == KeyboardCaptureMode.BASIC) R.string.stream_keyboard_basic_hint
-                else R.string.stream_keyboard_paused), style = Type.Caption.onVideo(Palette.VideoSecondary))
+            BasicText(clientText(if (mode == KeyboardCaptureMode.BASIC) R.array.stream_keyboard_basic_hint
+                else R.array.stream_keyboard_paused), style = Type.Caption.onVideo(Palette.VideoSecondary))
         }
     }
-    IslandRow(host, "island:keyboardAccessibility", stringResource(R.string.stream_keyboard_settings),
-        detail = stringResource(when {
-            host.keyboardServicePending -> R.string.stream_keyboard_pending_hint
-            host.keyboardServiceEnabled -> R.string.stream_keyboard_enabled_hint
-            else -> R.string.stream_keyboard_settings_hint
+    IslandRow(host, "island:keyboardAccessibility", clientText(R.array.stream_keyboard_settings),
+        detail = clientText(when {
+            host.keyboardServicePending -> R.array.stream_keyboard_pending_hint
+            host.keyboardServiceEnabled -> R.array.stream_keyboard_enabled_hint
+            else -> R.array.stream_keyboard_settings_hint
         }),
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                BasicText(stringResource(if (host.keyboardServiceEnabled) R.string.island_on else R.string.island_off),
+                BasicText(clientText(if (host.keyboardServiceEnabled) R.array.island_on else R.array.island_off),
                     style = Type.Small.onVideo())
                 LineIcon(Icon.ChevronRight)
             }
@@ -534,27 +534,27 @@ private fun InputPage(host: StreamOverlayHost) {
             LaunchedEffect(assist, host.panel) {
                 if (host.panel) assist.refreshKeyboard()
             }
-            val autoState = stringResource(if (assist.automatic) R.string.island_on else R.string.island_off)
-            IslandRow(host, "island:autoKeyboard", stringResource(R.string.assist_auto),
+            val autoState = clientText(if (assist.automatic) R.array.island_on else R.array.island_off)
+            IslandRow(host, "island:autoKeyboard", clientText(R.array.assist_auto),
                 modifier = Modifier.semantics { stateDescription = autoState },
-                detail = stringResource(assist.keyboardMode),
+                detail = clientText(assist.keyboardMode),
                 trailing = { GlassSwitch(assist.automatic) }, onClick = assist::toggleAutomatic)
             if (assist.automatic) {
-                val softState = stringResource(if (assist.preferSoft) R.string.island_on else R.string.island_off)
-                IslandRow(host, "island:preferSoft", stringResource(R.string.assist_prefer),
+                val softState = clientText(if (assist.preferSoft) R.array.island_on else R.array.island_off)
+                IslandRow(host, "island:preferSoft", clientText(R.array.assist_prefer),
                     modifier = Modifier.semantics { stateDescription = softState },
-                    detail = stringResource(R.string.assist_prefer_hint),
+                    detail = clientText(R.array.assist_prefer_hint),
                     trailing = { GlassSwitch(assist.preferSoft) }, onClick = assist::togglePreferSoft)
-                BasicText(stringResource(R.string.assist_last_click, stringResource(assist.keyboardResult)),
+                BasicText(clientText(R.array.assist_last_click, clientText(assist.keyboardResult)),
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     style = Type.Caption.onVideo(Palette.VideoSecondary))
             }
         } else {
-            BasicText(stringResource(R.string.assist_update), style = Type.Caption.onVideo(Palette.VideoSecondary))
+            BasicText(clientText(R.array.assist_update), style = Type.Caption.onVideo(Palette.VideoSecondary))
         }
     }
     if (host.phoneKeyboardAvailable) {
-        IslandRow(host, "island:phoneKeyboard", stringResource(R.string.island_phone_keyboard),
+        IslandRow(host, "island:phoneKeyboard", clientText(R.array.island_phone_keyboard),
             trailing = { LineIcon(Icon.ChevronRight) }, onClick = host::openPhoneKeyboard)
     }
     val hasTouchscreen = remember(host.activity) {
@@ -562,35 +562,35 @@ private fun InputPage(host: StreamOverlayHost) {
     }
     val touch = entries[Trackpad]?.takeIf { hasTouchscreen }
     if (touch != null) {
-        SectionTitle(R.string.island_touch)
+        SectionTitle(R.array.island_touch)
         val trackpad = host.catalog.value(Trackpad).toBoolean()
-        val labels = listOf(stringResource(R.string.island_direct_touch), stringResource(R.string.island_trackpad))
+        val labels = listOf(clientText(R.array.island_direct_touch), clientText(R.array.island_trackpad))
         val update: (Int) -> Unit = {
             host.hub.setFocus("island:touchMode", scroll = false)
             val useTrackpad = it == 1
             if (host.panel && useTrackpad != trackpad) host.applyLive(Trackpad, useTrackpad.toString())
         }
-        IslandRow(host, "island:touchMode", stringResource(R.string.island_touch_mode),
+        IslandRow(host, "island:touchMode", clientText(R.array.island_touch_mode),
             onAdjust = { update(if (it < 0) 0 else 1); true },
             trailing = { Segmented(labels, if (trackpad) 1 else 0, update) }) { update(if (trackpad) 0 else 1) }
     }
 
-    LiveInputSettings(host, entries, R.string.island_mouse,
+    LiveInputSettings(host, entries, R.array.island_mouse,
         "checkbox_absolute_mouse_mode", "checkbox_mouse_nav_buttons")
-    LiveInputSettings(host, entries, R.string.island_gamepad,
+    LiveInputSettings(host, entries, R.array.island_gamepad,
         "checkbox_flip_face_buttons", "checkbox_mouse_emulation", "analog_scrolling",
         "checkbox_vibrate_fallback", "seekbar_vibrate_fallback_strength")
 
     val osc = entries[VirtualController]
     if (osc != null) {
-        SectionTitle(R.string.island_virtual_controller)
+        SectionTitle(R.array.island_virtual_controller)
         SettingRow(host, osc, live = true)
         if (host.catalog.value(VirtualController).toBoolean()) {
             entries["seekbar_osc_opacity"]?.let { SettingRow(host, it, live = true) }
             if (!host.catalog.value("checkbox_only_show_L3R3").toBoolean()) {
                 entries["checkbox_vibrate_osc"]?.let { SettingRow(host, it, live = true) }
             }
-            IslandRow(host, "island:layout", stringResource(R.string.island_layout),
+            IslandRow(host, "island:layout", clientText(R.array.island_layout),
                 trailing = { LineIcon(Icon.ChevronRight) }) { host.callbacks.openVirtualControllerEditor() }
         }
     }
@@ -617,9 +617,9 @@ private fun SessionPage(host: StreamOverlayHost) {
         BasicText(host.appName, style = Type.Title.onVideo())
         SessionTime(host.pcName, host.startedAtMs)
     }
-    IslandRow(host, "island:reconnect", stringResource(R.string.island_reconnect)) { host.reconnectCurrent() }
-    IslandRow(host, "island:disconnect", stringResource(R.string.island_disconnect)) { host.callbacks.disconnect() }
-    IslandRow(host, "island:quit", stringResource(if (armed) R.string.island_quit_armed else R.string.island_quit),
+    IslandRow(host, "island:reconnect", clientText(R.array.island_reconnect)) { host.reconnectCurrent() }
+    IslandRow(host, "island:disconnect", clientText(R.array.island_disconnect)) { host.callbacks.disconnect() }
+    IslandRow(host, "island:quit", clientText(if (armed) R.array.island_quit_armed else R.array.island_quit),
         danger = true) {
         if (armed) {
             armed = false
@@ -645,9 +645,9 @@ private fun SessionTime(pcName: String, startedAtMs: Long) {
             delay(1_000L - elapsed % 1_000L)
         }
     }
-    val duration = stringResource(R.string.island_duration, seconds / 60, seconds % 60)
-    val text = if (pcName.isBlank()) stringResource(R.string.island_elapsed, duration)
-    else stringResource(R.string.island_session_detail, pcName, duration)
+    val duration = clientText(R.array.island_duration, seconds / 60, seconds % 60)
+    val text = if (pcName.isBlank()) clientText(R.array.island_elapsed, duration)
+    else clientText(R.array.island_session_detail, pcName, duration)
     BasicText(text, style = Type.Small.onVideo().copy(fontFeatureSettings = "tnum"))
 }
 
@@ -712,8 +712,8 @@ private fun RangeRow(host: StreamOverlayHost, focusKey: String, entry: SettingEn
     if (entry.min >= entry.max) return
     val normalized = value.coerceIn(entry.min, entry.max)
     val display = when (entry.key) {
-        "seekbar_bitrate_kbps" -> stringResource(R.string.island_mbps, reading(value / 1000f))
-        else -> stringResource(R.string.island_percent, reading(value.toFloat(), whole = true))
+        "seekbar_bitrate_kbps" -> clientText(R.array.island_mbps, reading(value / 1000f))
+        else -> clientText(R.array.island_percent, reading(value.toFloat(), whole = true))
     }
     val preview by rememberUpdatedState(onChange)
     fun snap(raw: Float): Int =
@@ -771,13 +771,13 @@ private fun RangeRow(host: StreamOverlayHost, focusKey: String, entry: SettingEn
 @Composable
 private fun SectionTitle(resource: Int) {
     Spacer(Modifier.height(2.dp))
-    BasicText(stringResource(resource), modifier = Modifier.padding(horizontal = 8.dp),
+    BasicText(clientText(resource), modifier = Modifier.padding(horizontal = 8.dp),
         style = Type.style(15.sp, FontWeight.Bold).onVideo())
 }
 
 @Composable
 private fun SwitchRow(host: StreamOverlayHost, key: String, label: String, checked: Boolean, onToggle: () -> Unit) {
-    val state = stringResource(if (checked) R.string.island_on else R.string.island_off)
+    val state = clientText(if (checked) R.array.island_on else R.array.island_off)
     IslandRow(host, key, label, modifier = Modifier.semantics { stateDescription = state },
         trailing = { GlassSwitch(checked) }, onClick = onToggle)
 }

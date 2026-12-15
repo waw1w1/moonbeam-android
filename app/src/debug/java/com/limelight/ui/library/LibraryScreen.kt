@@ -77,7 +77,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -94,6 +93,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.nvstream.StreamStartPolicy
 import com.limelight.ui.data.AppUi
 import com.limelight.ui.data.AppsState
@@ -240,7 +240,7 @@ fun LibraryScreen(model: LibraryModel, actions: LibraryActions, tvPadding: Dp) {
                 when (stage) {
                     is StageContent.Wall -> Wall(model, stage.host, stage.apps, arts, geom, scroll, insetLeft + margin, insetRight + margin, wallTop, insetBottom, actions)
                     is StageContent.Loading -> SkeletonWall(geom.columns, geom.coverW, geom.coverH,
-                        insetLeft + margin, insetRight + margin, wallTop, stringResource(R.string.ui_loading_apps))
+                        insetLeft + margin, insetRight + margin, wallTop, clientText(R.array.ui_loading_apps))
                     else -> Unit
                 }
             }
@@ -320,8 +320,8 @@ private fun Wall(
 ) {
     SideEffect { VariantHooks.recomposed("Wall") }
     val hub = model.hub
-    val runningLabel = stringResource(R.string.ui_tag_resume)
-    val hiddenLabel = stringResource(R.string.ui_tag_hidden)
+    val runningLabel = clientText(R.array.ui_tag_resume)
+    val hiddenLabel = clientText(R.array.ui_tag_hidden)
     val density = LocalDensity.current
     val topPx = with(density) { top.roundToPx() }
     val rowHeight = with(density) { geom.coverH.roundToPx() }
@@ -498,7 +498,7 @@ private fun MorePill(count: Int, geom: WallGeometry, scroll: ScrollState, wallTo
     if (visible < 0.01f && below == 0) return
     // While the keyboard is up the pill would only sit on top of the covers
     if (WindowInsets.isImeVisible) return
-    val text = stringResource(R.string.ui_more, max(below, 1))
+    val text = clientText(R.array.ui_more, max(below, 1))
     Box(Modifier.fillMaxSize().padding(bottom = 10.dp + insetBottom), contentAlignment = Alignment.BottomCenter) {
         Row(
             Modifier
@@ -575,8 +575,8 @@ private fun ToolsCapsule(model: LibraryModel, insetTop: Dp, insetRight: Dp, expa
                     .graphicsLayer { alpha = (1f - p.value * 2.5f).coerceIn(0f, 1f) },
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                val searchLabel = stringResource(R.string.ui_search)
-                val settingsLabel = stringResource(R.string.ui_settings)
+                val searchLabel = clientText(R.array.ui_search)
+                val settingsLabel = clientText(R.string.ui_settings)
                 if (showSearch) ToolButton(model, KEY_SEARCH, Icon.Search, searchLabel, enabled = !open) { model.openSearch() }
                 ToolButton(model, KEY_SETTINGS, Icon.Sliders, settingsLabel, enabled = !open) { actions.openSettings() }
             }
@@ -593,7 +593,7 @@ private fun ToolsCapsule(model: LibraryModel, insetTop: Dp, insetRight: Dp, expa
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     LineIcon(Icon.Search, color = Palette.Ink2)
-                    val placeholder = stringResource(R.string.ui_search_placeholder)
+                    val placeholder = clientText(R.array.ui_search_placeholder)
                     Box(
                         Modifier
                             .weight(1f)
@@ -634,7 +634,7 @@ private fun ToolsCapsule(model: LibraryModel, insetTop: Dp, insetRight: Dp, expa
                                 .semantics { contentDescription = placeholder },
                         )
                     }
-                    val closeLabel = stringResource(R.string.ui_close_search)
+                    val closeLabel = clientText(R.array.ui_close_search)
                     ToolButton(model, KEY_SEARCH_CLOSE, Icon.Close, closeLabel, enabled = open) {
                         keyboard?.hide()
                         model.closeSearch()

@@ -4,7 +4,6 @@ import android.content.Context;
 import android.net.wifi.WifiManager;
 
 import java.io.IOException;
-import java.io.UnsupportedEncodingException;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.util.ArrayList;
@@ -23,83 +22,43 @@ public class JmDNSDiscoveryAgent extends MdnsDiscoveryAgent implements ServiceLi
     private static final String SERVICE_TYPE = "_nvstream._tcp.local.";
     private WifiManager.MulticastLock multicastLock;
     private Thread discoveryThread;
-    private HashSet<String> pendingResolution = new HashSet<>();
+    private final HashSet<String> pendingResolution = new HashSet<>();
     
     // The resolver factory's instance member has a static lifetime which
     // means our ref count and listener must be static also.
     private static int resolverRefCount = 0;
-    private static HashSet<ServiceListener> listeners = new HashSet<>();
-    private static ServiceListener nvstreamListener = new ServiceListener() {
+    private static final HashSet<ServiceListener> listeners = new HashSet<>();
+
+    // A callback can stop discovery. Never call a listener while holding this lock.
+    private static HashSet<ServiceListener> listenerSnapshot() {
+        synchronized (listeners) {
+            return new HashSet<>(listeners);
+        }
+    }
+
+    private static final ServiceListener nvstreamListener = new ServiceListener() {
         @Override
         public void serviceAdded(ServiceEvent event) {
-            HashSet<ServiceListener> localListeners;
-            
-            // Copy the listener set into a new set so we can invoke
-            // the callbacks without holding the listeners monitor the
-            // whole time.
-            synchronized (listeners) {
-                localListeners = new HashSet<ServiceListener>(listeners);
-            }
-            
-            for (ServiceListener listener : localListeners) {
-                listener.serviceAdded(event);
-            }
+            for (ServiceListener listener : listenerSnapshot()) listener.serviceAdded(event);
         }
 
         @Override
         public void serviceRemoved(ServiceEvent event) {
-            HashSet<ServiceListener> localListeners;
-            
-            // Copy the listener set into a new set so we can invoke
-            // the callbacks without holding the listeners monitor the
-            // whole time.
-            synchronized (listeners) {
-                localListeners = new HashSet<ServiceListener>(listeners);
-            }
-            
-            for (ServiceListener listener : localListeners) {
-                listener.serviceRemoved(event);
-            }
+            for (ServiceListener listener : listenerSnapshot()) listener.serviceRemoved(event);
         }
 
         @Override
         public void serviceResolved(ServiceEvent event) {
-            HashSet<ServiceListener> localListeners;
-            
-            // Copy the listener set into a new set so we can invoke
-            // the callbacks without holding the listeners monitor the
-            // whole time.
-            synchronized (listeners) {
-                localListeners = new HashSet<ServiceListener>(listeners);
-            }
-            
-            for (ServiceListener listener : localListeners) {
-                listener.serviceResolved(event);
-            }
+            for (ServiceListener listener : listenerSnapshot()) listener.serviceResolved(event);
         }
     };
 
     public static class MyNetworkTopologyDiscovery extends NetworkTopologyDiscoveryImpl {
         @Override
         public boolean useInetAddress(NetworkInterface networkInterface, InetAddress interfaceAddress) {
-            // This is an copy of jmDNS's implementation, except we omit the multicast check, since
-            // it seems at least some devices lie about interfaces not supporting multicast when they really do.
+            // Some devices report no multicast support even though it works.
             try {
-                if (!networkInterface.isUp()) {
-                    return false;
-                }
-
-                /*
-                if (!networkInterface.supportsMulticast()) {
-                    return false;
-                }
-                */
-
-                if (networkInterface.isLoopback()) {
-                    return false;
-                }
-
-                return true;
+                return networkInterface.isUp() && !networkInterface.isLoopback();
             } catch (Exception exception) {
                 return false;
             }
@@ -108,12 +67,7 @@ public class JmDNSDiscoveryAgent extends MdnsDiscoveryAgent implements ServiceLi
 
     static {
         // Override jmDNS's default topology discovery class with ours
-        NetworkTopologyDiscovery.Factory.setClassDelegate(new NetworkTopologyDiscovery.Factory.ClassDelegate() {
-            @Override
-            public NetworkTopologyDiscovery newNetworkTopologyDiscovery() {
-                return new MyNetworkTopologyDiscovery();
-            }
-        });
+        NetworkTopologyDiscovery.Factory.setClassDelegate(MyNetworkTopologyDiscovery::new);
     }
 
     private static JmmDNS referenceResolver() {
@@ -153,16 +107,6 @@ public class JmDNSDiscoveryAgent extends MdnsDiscoveryAgent implements ServiceLi
             pendingResolution.remove(info.getName());
         }
 
-        try {
-            handleServiceInfo(info);
-        } catch (UnsupportedEncodingException e) {
-            // Invalid DNS response
-            LimeLog.info("mDNS: Invalid response for machine: "+info.getName());
-            return;
-        }
-    }
-
-    private void handleServiceInfo(ServiceInfo info) throws UnsupportedEncodingException {
         reportNewComputer(info.getName(), info.getPort(), info.getInet4Addresses(), info.getInet6Addresses());
     }
     

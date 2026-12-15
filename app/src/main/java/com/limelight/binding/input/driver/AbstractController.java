@@ -1,12 +1,16 @@
 package com.limelight.binding.input.driver;
 
+import android.hardware.usb.UsbConstants;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbInterface;
+
 public abstract class AbstractController {
 
     private final int deviceId;
     private final int vendorId;
     private final int productId;
 
-    private UsbDriverListener listener;
+    private final UsbDriverListener listener;
 
     protected int buttonFlags, supportedButtonFlags;
     protected float leftTrigger, rightTrigger;
@@ -39,13 +43,22 @@ public abstract class AbstractController {
         return type;
     }
 
-    protected void setButtonFlag(int buttonFlag, int data) {
-        if (data != 0) {
-            buttonFlags |= buttonFlag;
+    protected static boolean matchesDevice(UsbDevice device, int[] vendors, int subclass, int protocol) {
+        for (int vendor : vendors) {
+            if (device.getVendorId() == vendor) {
+                return device.getInterfaceCount() > 0 && matchesInterface(device.getInterface(0), subclass, protocol);
+            }
         }
-        else {
-            buttonFlags &= ~buttonFlag;
-        }
+        return false;
+    }
+
+    protected static boolean matchesInterface(UsbInterface iface, int subclass, int protocol) {
+        return iface.getInterfaceClass() == UsbConstants.USB_CLASS_VENDOR_SPEC &&
+                iface.getInterfaceSubclass() == subclass && iface.getInterfaceProtocol() == protocol;
+    }
+
+    protected final void updateButtons(int mask, int pressed) {
+        buttonFlags = (buttonFlags & ~mask) | (pressed & mask);
     }
 
     protected void reportInput() {

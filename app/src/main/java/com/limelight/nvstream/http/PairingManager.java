@@ -1,8 +1,7 @@
 package com.limelight.nvstream.http;
 
-import org.bouncycastle.crypto.BlockCipher;
-import org.bouncycastle.crypto.engines.AESLightEngine;
-import org.bouncycastle.crypto.params.KeyParameter;
+import javax.crypto.Cipher;
+import javax.crypto.spec.SecretKeySpec;
 
 import org.xmlpull.v1.XmlPullParserException;
 
@@ -130,30 +129,18 @@ public class PairingManager {
         }
     }
 
-    private static byte[] performBlockCipher(BlockCipher blockCipher, byte[] input) {
-        int blockSize = blockCipher.getBlockSize();
-        int blockRoundedSize = (input.length + (blockSize - 1)) & ~(blockSize - 1);
-
-        byte[] blockRoundedInputData = Arrays.copyOf(input, blockRoundedSize);
-        byte[] blockRoundedOutputData = new byte[blockRoundedSize];
-
-        for (int offset = 0; offset < blockRoundedSize; offset += blockSize) {
-            blockCipher.processBlock(blockRoundedInputData, offset, blockRoundedOutputData, offset);
+    // GameStream pairing processes independent AES blocks. A partial block
+    // is zero-filled in either direction. Aligned messages get no extra block.
+    private static byte[] pairingCipher(int mode, byte[] input, byte[] key) {
+        try {
+            Cipher cipher = Cipher.getInstance("AES/ECB/NoPadding");
+            cipher.init(mode, new SecretKeySpec(key, "AES"));
+            if (input.length == 0) return new byte[0];
+            int size = (input.length + 15) & ~15;
+            return cipher.doFinal(size == input.length ? input : Arrays.copyOf(input, size));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException(e);
         }
-
-        return blockRoundedOutputData;
-    }
-    
-    private static byte[] decryptAes(byte[] encryptedData, byte[] aesKey) {
-        BlockCipher aesEngine = new AESLightEngine();
-        aesEngine.init(false, new KeyParameter(aesKey));
-        return performBlockCipher(aesEngine, encryptedData);
-    }
-    
-    private static byte[] encryptAes(byte[] plaintextData, byte[] aesKey) {
-        BlockCipher aesEngine = new AESLightEngine();
-        aesEngine.init(true, new KeyParameter(aesKey));
-        return performBlockCipher(aesEngine, plaintextData);
     }
     
     
@@ -214,7 +201,7 @@ public class PairingManager {
         
         // Generate a random challenge and encrypt it with our AES key
         byte[] randomChallenge = generateRandomBytes(16);
-        byte[] encryptedChallenge = encryptAes(randomChallenge, aesKey);
+        byte[] encryptedChallenge = pairingCipher(Cipher.ENCRYPT_MODE, randomChallenge, aesKey);
         
         // Send the encrypted challenge to the server
         ResponseFields challengeResp = pairingReply(http.executePairingCommand("clientchallenge="+bytesToHex(encryptedChallenge), true));
@@ -222,7 +209,7 @@ public class PairingManager {
         
         // Decode the server's response and subsequent challenge
         byte[] encServerChallengeResponse = hexToBytes(challengeResp.get("challengeresponse", true));
-        byte[] decServerChallengeResponse = decryptAes(encServerChallengeResponse, aesKey);
+        byte[] decServerChallengeResponse = pairingCipher(Cipher.DECRYPT_MODE, encServerChallengeResponse, aesKey);
         
         byte[] serverResponse = Arrays.copyOfRange(decServerChallengeResponse, 0, hashLength);
         byte[] serverChallenge = Arrays.copyOfRange(decServerChallengeResponse, hashLength, hashLength + 16);
@@ -230,7 +217,7 @@ public class PairingManager {
         // Using another 16 bytes secret, compute a challenge response hash using the secret, our cert sig, and the challenge
         byte[] clientSecret = generateRandomBytes(16);
         byte[] challengeRespHash = hashAlgo.digest(concatBytes(concatBytes(serverChallenge, cert.getSignature()), clientSecret));
-        byte[] challengeRespEncrypted = encryptAes(challengeRespHash, aesKey);
+        byte[] challengeRespEncrypted = pairingCipher(Cipher.ENCRYPT_MODE, challengeRespHash, aesKey);
         ResponseFields secretResp = pairingReply(http.executePairingCommand("serverchallengeresp="+bytesToHex(challengeRespEncrypted), true));
         if (secretResp == null) return PairState.FAILED;
         

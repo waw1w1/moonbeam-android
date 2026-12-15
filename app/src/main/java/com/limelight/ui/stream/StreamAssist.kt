@@ -42,14 +42,14 @@ class StreamAssist(
     private var imeVisible = false
     var preferSoft by mutableStateOf(false)
         private set
-    var keyboardResult by mutableStateOf(R.string.assist_no_click)
+    var keyboardResult by mutableStateOf(R.array.assist_no_click)
         private set
     val keyboardMode get() = when {
-        !automatic -> R.string.assist_disabled
-        preferSoft -> R.string.assist_prefer
-        !keyboardAttached -> R.string.assist_ready
-        colorPad -> R.string.assist_cover
-        else -> R.string.assist_hardware
+        !automatic -> R.array.assist_disabled
+        preferSoft -> R.array.assist_prefer
+        !keyboardAttached -> R.array.assist_ready
+        colorPad -> R.array.assist_cover
+        else -> R.array.assist_hardware
     }
     @Suppress("DEPRECATION")
     private val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
@@ -72,17 +72,17 @@ class StreamAssist(
     private var awaitingPermission = false
     private val permission = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (awaitingPermission && available) {
-            if (it) startMic() else message(R.string.assist_permission)
+            if (it) startMic() else message(R.array.assist_permission)
         }
         awaitingPermission = false
     }
     private val timeout = Runnable {
-        if (micEnabled && !recording) stopMic(R.string.assist_timeout)
+        if (micEnabled && !recording) stopMic(R.array.assist_timeout)
     }
 
     private val hostTimeout = Runnable {
         ++tap
-        keyboardResult = R.string.assist_host_timeout
+        keyboardResult = R.array.assist_host_timeout
     }
     private val imeTimeout: Runnable = Runnable {
         if (!automaticIme) return@Runnable
@@ -94,7 +94,7 @@ class StreamAssist(
             }
         }
         if (!imeVisible || (checkingCover && !fullKeyboard())) {
-            keyboardResult = R.string.assist_ime_missing
+            keyboardResult = R.array.assist_ime_missing
             cancelAutomatic()
         }
     }
@@ -192,7 +192,7 @@ class StreamAssist(
             key != KeyEvent.KEYCODE_SPACE && key != KeyEvent.KEYCODE_DEL &&
             key != KeyEvent.KEYCODE_ENTER) return
         preferSoft = false
-        keyboardResult = R.string.assist_typed
+        keyboardResult = R.array.assist_typed
         cancelAutomatic()
     }
 
@@ -212,7 +212,7 @@ class StreamAssist(
             video.setImeEnabled(false)
         } else {
             if (automaticIme && visible && (!checkingCover || fullKeyboard())) {
-                keyboardResult = R.string.assist_shown
+                keyboardResult = R.array.assist_shown
                 video.removeCallbacks(imeTimeout)
             } else if (automaticIme && checkingCover && wasFull && !fullKeyboard()) {
                 // A cover can be unfolded while typing. A narrow toolbar may
@@ -225,7 +225,7 @@ class StreamAssist(
     }
 
     fun connected(firstForegroundConnection: Boolean) {
-        keyboardResult = R.string.assist_no_click
+        keyboardResult = R.array.assist_no_click
         available = MoonBridge.canUseStreamAssist()
         if (!available) return
         if (firstForegroundConnection && prefs.getBoolean("checkbox_stream_microphone", false)) {
@@ -269,7 +269,7 @@ class StreamAssist(
 
     private fun startMic() {
         micEnabled = true
-        if (configure()) video.postDelayed(timeout, 4000) else stopMic(R.string.assist_timeout)
+        if (configure()) video.postDelayed(timeout, 4000) else stopMic(R.array.assist_timeout)
     }
 
     private fun stopMic(error: Int = 0) {
@@ -293,7 +293,7 @@ class StreamAssist(
 
     fun primaryButton(down: Boolean, canInput: Boolean) {
         if (!available || !automatic || !canInput) {
-            if (down) keyboardResult = R.string.assist_unsent
+            if (down) keyboardResult = R.array.assist_unsent
             pressedAt = null
             return
         }
@@ -316,20 +316,20 @@ class StreamAssist(
         // A ColorOS cover may stay enabled in InputManager in both positions.
         // Only an actual screen tap may ask the system to resolve that ambiguity.
         if (blockClick()) {
-            keyboardResult = R.string.assist_blocked
+            keyboardResult = R.array.assist_blocked
             return
         }
         requestedAt = now
         if (configure(++tap)) {
-            keyboardResult = R.string.assist_checking
+            keyboardResult = R.array.assist_checking
             video.postDelayed(hostTimeout, 1500)
-        } else keyboardResult = R.string.assist_unsent
+        } else keyboardResult = R.array.assist_unsent
     }
 
     fun status(id: Int, bottom: Int, micStatus: Int) {
         // Discard the legacy reserved ID before processing either part of the reply.
         if (!available || id == -1) return
-        if (micEnabled && micStatus == 2) stopMic(R.string.assist_no_cable)
+        if (micEnabled && micStatus == 2) stopMic(R.array.assist_no_cable)
         if (micEnabled && micStatus == 1 && microphone == null) {
             microphone = StreamMicrophone(
                 started = { source -> video.post {
@@ -339,7 +339,7 @@ class StreamAssist(
                     }
                 } },
                 failed = { source -> video.post {
-                    if (microphone === source) stopMic(R.string.assist_record_failed)
+                    if (microphone === source) stopMic(R.array.assist_record_failed)
                 } }
             ).also { it.start() }
         }
@@ -347,11 +347,11 @@ class StreamAssist(
         video.removeCallbacks(hostTimeout)
         refreshKeyboard()
         if (id != tap || blockClick()) {
-            keyboardResult = R.string.assist_blocked
+            keyboardResult = R.array.assist_blocked
             return
         }
         if (bottom == 0) {
-            keyboardResult = R.string.assist_not_editor
+            keyboardResult = R.array.assist_not_editor
             cancelAutomatic()
             return
         }
@@ -367,12 +367,12 @@ class StreamAssist(
             }
         }
         keyboardResult = if (video.onCheckIsTextEditor() && imeVisible && (!checkingCover || fullKeyboard()))
-            R.string.assist_shown else R.string.assist_ime_missing
+            R.array.assist_shown else R.array.assist_ime_missing
         reposition()
     }
 
     fun keyboardClosed() {
-        if (keyboardResult == R.string.assist_checking) keyboardResult = R.string.assist_cancelled
+        if (keyboardResult == R.array.assist_checking) keyboardResult = R.array.assist_cancelled
         video.removeCallbacks(hostTimeout)
         video.removeCallbacks(imeTimeout)
         checkingCover = false

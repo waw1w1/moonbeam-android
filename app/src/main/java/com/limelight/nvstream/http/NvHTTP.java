@@ -53,6 +53,7 @@ import com.limelight.nvstream.jni.MoonBridge;
 
 import okhttp3.Call;
 import okhttp3.ConnectionPool;
+import okhttp3.CookieJar;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -174,6 +175,7 @@ public class NvHTTP {
         };
 
         httpClientLongConnectTimeout = new OkHttpClient.Builder()
+                .cookieJar(CookieJar.NO_COOKIES)
                 .connectionPool(new ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
                 .hostnameVerifier(hv)
                 .readTimeout(READ_TIMEOUT, TimeUnit.MILLISECONDS)
@@ -708,7 +710,9 @@ public class NvHTTP {
     public int localUpdateVersion(String serverInfo) throws IOException, XmlPullParserException {
         if (!"1".equals(serverField(serverInfo, "SunshineLocalUpdateVersion", false))) return 0;
         if (!"2".equals(serverField(serverInfo, "SunshineAdaptiveUpdateVersion", false))) return 1;
-        return patternUpdateVersion(serverInfo) != 0 ? 3 : 2;
+        int pattern = patternUpdateVersion(serverInfo);
+        if (pattern == 3 && "1".equals(serverField(serverInfo, "SunshineHdrUpdateVersion", false))) return 4;
+        return pattern != 0 ? 3 : 2;
     }
 
     public int patternUpdateVersion(String serverInfo) throws IOException, XmlPullParserException {
@@ -721,7 +725,7 @@ public class NvHTTP {
     public int localUpdateStatsVersion(String serverInfo, int updateVersion) throws IOException, XmlPullParserException {
         if (updateVersion == 0 || !"1".equals(serverField(serverInfo, "SunshineLocalUpdateStatsVersion", false)))
             return 0;
-        return updateVersion == 3 && "1".equals(serverField(serverInfo, "SunshineLocalUpdateTimingVersion", false))
+        return updateVersion >= 3 && "1".equals(serverField(serverInfo, "SunshineLocalUpdateTimingVersion", false))
                 ? 2 : 1;
     }
 

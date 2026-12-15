@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.ui.focus.FocusHub
 import com.limelight.ui.focus.FocusLens
 import com.limelight.ui.focus.Nav
@@ -76,7 +77,7 @@ object GlassDialogs {
     fun message(activity: Activity, title: CharSequence, message: CharSequence, acknowledge: Runnable, onClosed: Runnable?): Dialog? =
         show(activity, title, message, listOf(
             Action(android.R.string.ok, primary = true, invoke = acknowledge),
-            Action(R.string.help) {
+            Action(R.array.help) {
                 acknowledge.run()
                 HelpLauncher.launchTroubleshooting(activity)
             },
@@ -84,8 +85,8 @@ object GlassDialogs {
 
     @JvmStatic
     fun confirmQuit(activity: Activity, onYes: Runnable, onNo: Runnable): Dialog? =
-        show(activity, null, activity.getText(R.string.applist_quit_confirmation),
-            listOf(Action(R.string.no, invoke = onNo), Action(R.string.yes, primary = true, invoke = onYes)),
+        show(activity, null, activity.clientText(R.array.applist_quit_confirmation),
+            listOf(Action(R.array.no, invoke = onNo), Action(R.array.yes, primary = true, invoke = onYes)),
             outsideCancel = true, onCancel = onNo)
 
     private fun show(
@@ -105,15 +106,8 @@ object GlassDialogs {
 
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 val nav = when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_UP -> Nav.Up
-                    KeyEvent.KEYCODE_DPAD_DOWN -> Nav.Down
-                    KeyEvent.KEYCODE_DPAD_LEFT -> Nav.Left
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> Nav.Right
-                    KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_SPACE -> Nav.Confirm
                     KeyEvent.KEYCODE_TAB -> if (event.isShiftPressed) Nav.Up else Nav.Down
-                    KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_B -> Nav.Back
-                    else -> return super.dispatchKeyEvent(event)
+                    else -> Nav.fromKeyCode(event.keyCode) ?: return super.dispatchKeyEvent(event)
                 }
                 if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || nav != Nav.Confirm)) {
                     if (nav == Nav.Back) {
@@ -152,7 +146,7 @@ object GlassDialogs {
                 CompositionLocalProvider(LocalMotion provides Motion.from(activity)) {
                     ModalContent(hub, actions.firstOrNull()?.label, title?.toString(), message.toString(), loading) {
                         for (action in actions) {
-                            Pill(hub, action.label, Scope, activity.getString(action.label),
+                            Pill(hub, action.label, Scope, activity.clientText(action.label),
                                 if (action.primary) PillStyle.Primary else PillStyle.Glass,
                                 modifier = Modifier.fillMaxWidth()) {
                                 if (!dialog.isShowing) return@Pill

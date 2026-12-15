@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -44,6 +43,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.limelight.Game
 import com.limelight.R
+import com.limelight.clientText
 import com.limelight.binding.input.StreamInputKeyState
 import com.limelight.binding.input.virtual_controller.VirtualController
 import com.limelight.nvstream.SuperScreenConfig
@@ -109,7 +109,7 @@ class DemoStreamActivity : ComponentActivity(), StreamOverlayHost.Callbacks {
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BasicText(stringResource(R.string.demo_stream), Modifier.padding(horizontal = 10.dp), style = Type.Caption)
+                    BasicText(clientText(R.string.demo_stream), Modifier.padding(horizontal = 10.dp), style = Type.Caption)
                     DemoStreamScene.entries.forEach { condition ->
                         val checked = condition == scene
                         Box(
@@ -121,7 +121,7 @@ class DemoStreamActivity : ComponentActivity(), StreamOverlayHost.Callbacks {
                                 .clickable(role = Role.RadioButton) { selectScene(condition) }
                                 .padding(horizontal = 10.dp),
                             contentAlignment = Alignment.Center,
-                        ) { BasicText(stringResource(condition.label), style = Type.Caption) }
+                        ) { BasicText(clientText(condition.label), style = Type.Caption) }
                     }
                 }
             }
@@ -186,7 +186,7 @@ class DemoStreamActivity : ComponentActivity(), StreamOverlayHost.Callbacks {
             }
             if (!reconnect) delay(260)
             if (!reconnect && intent.getStringExtra(EXTRA_SCENE) == "long-error") {
-                overlay.showError(getString(R.string.conn_error_title),
+                overlay.showError(clientText(R.array.conn_error_title),
                     (1..24).joinToString("\n") { "Connection diagnostic line $it" } + "\nEnd of diagnostics")
                 return@launch
             }

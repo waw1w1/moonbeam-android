@@ -16,22 +16,10 @@ public class CacheHelper {
     public static File openPath(boolean createPath, File root, String... path) {
         File f = root;
         for (int i = 0; i < path.length; i++) {
-            String component = path[i];
-
-            if (i == path.length - 1) {
-                // This is the file component so now we create parent directories
-                if (createPath) {
-                    f.mkdirs();
-                }
-            }
-
-            f = new File(f, component);
+            if (createPath && i == path.length - 1) f.mkdirs();
+            f = new File(f, path[i]);
         }
         return f;
-    }
-
-    public static boolean deleteCacheFile(File root, String... path) {
-        return openPath(false, root, path).delete();
     }
 
     public static boolean cacheFileExists(File root, String... path) {

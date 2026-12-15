@@ -47,7 +47,9 @@ Play on your phone with the on-screen controller or connect a keyboard and mouse
 
 A compatible Sunbeam host can switch between video and lossless local updates as the desktop changes. For example, Moonbeam can reuse the cursor pixels when the cursor moves. It applies only complete updates to the matching video frame. If a fragment is missing, the previous picture stays visible while video continues without waiting for the fragment.
 
-This feature requires Android 10 or later, SDR, hardware frame commit callbacks and encrypted control V2. Older hosts can still use single-packet updates or ordinary video. In the stream controls, open **Status** to see video FPS, local updates per second and incoming traffic. Video FPS can reach zero on a still desktop. The two update rates are measured separately.
+Local updates require Android 10 or later, encrypted control V2 and frame commit callbacks. SDR retains support for older hosts. HDR10 streams also need a host with local update protocol V4, an HDR10 display and a separate 10-bit BT.2020 PQ layer. Moonbeam checks support automatically and keeps streaming ordinary HDR video if any check fails.
+
+In the stream controls, open **Status** to see video FPS, local updates per second and incoming traffic. Video FPS can reach zero on a still desktop. The two update rates are measured separately.
 
 ### 📊 Troubleshoot stutters with data from both devices
 
@@ -82,8 +84,15 @@ Compatible NVIDIA GameStream hosts also support basic streaming. If your host la
 1. To reproduce a release, check out its [tag](https://github.com/waw1w1/moonbeam-android/releases). Run `git submodule update --init --recursive` at the project root, including after updating an existing checkout.
 2. Configure the Android SDK in Android Studio or set `ANDROID_HOME`. Install the SDK and NDK versions specified in `app/build.gradle`.
 3. Run `./gradlew :app:assembleNonRootRelease` for a universal non-Root APK or use `:app:assembleRootRelease` for Root. On Windows, replace `./gradlew` with `gradlew.bat`.
+4. The default Release builds produce unsigned APKs in `app/build/outputs/apk/<flavor>/release/`. Sign your build with your own key before installing it. APKs from the releases page are already signed and ready to install.
 
-Add `-PsplitApks` to also build four single-architecture APKs. Non-Root builds compress native libraries by default. Use `-PdirectLoadLibs` for direct loading. Root builds always extract the input helper. Sign updates with the previous key for the same variant.
+Add `-PsplitApks` to also build four single-architecture APKs. For just ARM64, use `-PsplitApks=arm64-v8a`. Other choices are `armeabi-v7a`, `x86` and `x86_64`. Non-Root builds compress native libraries by default. Use `-PdirectLoadLibs` for direct loading. Root builds always extract the input helper.
+
+For a smaller APK, run `zipalign -P 16 -z 4 input-unsigned.apk aligned.apk` from Android SDK Build Tools before signing. Release downloads may be smaller after resource deduplication and extra lossless compression. Both builds include all translations, so no separate language download is required.
+
+Sign updates with the previous key for the same variant. Keep the matching `app/build/outputs/mapping/<variant>/mapping.txt` for each release to retrace obfuscated stack traces.
+
+Edit in-app translations in `app/src/main/res/values*/strings*.xml`. Gradle uses the Android plugin's AAPT2 to pack them into the APK. Read them with `clientText(R.array.name)` in Kotlin or `ClientText.get(context, R.array.name)` in Java. Keep labels that Android reads directly, such as manifest labels, in separate XML files as regular `@string` resources.
 
 ## Credits
 
