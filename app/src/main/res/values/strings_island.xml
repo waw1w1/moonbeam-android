@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="wheel_title">Shortcuts</string>
+    <string name="wheel_orb_hint">Hold the floating button and release to open shortcuts</string>
+    <string name="wheel_always">Always open shortcuts on tap</string>
+    <string name="wheel_close">Close</string>
+    <string name="wheel_panel">Controls</string>
+    <string name="wheel_keyboard">Keyboard</string>
+    <string name="wheel_edit">Edit</string>
+    <string name="wheel_cancel">Cancel</string>
+    <string name="wheel_save">Save</string>
+    <string name="wheel_reset">Reset</string>
+    <string name="wheel_pick">Tap keys to set a shortcut</string>
+    <string name="wheel_pc">PC keyboard</string>
     <string name="island_edit_picture">Adjust picture settings</string>
     <string name="island_reconnect">Reconnect</string>
     <string name="island_tab_status">Status</string>
@@ -50,6 +62,7 @@
     <string name="island_touch_mode">Touch mode</string>
     <string name="island_direct_touch">Direct touch</string>
     <string name="island_trackpad">Trackpad</string>
+    <string name="island_trackpad_speed">Pointer speed</string>
     <string name="island_mouse">Mouse</string>
     <string name="island_gamepad">Gamepad</string>
     <string name="island_virtual_controller">Virtual controller</string>

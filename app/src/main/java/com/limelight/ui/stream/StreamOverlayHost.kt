@@ -148,6 +148,42 @@ class StreamOverlayHost private constructor(
     private var pinEnabled by mutableStateOf(false)
     val pinned get() = pinEnabled
     private val controls = activity.getSharedPreferences("stream_controls", android.content.Context.MODE_PRIVATE)
+    internal val shortcuts = (activity as? Game)?.let { StreamShortcuts(controls, it::preparePcKeyboard, it::sendOverlayKey) }
+    private val hasTouchscreen = activity.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
+    internal var alwaysWheel by mutableStateOf(controls.getBoolean("alwaysWheel", false))
+        private set
+    internal val useWheel get() = shortcuts != null &&
+        (alwaysWheel || (hasTouchscreen && (activity as Game).streamAssist.useShortcutWheel))
+    internal fun toggleAlwaysWheel() {
+        alwaysWheel = !alwaysWheel
+        controls.edit().putBoolean("alwaysWheel", alwaysWheel).apply()
+    }
+    internal fun openShortcutFromPanel(keyboard: Boolean, source: Rect) {
+        val keys = shortcuts ?: return
+        if (phase != StreamPhase.LIVE || !panel) return
+        closePanel()
+        if (keyboard) keys.openKeyboard(source = source) else {
+            keys.wheelSource = source
+            keys.wheel = true
+        }
+    }
+    fun isPcKeyboardOpen() = shortcuts?.keyboard == true
+    fun dismissShortcuts() = shortcuts?.dismiss() == true
+    internal fun tapOrb(longPress: Boolean = false) {
+        if (panel || phase != StreamPhase.LIVE) return
+        val keys = shortcuts
+        if (keys != null && !keys.keyboard && !keys.wheel) (activity as Game).streamAssist.refreshKeyboard()
+        when {
+            keys == null -> togglePanel()
+            keys.keyboard -> keys.dismiss()
+            keys.wheel -> keys.wheel = false
+            longPress || useWheel -> {
+                keys.wheelSource = Rect.Zero
+                keys.wheel = true
+            }
+            else -> togglePanel()
+        }
+    }
     var trafficPinned by mutableStateOf(controls.getBoolean("pinTraffic", true))
         private set
     var receiveMbps by mutableFloatStateOf(Float.NaN)
@@ -306,6 +342,7 @@ class StreamOverlayHost private constructor(
         callbacks.setPanelOpen(true)
     }
     fun closePanel() {
+        dismissShortcuts()
         if (!panel) return
         textEditing = false
         pictureEditor = false
@@ -439,8 +476,11 @@ class StreamOverlayHost private constructor(
             val layer = object : FrameLayout(activity) {
                 override fun dispatchTouchEvent(event: MotionEvent): Boolean {
                     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                        if (host.phase == StreamPhase.LIVE && !host.panel &&
-                            !host.orbBounds.contains(androidx.compose.ui.geometry.Offset(event.x, event.y))) return false
+                        val point = androidx.compose.ui.geometry.Offset(event.x, event.y)
+                        val keys = host.shortcuts
+                        if (host.phase == StreamPhase.LIVE && !host.panel && !host.orbBounds.contains(point) &&
+                            keys?.wheel != true && keys?.wheelVisible != true &&
+                            keys?.bounds?.contains(point) != true) return false
                         if (event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) host.hub.touched()
                     }
                     return super.dispatchTouchEvent(event) || host.phase != StreamPhase.LIVE || host.panel

@@ -84,6 +84,8 @@ public class PreferenceConfiguration {
     public boolean vibrateFallbackToDevice;
     public int vibrateFallbackToDeviceStrength;
     public boolean touchscreenTrackpad;
+    public static final String TRACKPAD_SPEED = "seekbar_touchscreen_trackpad_speed";
+    public int trackpadSpeed = 100;
     public MoonBridge.AudioConfiguration audioConfiguration;
     public int framePacing;
     public boolean absoluteMouseMode;
@@ -348,6 +350,7 @@ public class PreferenceConfiguration {
         config.vibrateFallbackToDeviceStrength = prefs.getInt("seekbar_vibrate_fallback_strength", 100);
         config.flipFaceButtons = prefs.getBoolean("checkbox_flip_face_buttons", false);
         config.touchscreenTrackpad = prefs.getBoolean("checkbox_touchscreen_trackpad", true);
+        config.trackpadSpeed = prefs.getInt(TRACKPAD_SPEED, 100);
         config.enableLatencyToast = prefs.getBoolean("checkbox_enable_post_stream_toast", false);
         config.absoluteMouseMode = prefs.getBoolean("checkbox_absolute_mouse_mode", false);
         config.enableAudioFx = prefs.getBoolean("checkbox_enable_audiofx", false);

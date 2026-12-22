@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="wheel_title">快捷键轮盘</string>
+    <string name="wheel_orb_hint">长按悬浮球后松手也能打开</string>
+    <string name="wheel_always">点悬浮球始终打开轮盘</string>
+    <string name="wheel_close">收起</string>
+    <string name="wheel_panel">控制岛</string>
+    <string name="wheel_keyboard">键盘</string>
+    <string name="wheel_edit">编辑</string>
+    <string name="wheel_cancel">取消</string>
+    <string name="wheel_save">保存</string>
+    <string name="wheel_reset">恢复默认</string>
+    <string name="wheel_pick">点选按键设置快捷键</string>
+    <string name="wheel_pc">电脑键盘</string>
     <string name="island_edit_picture">调整画面设置</string>
     <string name="island_reconnect">重新连接</string>
     <string name="island_tab_status">状态</string>
@@ -50,6 +62,7 @@
     <string name="island_touch_mode">触控方式</string>
     <string name="island_direct_touch">直接触控</string>
     <string name="island_trackpad">触控板</string>
+    <string name="island_trackpad_speed">光标移动速度</string>
     <string name="island_virtual_controller">虚拟手柄</string>
     <string name="island_mouse">鼠标</string>
     <string name="island_gamepad">手柄</string>

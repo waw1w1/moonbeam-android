@@ -19,6 +19,7 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -43,6 +44,8 @@ import com.limelight.clientText
 import com.limelight.ui.focus.FocusLens
 import com.limelight.ui.focus.scrollableDetails
 import com.limelight.ui.glass.PanelRow
+import com.limelight.ui.glass.Icon
+import com.limelight.ui.glass.LineIcon
 import com.limelight.ui.glass.RimLight
 import com.limelight.ui.glass.clearGlass
 import com.limelight.ui.glass.tintGlass
@@ -155,6 +158,14 @@ private fun PinnedStats(host: StreamOverlayHost, modifier: Modifier) {
 
 @Composable
 private fun ControlIsland(host: StreamOverlayHost) {
+    val keys = host.shortcuts
+    val useWheel = host.useWheel
+    LaunchedEffect(useWheel) { if (!useWheel) host.dismissShortcuts() }
+    val wheel = keys?.wheel == true
+    val keyboard = keys?.keyboard == true
+    var root by remember { mutableStateOf(Offset.Zero) }
+    var panelStart by remember { mutableStateOf<Offset?>(null) }
+    var startSize by remember { mutableFloatStateOf(0f) }
     val motion = LocalMotion.current
     val density = LocalDensity.current
     val prefs = remember(host) { host.activity.getSharedPreferences("stream_controls", Context.MODE_PRIVATE) }
@@ -166,16 +177,25 @@ private fun ControlIsland(host: StreamOverlayHost) {
     var velocity by remember { mutableStateOf(Offset.Zero) }
     var touched by remember { mutableIntStateOf(0) }
     var idle by remember { mutableStateOf(false) }
-    val open by animateFloatAsState(if (host.panel) 1f else 0f, motion.water(420), label = "island")
+    val open by animateFloatAsState(if (host.panel) 1f else 0f,
+        motion.spring(if (host.panel) Springs.HostOpen else Springs.IslandHeight), label = "island")
+    LaunchedEffect(host.panel, open >= 1f, open <= 0f) {
+        if (open >= 1f || (!host.panel && open <= 0f)) panelStart = null
+    }
     val warning by animateFloatAsState(if (host.orbAlert == StreamAlert.NONE) 0f else 1f,
         motion.spring(Springs.OrbAlert), label = "warning")
-    LaunchedEffect(touched, host.panel, host.orbAlert, drag != null) {
+    LaunchedEffect(touched, host.panel, host.orbAlert, drag != null, wheel, keyboard) {
         idle = false
-        if (!host.panel && host.orbAlert == StreamAlert.NONE && drag == null) { delay(3500); idle = true }
+        if (!host.panel && !wheel && !keyboard && host.orbAlert == StreamAlert.NONE && drag == null) { delay(3500); idle = true }
     }
     val opacity by animateFloatAsState(if (idle) .42f else 1f, motion.ease(250), label = "opacity")
-    val openLabel = clientText(R.array.stream_open)
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val openLabel = clientText(when {
+        keyboard || wheel -> R.array.wheel_close
+        useWheel -> R.array.wheel_title
+        else -> R.array.stream_open
+    })
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (useWheel && !host.panel && !keyboard) Modifier.imePadding() else Modifier)
+        .onGloballyPositioned { root = it.localToRoot(Offset.Zero) }) {
         val maxW = constraints.maxWidth.toFloat()
         val maxH = constraints.maxHeight.toFloat()
         val margin = with(density) { 24.dp.toPx() }.coerceAtMost(minOf(maxW, maxH) / 8)
@@ -187,15 +207,35 @@ private fun ControlIsland(host: StreamOverlayHost) {
         val panelH by animateFloatAsState(measured.coerceIn(ball, maxPanelH), motion.spring(Springs.IslandHeight), label = "page-height")
         val progress = open.coerceIn(0f, 1f)
         val rebound = (open - progress).coerceIn(-0.1f, 0.1f)
-        val closedW = ball + (alertWidth - ball) * warning.coerceIn(0f, 1f)
+        val source = panelStart
+        val closedW = when {
+            source != null -> startSize
+            wheel || keyboard -> ball
+            else -> ball + (alertWidth - ball) * warning.coerceIn(0f, 1f)
+        }
+        val closedH = if (source != null) startSize else ball
         val w = closedW + (panelWidth - closedW) * progress
-        val h = ball + (panelH - ball) * progress
+        val h = closedH + (panelH - closedH) * progress
         fun range(length: Float, extent: Float) = (length - margin * 2 - extent).coerceAtLeast(0f)
         val restX = margin + range(maxW, w) * xFraction
-        val restY = margin + range(maxH, h) * yFraction
-        val snapX by animateFloatAsState(drag?.x ?: restX, motion.spring(Springs.OrbPosition), label = "edge-x")
-        val snapY by animateFloatAsState(drag?.y ?: restY, motion.spring(Springs.OrbPosition), label = "edge-y")
-        val origin = drag ?: Offset(snapX, snapY)
+        val normalY = margin + range(maxH, h) * yFraction
+        val wheelRadius = minOf(with(density) { 164.dp.toPx() }, maxH * .39f, maxW * .35f)
+        val edge = wheelRadius * 1.25f
+        val restY = when {
+            wheel -> (normalY + ball / 2).coerceIn(edge, maxH - edge) - ball / 2
+            keyboard -> minOf(normalY, maxH * .35f - h).coerceAtLeast(0f)
+            else -> normalY
+        }
+        // Interpolate the frame and its position together. A second spring following the
+        // changing width would lag behind and push the right edge outside the screen.
+        val settleY by animateFloatAsState(restY - normalY, motion.spring(Springs.OrbPosition), label = "edge-y")
+        val orbOrigin = Offset(restX, normalY + settleY * (1f - progress))
+        val origin = drag ?: if (source != null) {
+            val from = source - Offset(startSize / 2, startSize / 2)
+            val to = Offset(margin + range(maxW, panelWidth) * xFraction, margin + range(maxH, panelH) * yFraction)
+            val handoff by animateFloatAsState(if (host.panel) 1f else 0f, motion.ease(180), label = "island-source")
+            orbOrigin + (from + (to - from) * progress - orbOrigin) * handoff
+        } else orbOrigin
         val currentOrigin by rememberUpdatedState(origin)
         val currentW by rememberUpdatedState(w)
         val currentH by rememberUpdatedState(h)
@@ -241,12 +281,20 @@ private fun ControlIsland(host: StreamOverlayHost) {
                 } while (change.pressed)
                 if (moved) {
                     savePosition(drag ?: start)
-                } else host.togglePanel()
+                } else host.tapOrb(longPress = lastTime - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis)
                 drag = null
                 velocity = Offset.Zero
                 touched++
             }
         })
+        if (keys != null) {
+            val orbFrame = Rect(origin.x, origin.y, origin.x + w, origin.y + h)
+            ShortcutOverlay(keys, orbFrame, host.panel, xFraction >= .5f, wheelRadius, root) { pos, size ->
+                panelStart = pos
+                startSize = size
+                host.togglePanel()
+            }
+        }
         if (host.panel) {
             Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null) { host.closePanel() })
         }
@@ -268,11 +316,15 @@ private fun ControlIsland(host: StreamOverlayHost) {
             .clearGlass({ radius }, tint, RimLight.Diagonal)
             .then(if (!host.panel) Modifier.semantics {
                 contentDescription = openLabel; role = Role.Button
-                onClick { host.togglePanel(); true }
+                onClick { host.tapOrb(); true }
             } else Modifier.clickable(remember { MutableInteractionSource() }, null) {}),
             contentAlignment = Alignment.TopStart) {
-            if (progress < .6f) {
-                OrbFace(host, Modifier.align(Alignment.Center).graphicsLayer { alpha = (1f - progress * 3f).coerceIn(0f, 1f) })
+            if (progress < .6f && source == null) {
+                val face = Modifier.align(Alignment.Center).graphicsLayer { alpha = (1f - progress * 3f).coerceIn(0f, 1f) }
+                when {
+                    keyboard || wheel -> LineIcon(Icon.Close, face, color = Palette.VideoInk)
+                    else -> OrbFace(host, face)
+                }
             }
             if (host.panel || progress > .02f) {
                 val fade = ((progress - .4f) / .45f).coerceIn(0f, 1f)

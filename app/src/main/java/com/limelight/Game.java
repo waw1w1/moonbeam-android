@@ -1196,6 +1196,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
                 prefConfig.touchscreenTrackpad = saved.touchscreenTrackpad;
                 if (conn != null) rebuildTouchContexts();
                 break;
+            case PreferenceConfiguration.TRACKPAD_SPEED: prefConfig.trackpadSpeed = saved.trackpadSpeed; break;
             case "checkbox_absolute_mouse_mode": prefConfig.absoluteMouseMode = saved.absoluteMouseMode; break;
             case "checkbox_keyboard_volume_to_host": prefConfig.keyboardVolumeToHost = saved.keyboardVolumeToHost; break;
             case "checkbox_mouse_nav_buttons": prefConfig.mouseNavButtons = saved.mouseNavButtons; break;
@@ -1357,6 +1358,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     }
 
     private void releaseHeldKeyboard() {
+        if (overlay != null) overlay.dismissShortcuts();
         if (conn == null) return;
         for (KeyEvent key : heldKeyboardKeys.values()) {
             short translated = keyboardTranslator.translate(key.getKeyCode(), key.getDeviceId());
@@ -1428,6 +1430,7 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         }
         else {
             touchpad.reset();
+            if (overlay != null) overlay.dismissShortcuts();
             inputCaptureProvider.disableCapture();
         }
 
@@ -1844,6 +1847,8 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
     public void onBackPressed() {
         if (controllerEditorOpen) {
             closeVirtualControllerEditor();
+        } else if (overlay != null && overlay.dismissShortcuts()) {
+            return;
         } else if (overlay == null) {
             super.onBackPressed();
         } else if (panelOpen) {
@@ -1969,6 +1974,10 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
 
     @Override
     public void toggleKeyboard() {
+        if (overlay != null && overlay.isPcKeyboardOpen()) {
+            overlay.dismissShortcuts();
+            return;
+        }
         if (!canSendImeInput()) return;
         WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(streamView);
         if (insets != null && insets.isVisible(WindowInsetsCompat.Type.ime())) {
@@ -2003,7 +2012,25 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
 
     private boolean canSendImeInput() {
         return connected && conn != null && grabbedInput && !streamControlsOwnInput() &&
+                (overlay == null || !overlay.isPcKeyboardOpen()) &&
                 !isHidingOverlays && !leaving && !isFinishing() && streamView.hasWindowFocus();
+    }
+
+    public boolean preparePcKeyboard() {
+        if (!canSendImeInput()) return false;
+        hideStreamKeyboard(); // Also invalidates pending automatic focus replies.
+        return true;
+    }
+
+    public boolean sendOverlayKey(int code, boolean down, int modifiers) {
+        // Releases must still reach the old connection during focus loss and teardown.
+        if (conn == null || (down && (!streamResumed || !canToggleOverlay() || !grabbedInput ||
+                streamControlsOwnInput() || !streamView.hasWindowFocus()))) return false;
+        short key = keyboardTranslator.translate(code, -1);
+        if (key == 0) return false;
+        conn.sendKeyboardInput(key, down ? KeyboardPacket.KEY_DOWN : KeyboardPacket.KEY_UP,
+                (byte) (modifiers | modifierFlags), (byte) 0);
+        return true;
     }
 
     @Override

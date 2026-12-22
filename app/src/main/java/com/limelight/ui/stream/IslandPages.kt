@@ -39,6 +39,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -79,6 +82,7 @@ import com.limelight.ui.glass.Pill
 import com.limelight.ui.glass.PillStyle
 import com.limelight.ui.glass.Segmented
 import com.limelight.ui.settings.SettingChoice
+import com.limelight.preferences.PreferenceConfiguration
 import com.limelight.ui.settings.SettingEntry
 import com.limelight.ui.settings.SettingKind
 import com.limelight.ui.theme.LocalMotion
@@ -506,6 +510,17 @@ private fun InputPage(host: StreamOverlayHost) {
             host.refreshKeyboardService()
         }
     }
+    if (host.shortcuts != null) {
+        var keyboardRow by remember { mutableStateOf(Rect.Zero) }
+        var wheelRow by remember { mutableStateOf(Rect.Zero) }
+        IslandRow(host, "island:pcKeyboard", clientText(R.array.wheel_pc),
+            modifier = Modifier.onGloballyPositioned { keyboardRow = it.boundsInRoot() },
+            trailing = { LineIcon(Icon.ChevronRight) }) { host.openShortcutFromPanel(true, keyboardRow) }
+        IslandRow(host, "island:wheel", clientText(R.array.wheel_title), detail = clientText(R.array.wheel_orb_hint),
+            modifier = Modifier.onGloballyPositioned { wheelRow = it.boundsInRoot() },
+            trailing = { LineIcon(Icon.ChevronRight) }) { host.openShortcutFromPanel(false, wheelRow) }
+        SwitchRow(host, "island:alwaysWheel", clientText(R.array.wheel_always), host.alwaysWheel, host::toggleAlwaysWheel)
+    }
     val mode = host.keyboardCaptureBeforePanel
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -573,6 +588,9 @@ private fun InputPage(host: StreamOverlayHost) {
         IslandRow(host, "island:touchMode", clientText(R.array.island_touch_mode),
             onAdjust = { update(if (it < 0) 0 else 1); true },
             trailing = { Segmented(labels, if (trackpad) 1 else 0, update) }) { update(if (trackpad) 0 else 1) }
+        if (trackpad) {
+            entries[PreferenceConfiguration.TRACKPAD_SPEED]?.let { SettingRow(host, it, live = true) }
+        }
     }
 
     LiveInputSettings(host, entries, R.array.island_mouse,

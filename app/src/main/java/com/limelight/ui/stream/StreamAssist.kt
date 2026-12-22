@@ -32,6 +32,9 @@ class StreamAssist(
 ) : InputManager.InputDeviceListener {
     private val devices = activity.getSystemService(InputManager::class.java)
     private var keyboardAttached by mutableStateOf(false)
+    // A folded cover may stay enumerated. Reuse the full IME confirmation, not a separate device scan.
+    private var coverUsesIme by mutableStateOf(false)
+    val useShortcutWheel get() = !keyboardAttached || preferSoft || coverUsesIme
     private val colorPad = (Build.MANUFACTURER.equals("OPPO", ignoreCase = true) ||
         Build.BRAND.equals("OPPO", ignoreCase = true)) &&
         (Build.MODEL.startsWith("OPD", ignoreCase = true) ||
@@ -94,6 +97,7 @@ class StreamAssist(
             }
         }
         if (!imeVisible || (checkingCover && !fullKeyboard())) {
+            if (checkingCover) coverUsesIme = false
             keyboardResult = R.array.assist_ime_missing
             cancelAutomatic()
         }
@@ -156,6 +160,7 @@ class StreamAssist(
             config.keyboard != Configuration.KEYBOARD_NOKEYS &&
             devices.inputDeviceIds.any { id -> devices.getInputDevice(id)?.let(::usableKeyboard) == true }
         if (keyboardAttached == attached) return
+        coverUsesIme = false
         keyboardAttached = attached
         if (attached) {
             preferSoft = false
@@ -192,6 +197,7 @@ class StreamAssist(
             key != KeyEvent.KEYCODE_SPACE && key != KeyEvent.KEYCODE_DEL &&
             key != KeyEvent.KEYCODE_ENTER) return
         preferSoft = false
+        coverUsesIme = false
         keyboardResult = R.array.assist_typed
         cancelAutomatic()
     }
@@ -212,6 +218,7 @@ class StreamAssist(
             video.setImeEnabled(false)
         } else {
             if (automaticIme && visible && (!checkingCover || fullKeyboard())) {
+                if (checkingCover) coverUsesIme = true
                 keyboardResult = R.array.assist_shown
                 video.removeCallbacks(imeTimeout)
             } else if (automaticIme && checkingCover && wasFull && !fullKeyboard()) {
@@ -235,6 +242,7 @@ class StreamAssist(
 
     fun disconnected() {
         available = false
+        coverUsesIme = false
         preferSoft = false
         awaitingPermission = false
         stopMic()
@@ -250,6 +258,7 @@ class StreamAssist(
         automatic = !automatic
         prefs.edit().putBoolean("checkbox_auto_keyboard", automatic).apply()
         if (!automatic) {
+            coverUsesIme = false
             preferSoft = false
             cancelAutomatic()
         }

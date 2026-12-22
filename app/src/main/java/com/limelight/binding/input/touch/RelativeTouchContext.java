@@ -20,6 +20,7 @@ public class RelativeTouchContext implements TouchContext {
     private boolean confirmedScroll;
     private double distanceMoved;
     private double xFactor, yFactor;
+    private double remainderX, remainderY;
     private int pointerCount;
     private int maxPointerCountInGesture;
 
@@ -121,6 +122,7 @@ public class RelativeTouchContext implements TouchContext {
         xFactor = referenceWidth / (double)targetView.getWidth();
         yFactor = referenceHeight / (double)targetView.getHeight();
 
+        remainderX = remainderY = 0;
         originalTouchX = lastTouchX = eventX;
         originalTouchY = lastTouchY = eventY;
 
@@ -225,26 +227,27 @@ public class RelativeTouchContext implements TouchContext {
 
             // We only send moves and drags for the primary touch point
             if (actionIndex == 0) {
-                int deltaX = eventX - lastTouchX;
-                int deltaY = eventY - lastTouchY;
-
-                // Scale the deltas based on the factors passed to our constructor
-                deltaX = (int) Math.round((double) Math.abs(deltaX) * xFactor);
-                deltaY = (int) Math.round((double) Math.abs(deltaY) * yFactor);
-
-                // Fix up the signs
-                if (eventX < lastTouchX) {
-                    deltaX = -deltaX;
-                }
-                if (eventY < lastTouchY) {
-                    deltaY = -deltaY;
-                }
-
                 if (pointerCount == 2) {
+                    // Keep the wheel independent of pointer speed.
+                    int dy = eventY - lastTouchY;
+                    int scroll = (int) Math.round(Math.abs(dy) * yFactor) * Integer.signum(dy);
                     if (confirmedScroll) {
-                        conn.sendMouseHighResScroll((short)(deltaY * SCROLL_SPEED_FACTOR));
+                        conn.sendMouseHighResScroll((short)(scroll * SCROLL_SPEED_FACTOR));
                     }
+                    if (scroll != 0) lastTouchY = eventY;
+                    lastTouchX = eventX;
                 } else {
+                    // Carry subpixel motion across samples so slow swipes aren't rounded away.
+                    double speed = prefConfig.trackpadSpeed / 100.0;
+                    double dx = (eventX - lastTouchX) * xFactor * speed + remainderX;
+                    double dy = (eventY - lastTouchY) * yFactor * speed + remainderY;
+                    int deltaX = (int) Math.round(dx);
+                    int deltaY = (int) Math.round(dy);
+                    remainderX = dx - deltaX;
+                    remainderY = dy - deltaY;
+                    lastTouchX = eventX;
+                    lastTouchY = eventY;
+                    if (deltaX == 0 && deltaY == 0) return true;
                     if (prefConfig.absoluteMouseMode) {
                         conn.sendMouseMoveAsMousePosition(
                                 (short) deltaX,
@@ -255,16 +258,6 @@ public class RelativeTouchContext implements TouchContext {
                     else {
                         conn.sendMouseMove((short) deltaX, (short) deltaY);
                     }
-                }
-
-                // If the scaling factor ended up rounding deltas to zero, wait until they are
-                // non-zero to update lastTouch that way devices that report small touch events often
-                // will work correctly
-                if (deltaX != 0) {
-                    lastTouchX = eventX;
-                }
-                if (deltaY != 0) {
-                    lastTouchY = eventY;
                 }
             }
             else {

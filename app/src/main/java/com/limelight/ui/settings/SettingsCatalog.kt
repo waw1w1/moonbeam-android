@@ -213,6 +213,14 @@ class SettingsCatalog(private val activity: Activity) {
                 ))
             }
         }
+        add(SettingEntry(
+            key = PreferenceConfiguration.TRACKPAD_SPEED,
+            title = activity.clientText(R.array.island_trackpad_speed),
+            summary = "",
+            kind = SettingKind.RANGE,
+            min = 50, max = 400, step = 10,
+            defaultValue = "100",
+        ))
         val category = activity.clientText(R.array.settings_stream_shortcuts)
         add(SettingEntry(
             key = "stream_key_open",

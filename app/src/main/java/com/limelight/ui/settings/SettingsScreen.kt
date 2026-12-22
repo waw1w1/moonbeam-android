@@ -127,7 +127,8 @@ internal fun SettingsScreen(
         registerStopEditing(::stopEditing)
     }
 
-    val entries = remember(catalog, revision) { catalog.entries }
+    // Settings without a global category are exclusive to the stream overlay.
+    val entries = remember(catalog, revision) { catalog.entries.filter { it.category.isNotEmpty() } }
     val edited = editorKey?.let(catalog::entry)
     val scope = if (edited != null || prompt != null) EditorScope else SettingsScope
     LaunchedEffect(hub, scope, requestedFocus, prompt, editorKey) {
